@@ -46,7 +46,7 @@ Mức độ: **Cao** = phải sửa trước khi chạy thật; **TB** = nên s�
 | 16 | TB | Danh sách đơn admin: tối đa 300 dòng, không phân trang; tìm số điện thoại bằng `LIKE '%…%'`; tự tải lại cả trang mỗi 60 giây. | 8, 10 |
 | 17 | Thấp | Form tra cứu `/tra-cuu` không có CSRF. Rủi ro thấp vì chỉ chuyển hướng tới trang đơn, nhưng nên thêm cho đồng bộ. | 11 |
 | 18 | Thấp | Webhook SePay chưa có tuỳ chọn chỉ nhận từ danh sách IP. | 11 |
-| 19 | Thấp | Xoay ảnh theo EXIF chỉ áp dụng cho JPEG. Code đã xử lý đủ 8 hướng (em đã đối chiếu từng hướng khi đọc) nhưng chưa có ảnh mẫu thử cả 8 hướng. | 4 |
+| 19 | Thấp | Xoay ảnh theo EXIF chỉ áp dụng cho JPEG (HEIC đã được trình duyệt chuyển sang JPEG). Test v1 chỉ thử 3 hướng và cần Python Pillow để tạo ảnh lúc chạy. | 1 (đã làm) |
 | 20 | Thấp | Chưa có phân tích tĩnh (PHPStan), chưa có CI. | 1 (đã làm) |
 | 21 | Thấp | Cấu trúc CSDL nằm trong một file `schema.sql`, cài bằng `install.php`, **không có migration**: nâng cấp về sau không có cách giữ dữ liệu an toàn. | 1 (đã làm) |
 | 22 | Thấp | Sao lưu dùng danh sách bảng viết cứng (`Backup::TABLES`): bảng mới thêm sau này sẽ bị bỏ sót. | 1 (đã làm) |
@@ -59,5 +59,6 @@ Mức độ: **Cao** = phải sửa trước khi chạy thật; **TB** = nên s�
 - Mục 21: hệ thống migration (`database/migrations`, bảng `schema_migrations`, `cron/migrate.php`, nút **Cập nhật CSDL** chỉ cho chủ tiệm). CSDL v1 có sẵn nâng cấp được mà không mất dữ liệu; có test với dữ liệu mẫu v1.
 - Mục 22: sao lưu tự lấy mọi bảng trong CSDL (trừ bảng tạm `rate_limits`).
 - Mục 23: câu lỗi chung đưa vào từ điển (`err.generic_title`).
+- Mục 19: thêm 8 ảnh mẫu `tests/fixtures/exif/orientation-1..8.jpg`; test giờ kiểm đủ 8 hướng EXIF và không cần Python. Kết quả: code v1 xoay/lật đúng cả 8 hướng.
 - Mục 24: trả lại lề ngang 20 px cho trang lỗi (dùng chung cho trang bảo trì mới).
 - Thêm vào trang Kiểm tra hệ thống: có Imagick hay không, và trạng thái cấu trúc CSDL.

@@ -49,38 +49,32 @@ test('file rỗng, quá nhỏ, quá nhiều điểm ảnh', function () {
     throws(HttpException::class, fn () => Images::store(make_jpeg(6000, 4500)), 'image_too_many_pixels');
 });
 
-test('T04 · ảnh xoay qua EXIF được dựng đúng chiều', function () {
-    $py = <<<'PY'
-import sys
-from PIL import Image
-for o in (3, 6, 8):
-    im = Image.new('RGB', (600, 300), (255, 255, 255))
-    for x in range(0, 100):
-        for y in range(0, 300):
-            im.putpixel((x, y), (255, 0, 0))   # dải đỏ bên TRÁI ảnh gốc
-    ex = im.getexif(); ex[0x0112] = o
-    im.save(f'/tmp/exif{o}.jpg', exif=ex, quality=95)
-PY;
-    file_put_contents('/tmp/mkexif.py', $py);
-    exec('python3 /tmp/mkexif.py 2>&1', $out, $code);
-    if ($code !== 0) {
-        throw new TestFail('cần Pillow để tạo ảnh EXIF: ' . implode(' ', $out));
+test('T04 · ảnh xoay qua EXIF được dựng đúng chiều (đủ 8 hướng)', function () {
+    // Ảnh mẫu tests/fixtures/exif/orientation-N.jpg: 600×300, dải ĐỎ ở cạnh TRÁI và dải XANH ở cạnh TRÊN của ảnh gốc,
+    // gắn thẻ EXIF Orientation = N. Sau khi lưu, ảnh phải được xoay/lật đúng như máy ảnh muốn hiển thị.
+    // [rộng, cao, dải đỏ nằm ở, dải xanh nằm ở]
+    $expect = [
+        1 => [600, 300, 'left', 'top'],
+        2 => [600, 300, 'right', 'top'],
+        3 => [600, 300, 'right', 'bottom'],
+        4 => [600, 300, 'left', 'bottom'],
+        5 => [300, 600, 'top', 'left'],
+        6 => [300, 600, 'top', 'right'],
+        7 => [300, 600, 'bottom', 'right'],
+        8 => [300, 600, 'bottom', 'left'],
+    ];
+    $red = ['left' => [50, 150], 'right' => [550, 150], 'top' => [150, 50], 'bottom' => [150, 550]];
+    $blue = ['top' => [300, 20], 'bottom' => [300, 280], 'left' => [20, 300], 'right' => [280, 300]];
+    foreach ($expect as $o => [$w, $h, $redAt, $blueAt]) {
+        $r = Images::store(APP_ROOT . "/tests/fixtures/exif/orientation-$o.jpg");
+        eq([$w, $h], [$r['w'], $r['h']], "orientation $o: kích thước");
+        $im = imagecreatefromjpeg(Images::path('uploads', $r['file']));
+        $c = imagecolorsforindex($im, imagecolorat($im, ...$red[$redAt]));
+        ok($c['red'] > 200 && $c['green'] < 80 && $c['blue'] < 80, "orientation $o: dải đỏ phải ở $redAt");
+        $c = imagecolorsforindex($im, imagecolorat($im, ...$blue[$blueAt]));
+        ok($c['blue'] > 200 && $c['red'] < 80, "orientation $o: dải xanh phải ở $blueAt");
+        imagedestroy($im);
     }
-    // Orientation 6 = xoay 90° theo chiều kim đồng hồ khi hiển thị → dải đỏ nằm TRÊN, ảnh dọc 300×600
-    $r6 = Images::store('/tmp/exif6.jpg');
-    eq([300, 600], [$r6['w'], $r6['h']], 'orientation 6');
-    $im = imagecreatefromjpeg(Images::path('uploads', $r6['file']));
-    ok(imagecolorsforindex($im, imagecolorat($im, 150, 20))['red'] > 200 && imagecolorsforindex($im, imagecolorat($im, 150, 20))['green'] < 80, 'đỏ ở trên');
-    // Orientation 8 = xoay 90° ngược chiều → dải đỏ nằm DƯỚI
-    $r8 = Images::store('/tmp/exif8.jpg');
-    eq([300, 600], [$r8['w'], $r8['h']]);
-    $im = imagecreatefromjpeg(Images::path('uploads', $r8['file']));
-    ok(imagecolorsforindex($im, imagecolorat($im, 150, 580))['green'] < 80, 'đỏ ở dưới');
-    // Orientation 3 = xoay 180° → dải đỏ sang PHẢI
-    $r3 = Images::store('/tmp/exif3.jpg');
-    eq([600, 300], [$r3['w'], $r3['h']]);
-    $im = imagecreatefromjpeg(Images::path('uploads', $r3['file']));
-    ok(imagecolorsforindex($im, imagecolorat($im, 580, 150))['green'] < 80, 'đỏ ở phải');
 });
 
 test('khổ giấy xoay theo chiều ảnh', function () {
