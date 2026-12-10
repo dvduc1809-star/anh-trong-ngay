@@ -11,6 +11,7 @@ use App\Http;
 use App\HttpException;
 use App\I18n;
 use App\Images;
+use App\Migrator;
 use App\Orders;
 use App\Payments;
 use App\PrintPack;
@@ -426,6 +427,38 @@ final class Admin
         Settings::flush();
         self::flash($errors ? implode(' ', $errors) : 'Đã lưu.', $errors ? 'err' : 'ok');
         Http::redirect('/admin/cai-dat#' . $section);
+    }
+
+    public static function migrateForm(): never
+    {
+        Auth::require();
+        self::migratePage(null, []);
+    }
+
+    /** Nút "Cập nhật CSDL": chỉ chủ tiệm. */
+    public static function migrate(): never
+    {
+        Auth::requireOwner();
+        Csrf::verify();
+        @set_time_limit(300);
+        $lines = [];
+        $result = Migrator::default()->run(function (string $line) use (&$lines): void {
+            $lines[] = $line;
+        });
+        self::migratePage($result, $lines, $result['ok'] ? 200 : 500);
+    }
+
+    /** @param null|array{ok:bool,ran:list<string>,error:?string,locked:bool} $result  @param list<string> $lines */
+    private static function migratePage(?array $result, array $lines, int $status = 200): never
+    {
+        $m = Migrator::default();
+        I18n::use('vi');
+        header('Cache-Control: no-store');
+        View::send('admin/migrate', [
+            'title' => 'Cập nhật CSDL', 'nav' => 'migrate', 'pending' => $m->pending(), 'applied' => $m->applied(),
+            'changed' => $m->changed(), 'isOwner' => Auth::role() === 'owner', 'result' => $result, 'logLines' => $lines,
+            'flash' => self::flash(), 'user' => Auth::user(),
+        ], $status, 'admin/layout');
     }
 
     public static function telegramTest(): never

@@ -6,7 +6,14 @@ namespace App;
 /** Sao lưu CSDL bằng PHP thuần (hosting dùng chung thường không cho chạy mysqldump). */
 final class Backup
 {
-    public const TABLES = ['settings', 'sizes', 'zones', 'counters', 'admins', 'orders', 'order_photos', 'payments', 'order_events'];
+    /** Bảng không cần sao lưu (dữ liệu tạm). */
+    public const SKIP = ['rate_limits'];
+
+    /** @return list<string> mọi bảng của CSDL trừ bảng tạm — tự gồm cả bảng do migration mới thêm. */
+    public static function tables(): array
+    {
+        return array_values(array_diff(Schema::tables(Db::pdo()), self::SKIP));
+    }
 
     public static function dir(): string
     {
@@ -23,7 +30,7 @@ final class Backup
         $path = self::dir() . '/db-' . Clock::now()->format('Ymd-His') . '.sql.gz';
         $gz = gzopen($path, 'wb6');
         gzwrite($gz, "-- Ảnh Trong Ngày backup " . Clock::sql() . "\nSET NAMES utf8mb4;\nSET FOREIGN_KEY_CHECKS=0;\n");
-        foreach (self::TABLES as $t) {
+        foreach (self::tables() as $t) {
             gzwrite($gz, "DELETE FROM `$t`;\n");
             $st = $pdo->query("SELECT * FROM `$t`");
             while ($row = $st->fetch(\PDO::FETCH_ASSOC)) {

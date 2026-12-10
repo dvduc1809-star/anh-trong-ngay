@@ -30,7 +30,7 @@ Sau khi cài xong, mở **Admin › Bảng giá & cài đặt › Kiểm tra h�
      <?php return '/home/<user>/inanh';
      ```
 4. **Tạo `config.php`**: sao chép `config.example.php` thành `config.php` rồi điền thông tin CSDL, `base_url`, `app_key`. Tạo `app_key` bằng lệnh `php -r "echo bin2hex(random_bytes(32));"` hoặc bất kỳ chuỗi ngẫu nhiên dài nào.
-5. **Tạo bảng và tài khoản admin.** Chạy một lần, qua SSH/Terminal của cPanel:
+5. **Tạo bảng và tài khoản admin.** Lệnh này chạy toàn bộ các bước tạo CSDL (`database/migrations`), nạp giá mặc định và tạo tài khoản chủ tiệm. Chạy một lần, qua SSH/Terminal của cPanel:
    ```bash
    cd /home/<user>/inanh
    php cron/install.php admin            # hỏi mật khẩu (≥ 10 ký tự)
@@ -49,6 +49,15 @@ Sau khi cài xong, mở **Admin › Bảng giá & cài đặt › Kiểm tra h�
    - **Bảng giá, phí giao, giờ chốt đơn, công suất mỗi ngày.**
 
 > Thư mục `storage/` chứa ảnh khách, file in, nhật ký lỗi và bản sao lưu. Thư mục này đã có `.htaccess` chặn truy cập từ web. Nên để nó ngoài `public_html`.
+
+## 2b. Cập nhật lên bản mới
+
+1. Tải file zip bản mới, giải nén rồi tải lên **đè** lên thư mục code cũ. **Không** xoá `config.php` và thư mục `storage/` (chứa ảnh khách và bản sao lưu).
+2. Đăng nhập `https://<tên-miền>/admin` bằng tài khoản **chủ tiệm**. Web tự đưa anh tới trang **Cập nhật CSDL**; bấm nút **Cập nhật CSDL**.
+   - Có SSH thì chạy lệnh thay cho bước bấm nút: `php cron/migrate.php`.
+   - Chạy lại nhiều lần không sao: bước nào đã chạy sẽ được bỏ qua.
+3. Trong lúc chưa bấm nút, trang khách hiện **"Đang cập nhật hệ thống"**. Tin báo tiền về từ SePay vẫn được giữ lại và tự xử lý sau khi cập nhật xong.
+4. Nếu cập nhật báo lỗi: web khách vẫn ở chế độ bảo trì, dữ liệu không mất. Chụp đoạn nhật ký trên trang và gửi người hỗ trợ.
 
 ## 3. Tự khớp tiền (webhook SePay)
 
@@ -96,10 +105,12 @@ Web xử lý các trường hợp đặc biệt như sau:
 ## 7. Kiểm thử
 
 ```bash
-# Test PHP (98 test): giá, khung giờ, VietQR, ảnh, đơn, thanh toán, bảo mật, sao lưu, HTTP
-cp config.example.php config.test.php   # sửa: env=test, CSDL riêng cho test
-php cron/install.php                     # với INANH_CONFIG=config.test.php
+# Dựng môi trường test trên Ubuntu (MariaDB, PHP, Playwright…), chạy lại không sao
+bash scripts/cloud-setup.sh
+
+# Test PHP: giá, khung giờ, VietQR, ảnh, đơn, thanh toán, bảo mật, sao lưu, cập nhật CSDL, HTTP
 php tests/run.php
+php scripts/check-i18n.php               # từ điển các ngôn ngữ đủ khoá như nhau
 
 # Test trình duyệt thật (Chromium) ở 5 cỡ màn hình: 320, 375, 414, 768, 1366 px
 npm install
@@ -115,8 +126,9 @@ src/               mã PHP: Orders, Payments, Images, Schedule, Pricing, VietQR,
 src/Controllers/   Site (trang khách), Api (JSON), Admin
 src/lang/          vi.php, en.php
 views/             giao diện khách + views/admin
-database/          schema.sql, seed.sql
-cron/              install.php, cron.php
+database/          migrations/ (các bước tạo/cập nhật CSDL), seed.sql (giá mặc định)
+cron/              install.php, cron.php, migrate.php
+docs/              đặc tả, quyết định, đánh giá v1, tiến độ, bàn giao
 storage/           ảnh, file in, log, sao lưu (không được truy cập từ web)
 tests/, e2e/       test PHP và test trình duyệt
 ```

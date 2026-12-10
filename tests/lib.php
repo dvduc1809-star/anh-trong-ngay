@@ -62,13 +62,28 @@ function throws(string $class, callable $fn, ?string $code = null): void
     throw new TestFail('không ném lỗi, mong đợi ' . $class);
 }
 
-/** Xoá sạch CSDL test và nạp lại dữ liệu mặc định. */
+/** Đưa CSDL test lên bản migration mới nhất (gọi một lần trước khi chạy test). */
+function ensure_schema(): void
+{
+    $r = App\Migrator::default()->run();
+    if (!$r['ok']) {
+        fwrite(STDERR, 'Không chạy được migration: ' . ($r['error'] ?? '') . "\n");
+        exit(1);
+    }
+}
+
+/** Xoá sạch dữ liệu CSDL test (trừ schema_migrations) và nạp lại dữ liệu mặc định. */
 function fresh_db(): void
 {
     $pdo = App\Db::pdo();
+    if (App\Migrator::default()->pending()) {
+        ensure_schema(); // test trước có thể để CSDL ở trạng thái "chờ cập nhật"
+    }
     $pdo->exec('SET FOREIGN_KEY_CHECKS=0');
-    foreach (['order_events', 'payments', 'order_photos', 'orders', 'sizes', 'zones', 'settings', 'admins', 'rate_limits', 'counters'] as $t) {
-        $pdo->exec("TRUNCATE TABLE $t");
+    foreach (App\Schema::tables($pdo) as $t) {
+        if ($t !== 'schema_migrations') {
+            $pdo->exec("TRUNCATE TABLE `$t`");
+        }
     }
     $pdo->exec('SET FOREIGN_KEY_CHECKS=1');
     $seed = (string) file_get_contents(APP_ROOT . '/database/seed.sql');

@@ -71,7 +71,12 @@ final class Db
         return (int) self::pdo()->lastInsertId();
     }
 
-    /** @template T  @param callable():T $fn  @return T */
+    /**
+     * Chạy $fn trong một giao dịch; deadlock thì thử lại tối đa 3 lần.
+     * @template T
+     * @param callable():T $fn
+     * @return T
+     */
     public static function tx(callable $fn): mixed
     {
         $pdo = self::pdo();
@@ -85,6 +90,8 @@ final class Db
                 $pdo->commit();
                 return $r;
             } catch (\Throwable $e) {
+                // $fn có thể đã tự commit/rollback, nên phải kiểm lại trước khi rollback.
+                // @phpstan-ignore if.alwaysFalse
                 if ($pdo->inTransaction()) {
                     $pdo->rollBack();
                 }

@@ -1,0 +1,80 @@
+# CLAUDE.md — hướng dẫn làm việc trong repo "Ảnh Trong Ngày"
+
+Web đặt in ảnh lấy trong ngày (PHP thuần, MySQL/MariaDB, shared hosting AZDIGI) + agent in tự động trên Windows (`agent/`, Python, từ giai đoạn 9).
+**Đặc tả chuẩn: `docs/SPEC.md`.** Đọc trước mỗi phiên cùng `docs/PROGRESS.md` (đang ở giai đoạn nào) và `docs/DECISIONS.md`.
+
+## Lệnh thường dùng
+
+```bash
+bash scripts/cloud-setup.sh                 # dựng môi trường lần đầu (MariaDB, PHP ext, Playwright…). Chạy lại không sao
+service mariadb start                       # sandbox khởi động lại thì MariaDB tắt — bật lại trước khi test
+php tests/run.php                           # toàn bộ test PHP (unit + HTTP). Tự chạy migration cho CSDL test
+php tests/run.php Migrator                  # chỉ file test có tên chứa "Migrator"
+php scripts/check-i18n.php                  # khoá dịch đủ cho mọi ngôn ngữ, đúng biến {…}
+npx playwright test                         # E2E 5 cỡ màn hình (320, 375, 414, 768, 1366)
+npx playwright test --project=phone-375     # một cỡ màn hình
+SHOTS=/tmp/shots npx playwright test shots  # chụp màn hình để rà giao diện
+INANH_CONFIG=$PWD/config.test.php php cron/migrate.php   # chạy migration cho CSDL test
+composer stan                               # PHPStan level 6 (cần vendor/; sandbox không tải được Packagist → chạy ở CI)
+bash scripts/build-release.sh               # gói phát hành dist/anh-trong-ngay-<VERSION>.zip
+```
+
+CI (`.github/workflows/ci.yml`): test PHP trên PHP 8.1 (không Imagick) / 8.4 (có Imagick) / MySQL 8, PHPStan, khoá dịch, composer audit, npm audit, Playwright, agent Windows (khi có `agent/pyproject.toml`), gói phát hành.
+
+## Cấu trúc
+
+```
+public/index.php      router (bảng $routes) + chế độ bảo trì khi CSDL chậm hơn code
+src/                  App\…: Orders, Payments, Images, Schedule, Pricing, VietQR, Backup, Migrator, Schema, Auth…
+src/Controllers/      Site (trang khách), Api (JSON), Admin
+src/lang/<mã>.php     từ điển giao diện (khoá "js.*" được gửi sang JavaScript)
+views/, views/admin/  giao diện PHP (biến truyền qua View::send)
+database/migrations/  NNNN_ten.sql | NNNN_ten.php — nguồn DUY NHẤT của cấu trúc CSDL
+database/seed.sql     giá/cài đặt mặc định (0002 nạp khi CSDL trống; test nạp lại mỗi test)
+cron/                 cron.php (mỗi lượt), migrate.php, install.php
+tests/                run.php (bộ chạy), lib.php, http_lib.php, Unit/, Http/, fixtures/v1/ (schema + dữ liệu mẫu v1)
+e2e/                  Playwright
+scripts/              cloud-setup.sh, check-i18n.php, build-release.sh
+docs/                 SPEC, PROGRESS, DECISIONS, V1-AUDIT, HANDOFF…
+```
+
+## Quy ước bắt buộc
+
+- `declare(strict_types=1)`, lớp nhỏ; phần tính toán viết thành **hàm thuần có test** (Pricing, Schedule, Imposition, Geometry…). Tiền là **số nguyên VND**.
+- Chạy được trên **PHP 8.1** (không dùng cú pháp 8.2+: readonly class, hằng có kiểu…). Chỉ cần **GD**; Imagick là tuỳ chọn. Không dùng exec/shell_exec trong code chạy trên web.
+- **Mọi chuyển trạng thái đơn** đi qua `Orders::transition()` và ghi `order_events`.
+- **Server luôn tính lại** giá, khung cắt, công suất; không tin số client gửi.
+- Ảnh tải lên luôn được **giải mã rồi mã hoá lại**; không lưu file gốc khách gửi.
+- Hình học ảnh có nguồn chuẩn ở PHP; JS phải khớp, có test đối chiếu chung `tests/fixtures/geometry.json` (từ giai đoạn 2–4).
+- **Mọi chuỗi giao diện** qua `t('khoa')` / `src/lang/*.php`. Thêm khoá thì thêm cho mọi file ngôn ngữ (`php scripts/check-i18n.php` phải xanh).
+- Bí mật chỉ trong `config.php` (không commit) hoặc settings đã mã hoá. Không log mật khẩu, token, số điện thoại đầy đủ (`Phone::mask`).
+- Không TODO trong code; việc còn lại ghi `docs/HANDOFF.md`. Quyết định ghi `docs/DECISIONS.md`.
+- Không dùng CDN, Google Fonts hay dịch vụ Google trên trang khách; thư viện JS/model tự host trong `public/assets/vendor` (ghi phiên bản + giấy phép).
+
+## Migration (xem DECISIONS D-001…D-003)
+
+- Thêm file mới `database/migrations/NNNN_ten.sql|php`, số **liên tục** tiếp theo (đánh theo thứ tự merge). **Không sửa** file đã merge — sửa bằng migration mới (admin cảnh báo khi file đã chạy bị sửa).
+- File `.sql`: chỉ `CREATE TABLE IF NOT EXISTS`, `INSERT IGNORE`, `DROP TABLE IF EXISTS`, `UPDATE`, `DELETE FROM`, `SET`, `CREATE OR REPLACE VIEW`.
+- Thêm/xoá cột, index: file `.php` trả về `function (PDO $pdo): void` dùng `App\Schema::addColumnIfMissing / addIndexIfMissing / dropColumnIfExists`. Không dùng `ADD COLUMN IF NOT EXISTS` (MySQL không có).
+- Migration dữ liệu nặng: chia lô, chạy trong `memory_limit 384M` / `max_execution_time 300`.
+- Mọi migration phải **chạy lại được** (test `MigratorTest` chạy toàn bộ hai lần) và đúng trên dữ liệu mẫu v1 (`tests/fixtures/v1/`).
+- Khi CSDL chậm hơn code: khách thấy 503 bảo trì, admin bị dẫn tới `/admin/cap-nhat-csdl` (nút chỉ cho chủ tiệm), webhook SePay vào hàng đợi `storage/webhook-queue/` và cron xử lý sau.
+
+## Test
+
+- Mỗi thay đổi có test: unit cho logic, HTTP cho route (gồm sai token, sai vai trò, tính năng tắt), Playwright cho luồng người dùng.
+- `fresh_db()` chạy trước **mỗi** test: xoá dữ liệu mọi bảng (trừ `schema_migrations`), nạp `seed.sql`, cố định giờ `2026-12-10 10:00:00`.
+- Test HTTP: `require_once __DIR__ . '/../http_lib.php'`; `req()`, `http_order()`, `admin_jar($user, $role)` (`'owner'` | `'staff'`), `csrf_of()`.
+- Test migration dùng CSDL riêng `<CSDL test>_mig` (hàm `mig_pdo()` trong `tests/Unit/MigratorTest.php`).
+- Giao diện kiểm ở 5 cỡ màn hình, không tràn ngang (cả tiếng Nga, Trung, Hàn), có trạng thái tải/rỗng/lỗi, dùng được bằng bàn phím, tương phản WCAG AA, không lỗi console.
+
+## Git
+
+- Nhánh riêng mỗi giai đoạn `feat/<giai-doan>`; commit nhỏ, tiếng Anh, Conventional Commits; PR vào `main`, merge **squash** khi CI xanh. Không force-push `main`.
+- Cuối mỗi phiên: push hết, cập nhật `docs/PROGRESS.md`, mở PR, chờ CI, merge.
+
+## Lưu ý môi trường sandbox
+
+- Packagist/GitHub API cho Composer bị chặn → PHPStan, `composer audit` chỉ chạy ở CI. npm, PyPI, apt dùng được.
+- Không có PHP 8.1 trên Ubuntu 24.04 → CI kiểm PHP 8.1.
+- Sandbox có thể khởi động lại giữa chừng: file còn, nhưng MariaDB và tiến trình nền bị tắt.

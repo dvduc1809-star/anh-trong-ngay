@@ -185,4 +185,7 @@ return [
     'js.copied' => 'Đã chép',
     'js.copy' => 'Sao chép',
     'js.sending' => 'Đang tạo đơn…',
+    'maint.title' => 'Đang cập nhật hệ thống',
+    'maint.body' => 'Tiệm đang nâng cấp web trong ít phút. Anh/chị vui lòng quay lại sau ít phút nhé.',
+    'err.generic_title' => 'Có lỗi xảy ra',
 ];
