@@ -40,8 +40,19 @@ Mỗi phiên chat làm một giai đoạn (xem mục 5 của chỉ dẫn project
 - `npx playwright test`: **55 đạt**, 5 bỏ qua (chụp màn hình) — gồm test mới `e2e/migrate.spec.js` ở 5 cỡ màn hình.
 - CI trên GitHub: xem mục "Kết quả CI" bên dưới.
 
-### Kết quả CI
-(điền sau khi CI chạy)
+### Kết quả CI (GitHub Actions, PR #1, commit 74ccb47) — **xanh toàn bộ**
+| Job | Kết quả |
+| --- | --- |
+| PHP 8.1 · MariaDB 10.11 · không Imagick | đạt (116 test) |
+| PHP 8.4 · MariaDB 10.11 · có Imagick | đạt |
+| PHP 8.4 · MySQL 8.0 | đạt |
+| PHP 8.5 · MariaDB 10.11 (chạy thử, không chặn merge) | đạt |
+| PHPStan level 6 · khoá dịch · composer audit · cú pháp PHP 8.1 | đạt |
+| Playwright 5 cỡ màn hình · npm audit | đạt |
+| Gói phát hành (kiểm không có file dev/bí mật) | đạt |
+| Agent Windows | bỏ qua (chưa có `agent/`, giai đoạn 9) |
+
+Lần chạy CI đầu đỏ ở hai chỗ, đã sửa: (1) test EXIF của v1 cần Python Pillow để tạo ảnh lúc chạy → thay bằng 8 ảnh mẫu `tests/fixtures/exif/` và kiểm đủ 8 hướng; (2) PHPStan báo 4 lỗi nhỏ trong code v1 (`Db::tx`, `Auth`, `index.php`) → đã sửa/ghi chú.
 
 ### Lưu ý cho phiên sau
 - Sandbox: `bash scripts/cloud-setup.sh` dựng lại môi trường. Sandbox khởi động lại thì chạy `service mariadb start`.
@@ -49,3 +60,4 @@ Mỗi phiên chat làm một giai đoạn (xem mục 5 của chỉ dẫn project
 - Migration mới: số tiếp theo là **0004**. Cột/index thêm bằng `.php` + `App\Schema`. Test `MigratorTest` chạy toàn bộ migration hai lần và trên dữ liệu mẫu v1 (`tests/fixtures/v1/`) — giai đoạn 2 nên thêm kiểm tra chuyển đơn v1 (một khổ) sang mô hình nhiều dòng vào đúng test này.
 - Test HTTP dùng `tests/http_lib.php` (`admin_jar($user, $role)`). Test Playwright mới dùng `e2e/helpers.js`.
 - Từ điển: thêm khoá phải thêm cho mọi file `src/lang/*.php`.
+- **Chưa commit được `composer.lock`**: CI tạo và lưu thành artifact `composer-lock`, nhưng sandbox không tải được artifact (tên miền `*.blob.core.windows.net` chưa được phép). Không chặn việc gì vì PHPStan chỉ là công cụ dev. Khi có thể: tải artifact `composer-lock` của lần chạy CI mới nhất trên `main` và commit vào gốc repo.

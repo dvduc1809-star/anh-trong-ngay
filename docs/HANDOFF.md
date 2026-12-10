@@ -24,7 +24,7 @@ Các mục dưới đây cần thông tin thật của anh. Code đã có chỗ 
 
 ## 3. Việc còn lại
 
-- Giai đoạn 1: `composer.lock` sẽ được tạo trên CI ở lần chạy đầu; cần commit vào repo (xem `docs/PROGRESS.md`).
+- Giai đoạn 1: commit `composer.lock` vào repo (CI đã tạo sẵn thành artifact `composer-lock`; xem `docs/PROGRESS.md`).
 
 ## 4. Thứ tự gợi ý khi lên chạy thật
 
