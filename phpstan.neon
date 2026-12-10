@@ -1,0 +1,15 @@
+# Phân tích tĩnh PHP. Chạy:  composer stan   (hoặc vendor/bin/phpstan analyse)
+parameters:
+    level: 6
+    phpVersion: 80100            # code phải chạy được trên PHP 8.1
+    paths:
+        - src
+        - public/index.php
+        - cron
+        - database/migrations
+        - scripts
+    bootstrapFiles:
+        - tests/phpstan-bootstrap.php
+    ignoreErrors:
+        # Code dùng nhiều mảng dòng CSDL (array) — không bắt khai báo kiểu từng phần tử. Xem docs/DECISIONS.md.
+        - identifier: missingType.iterableValue

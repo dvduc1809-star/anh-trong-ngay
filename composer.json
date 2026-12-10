@@ -2,6 +2,7 @@
     "name": "dungoanviet/anh-trong-ngay",
     "description": "Web đặt in ảnh lấy trong ngày",
     "type": "project",
+    "license": "proprietary",
     "require": {
         "php": ">=8.1",
         "ext-gd": "*",
@@ -9,7 +10,23 @@
         "ext-zip": "*",
         "ext-mbstring": "*"
     },
+    "require-dev": {
+        "phpstan/phpstan": "^2.1"
+    },
+    "suggest": {
+        "ext-imagick": "Quản lý màu và làm nét tốt hơn (không bắt buộc)",
+        "ext-exif": "Xoay ảnh theo EXIF",
+        "ext-intl": "Định dạng ngày giờ theo ngôn ngữ"
+    },
+    "scripts": {
+        "test": "php tests/run.php",
+        "stan": "phpstan analyse --no-progress --memory-limit=1G",
+        "i18n": "php scripts/check-i18n.php"
+    },
     "config": {
-        "sort-packages": true
+        "sort-packages": true,
+        "platform": {
+            "php": "8.1.0"
+        }
     }
 }

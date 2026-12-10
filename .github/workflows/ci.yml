@@ -1,0 +1,206 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  INANH_DB_DSN: mysql:host=127.0.0.1;port=3306;dbname=inanh_test;charset=utf8mb4
+  INANH_DB_USER: root
+  INANH_DB_PASS: root
+
+jobs:
+  php:
+    name: PHP ${{ matrix.php }} · ${{ matrix.db }}${{ matrix.imagick && ' · imagick' || ' · không imagick' }}
+    runs-on: ubuntu-latest
+    continue-on-error: ${{ matrix.experimental }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # PHP thấp nhất hỗ trợ, KHÔNG có Imagick (giống hosting chỉ có GD)
+          - { php: '8.1', db: 'mariadb:10.11', imagick: false, experimental: false }
+          # PHP mới, CÓ Imagick
+          - { php: '8.4', db: 'mariadb:10.11', imagick: true, experimental: false }
+          # Hosting có thể dùng MySQL 8 thay vì MariaDB
+          - { php: '8.4', db: 'mysql:8.0', imagick: false, experimental: false }
+          # PHP 8.5: chạy thử, không chặn merge (chưa rõ AZDIGI đã có 8.5 chưa — xem docs/DECISIONS.md)
+          - { php: '8.5', db: 'mariadb:10.11', imagick: false, experimental: true }
+    services:
+      db:
+        image: ${{ matrix.db }}
+        env:
+          MARIADB_ROOT_PASSWORD: root
+          MYSQL_ROOT_PASSWORD: root
+          MARIADB_DATABASE: inanh_test
+          MYSQL_DATABASE: inanh_test
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot || healthcheck.sh --connect"
+          --health-interval=5s --health-timeout=5s --health-retries=30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: gd, exif, zip, intl, mbstring, pdo_mysql, curl${{ matrix.imagick && ', imagick' || ', :imagick' }}
+          ini-values: memory_limit=384M
+          coverage: none
+          tools: none
+      - name: Thông tin PHP
+        run: php -v && php -m | tr '\n' ' '
+      - name: Cấu hình test
+        run: cp tests/config.test.example.php config.test.php
+      - name: Test PHP
+        run: php tests/run.php
+      - name: Cài mới bằng cron/install.php và chạy lại migrate (không lỗi khi chạy lặp)
+        run: |
+          mysql -h127.0.0.1 -uroot -proot -e "DROP DATABASE IF EXISTS inanh_fresh; CREATE DATABASE inanh_fresh CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+          export INANH_DB_DSN="mysql:host=127.0.0.1;port=3306;dbname=inanh_fresh;charset=utf8mb4"
+          INANH_CONFIG=$PWD/config.test.php ADMIN_PASSWORD='mat-khau-ci-12345' php cron/install.php admin
+          INANH_CONFIG=$PWD/config.test.php php cron/migrate.php
+          INANH_CONFIG=$PWD/config.test.php php cron/cron.php
+
+  static:
+    name: PHPStan · khoá dịch · audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: gd, exif, zip, intl, mbstring, pdo_mysql, curl
+          coverage: none
+          tools: composer:v2
+      - name: Khoá dịch đủ cho mọi ngôn ngữ
+        run: php scripts/check-i18n.php
+      - name: Cài gói Composer (dev)
+        run: |
+          if [ -f composer.lock ]; then composer install --no-interaction --no-progress; else composer update --no-interaction --no-progress; fi
+      - name: Lưu composer.lock (để commit lại vào repo nếu repo chưa có)
+        uses: actions/upload-artifact@v4
+        with:
+          name: composer-lock
+          path: composer.lock
+      - name: PHPStan
+        run: vendor/bin/phpstan analyse --no-progress --memory-limit=1G --error-format=github
+      - name: composer audit (lỗ hổng phụ thuộc PHP)
+        run: composer audit --no-interaction
+      - name: Cú pháp PHP 8.1
+        run: |
+          docker run --rm -v "$PWD":/app -w /app php:8.1-cli sh -c 'find src public cron database scripts tests views -name "*.php" -print0 | xargs -0 -n1 php -l > /dev/null'
+
+  e2e:
+    name: Playwright (5 cỡ màn hình)
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: root
+          MARIADB_DATABASE: inanh_test
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="healthcheck.sh --connect" --health-interval=5s --health-timeout=5s --health-retries=30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: gd, exif, zip, intl, mbstring, pdo_mysql, curl
+          coverage: none
+          tools: none
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-fund
+      - name: npm audit (lỗ hổng mức high trở lên)
+        run: npm audit --audit-level=high
+      - name: Cài Chromium
+        run: npx playwright install --with-deps chromium
+      - name: CSDL test
+        run: |
+          cp tests/config.test.example.php config.test.php
+          INANH_CONFIG=$PWD/config.test.php php cron/migrate.php
+      - name: Playwright
+        run: npx playwright test
+      - name: Lưu kết quả khi lỗi
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-results
+          path: /tmp/pw-results
+          retention-days: 7
+
+  detect-agent:
+    name: Có thư mục agent/?
+    runs-on: ubuntu-latest
+    outputs:
+      has_agent: ${{ steps.d.outputs.has_agent }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: d
+        run: echo "has_agent=$([ -f agent/pyproject.toml ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+  agent:
+    name: Agent Windows (pytest + .exe)
+    needs: detect-agent
+    if: needs.detect-agent.outputs.has_agent == 'true'
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: agent
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --upgrade pip
+      - run: pip install -e ".[dev]"
+      - name: pytest
+        run: python -m pytest -q
+      - name: pip-audit (lỗ hổng phụ thuộc Python)
+        run: pip-audit
+      - name: Build .exe (PyInstaller)
+        run: pyinstaller --noconfirm agent.spec
+      - name: Kiểm .exe chạy được
+        shell: pwsh
+        run: |
+          ./dist/AnhTrongNgayAgent.exe --version
+          ./dist/AnhTrongNgayAgent.exe --self-test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agent-exe
+          path: agent/dist/AnhTrongNgayAgent.exe
+
+  release:
+    name: Gói phát hành
+    runs-on: ubuntu-latest
+    needs: [php, static]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.1'
+          tools: composer:v2
+          coverage: none
+      - name: Build zip
+        run: bash scripts/build-release.sh
+      - name: Kiểm gói không chứa file dev hoặc bí mật
+        run: |
+          if unzip -l dist/*.zip | grep -E '(^|/)(tests|e2e|node_modules|\.github)/|config\.php$|config\.test\.php$'; then
+            echo "Gói phát hành chứa file không được phép"; exit 1; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-zip
+          path: dist/*.zip
