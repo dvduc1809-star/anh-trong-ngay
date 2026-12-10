@@ -86,6 +86,8 @@ try {
             }
             array_shift($mm);
             $handler(...$mm);
+            // Mọi handler đều kết thúc bằng exit (kiểu never); dòng này giữ an toàn nếu sau này có handler quên exit.
+            // @phpstan-ignore deadCode.unreachable
             exit;
         }
     }

@@ -15,7 +15,9 @@ final class Auth
         $u = Db::one('SELECT * FROM admins WHERE username = ?', [$username]);
         $now = Clock::now();
         if ($u === null) {
-            password_verify($password, '$2y$10$usesomesillystringfore7hnbRJHxXVLeakoG8K30oukPsA.ztMG'); // cân thời gian
+            // Vẫn băm mật khẩu để thời gian trả lời giống khi tài khoản có thật (không lộ tên đăng nhập nào tồn tại).
+            // @phpstan-ignore function.resultUnused
+            password_verify($password, '$2y$10$usesomesillystringfore7hnbRJHxXVLeakoG8K30oukPsA.ztMG');
             return 'bad';
         }
         if ($u['locked_until'] !== null && new \DateTimeImmutable($u['locked_until']) > $now) {
