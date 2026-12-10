@@ -1,0 +1,8 @@
+config.php
+config.test.php
+/storage/*
+!/storage/.htaccess
+/vendor/
+/node_modules/
+/test-results/
+/playwright-report/

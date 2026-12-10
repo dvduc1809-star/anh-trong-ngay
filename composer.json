@@ -1,0 +1,15 @@
+{
+    "name": "dungoanviet/anh-trong-ngay",
+    "description": "Web đặt in ảnh lấy trong ngày",
+    "type": "project",
+    "require": {
+        "php": ">=8.1",
+        "ext-gd": "*",
+        "ext-pdo": "*",
+        "ext-zip": "*",
+        "ext-mbstring": "*"
+    },
+    "config": {
+        "sort-packages": true
+    }
+}

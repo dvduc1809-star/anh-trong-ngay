@@ -1,0 +1,121 @@
+<?php
+declare(strict_types=1);
+
+namespace App;
+
+final class Payments
+{
+    /** Tìm mã đơn trong nội dung chuyển khoản, chấp nhận "IA0412", "IA-0412", "ia 0412". */
+    public static function findCode(string $content): ?string
+    {
+        if (preg_match_all('/(?<![A-Z0-9])IA[\s\-_.]?(\d{4,7})(?!\d)/i', $content, $m)) {
+            foreach ($m[1] as $digits) {
+                $code = 'IA' . $digits;
+                if (Db::value('SELECT 1 FROM orders WHERE code = ?', [$code])) {
+                    return $code;
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Ghi nhận một giao dịch tiền vào. An toàn khi gọi lặp lại (cùng mã giao dịch chỉ tính một lần).
+     * @return array{result:string, order_code:?string}
+     */
+    public static function record(string $provider, string $txnId, int $amount, string $content): array
+    {
+        if ($txnId === '' || $amount <= 0) {
+            return ['result' => 'ignored', 'order_code' => null];
+        }
+        return Db::tx(function () use ($provider, $txnId, $amount, $content): array {
+            $exists = Db::one('SELECT id FROM payments WHERE provider = ? AND provider_txn_id = ? FOR UPDATE', [$provider, $txnId]);
+            if ($exists !== null) {
+                return ['result' => 'duplicate', 'order_code' => null];
+            }
+            $code = self::findCode($content);
+            $order = $code ? Db::one('SELECT * FROM orders WHERE code = ? FOR UPDATE', [$code]) : null;
+            Db::insert('payments', [
+                'provider' => $provider,
+                'provider_txn_id' => mb_substr($txnId, 0, 64),
+                'order_id' => $order['id'] ?? null,
+                'amount' => $amount,
+                'content' => mb_substr($content, 0, 500),
+                'matched' => $order ? 1 : 0,
+                'received_at' => Clock::sql(),
+            ]);
+            if ($order === null) {
+                Telegram::send("Tiền vào chưa khớp đơn nào: " . Pricing::vnd($amount) . "\nNội dung: " . mb_substr($content, 0, 120));
+                return ['result' => 'unmatched', 'order_code' => null];
+            }
+            return ['result' => self::apply($order, $amount), 'order_code' => $order['code']];
+        });
+    }
+
+    private static function apply(array $o, int $amount): string
+    {
+        $id = (int) $o['id'];
+        $paid = (int) $o['paid_amount'] + $amount;
+        $total = (int) $o['total'];
+        Db::run('UPDATE orders SET paid_amount = ?, updated_at = ? WHERE id = ?', [$paid, Clock::sql(), $id]);
+        $code = Orders::displayCode($o['code']);
+
+        if (in_array($o['status'], ['pending', 'expired', 'review'], true)) {
+            if ($paid === $total) {
+                $late = $o['status'] === 'expired';
+                $note = $late ? 'Tiền về sau khi đơn hết hạn — kiểm tra lại giờ hẹn' : null;
+                $after = Orders::transition($id, 'paid', 'ngân hàng', $note, ['review_note' => $note]);
+                Telegram::orderPaid($after, $late ? '⚠ ' . $note : '');
+                return 'paid';
+            }
+            $note = sprintf('Đã nhận %s / cần %s', Pricing::vnd($paid), Pricing::vnd($total));
+            if ($o['status'] !== 'review') {
+                Orders::transition($id, 'review', 'ngân hàng', $note, ['review_note' => $note]);
+            } else {
+                Db::run('UPDATE orders SET review_note = ? WHERE id = ?', [$note, $id]);
+                Orders::event($id, 'review', 'review', 'ngân hàng', $note);
+            }
+            Telegram::send("Đơn {$code} cần kiểm: {$note}");
+            return 'review';
+        }
+        // Đơn đã trả đủ / đã huỷ mà vẫn nhận thêm tiền
+        $note = sprintf('Nhận thêm %s (tổng đã nhận %s / đơn %s)', Pricing::vnd($amount), Pricing::vnd($paid), Pricing::vnd($total));
+        Db::run('UPDATE orders SET review_note = ? WHERE id = ?', [$note, $id]);
+        Orders::event($id, $o['status'], $o['status'], 'ngân hàng', $note);
+        Telegram::send("Đơn {$code} ({$o['status']}) nhận thêm tiền: {$note}");
+        return 'extra';
+    }
+
+    /**
+     * Webhook theo định dạng SePay. Header: "Authorization: Apikey <khoá>".
+     * @return array{status:int, body:array}
+     */
+    public static function webhook(array $body, string $authHeader): array
+    {
+        $key = Settings::get('webhook_key');
+        if ($key === '') {
+            return ['status' => 503, 'body' => ['success' => false, 'error' => 'webhook_disabled']];
+        }
+        if (!preg_match('/^Apikey\s+(.+)$/i', trim($authHeader), $m) || !hash_equals($key, trim($m[1]))) {
+            return ['status' => 401, 'body' => ['success' => false, 'error' => 'unauthorized']];
+        }
+        if (($body['transferType'] ?? 'in') !== 'in') {
+            return ['status' => 200, 'body' => ['success' => true, 'result' => 'ignored']];
+        }
+        $acct = (string) ($body['accountNumber'] ?? '');
+        $mine = Settings::get('bank_account');
+        if ($acct !== '' && $mine !== '' && $acct !== $mine) {
+            return ['status' => 200, 'body' => ['success' => true, 'result' => 'other_account']];
+        }
+        $txn = (string) ($body['id'] ?? $body['referenceCode'] ?? '');
+        $amount = (int) ($body['transferAmount'] ?? 0);
+        $content = (string) ($body['content'] ?? $body['description'] ?? '');
+        $r = Payments::record('sepay', $txn, $amount, $content);
+        return ['status' => 200, 'body' => ['success' => true] + $r];
+    }
+
+    public static function unmatched(int $limit = 20): array
+    {
+        return Db::all('SELECT * FROM payments WHERE matched = 0 ORDER BY id DESC LIMIT ' . max(1, $limit));
+    }
+}
