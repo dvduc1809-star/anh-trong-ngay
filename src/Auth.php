@@ -7,6 +7,7 @@ final class Auth
 {
     public const MAX_FAILS = 5;
     public const LOCK_MINUTES = 15;
+    public const ROLES = ['owner', 'staff'];
 
     /** @return 'ok'|'bad'|'locked' */
     public static function attempt(string $username, string $password): string
@@ -36,6 +37,8 @@ final class Auth
         }
         $_SESSION['admin_id'] = (int) $u['id'];
         $_SESSION['admin_name'] = $u['username'];
+        // CSDL v1 chưa có cột role (trước migration 0003): mọi tài khoản v1 là chủ tiệm.
+        $_SESSION['admin_role'] = in_array($u['role'] ?? 'owner', self::ROLES, true) ? ($u['role'] ?? 'owner') : 'staff';
         return 'ok';
     }
 
@@ -50,6 +53,32 @@ final class Auth
         $u = self::user();
         if ($u === null) {
             Http::redirect('/admin/login');
+        }
+        return $u;
+    }
+
+    /** Vai trò của người đang đăng nhập: 'owner' | 'staff' | null. */
+    public static function role(): ?string
+    {
+        Session::start();
+        if (!isset($_SESSION['admin_id'])) {
+            return null;
+        }
+        if (!isset($_SESSION['admin_role'])) {
+            // Phiên đăng nhập từ trước khi có vai trò: đọc lại từ CSDL (CSDL chưa có cột role thì là chủ tiệm).
+            $row = Db::one('SELECT * FROM admins WHERE id = ?', [(int) $_SESSION['admin_id']]);
+            $_SESSION['admin_role'] = $row === null ? 'staff' : (string) ($row['role'] ?? 'owner');
+        }
+        $r = (string) $_SESSION['admin_role'];
+        return in_array($r, self::ROLES, true) ? $r : 'staff';
+    }
+
+    /** Chỉ chủ tiệm. Nhân viên nhận lỗi 403. */
+    public static function requireOwner(): string
+    {
+        $u = self::require();
+        if (self::role() !== 'owner') {
+            throw new HttpException(403, 'forbidden');
         }
         return $u;
     }

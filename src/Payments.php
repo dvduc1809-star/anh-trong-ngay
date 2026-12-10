@@ -88,9 +88,25 @@ final class Payments
 
     /**
      * Webhook theo định dạng SePay. Header: "Authorization: Apikey <khoá>".
-     * @return array{status:int, body:array}
+     * Khi CSDL đang chờ cập nhật ($queue = true), webhook hợp lệ được cất vào hàng đợi file
+     * để cron xử lý sau khi cập nhật xong — không mất tin báo tiền về.
+     * @return array{status:int, body:array<string,mixed>}
      */
-    public static function webhook(array $body, string $authHeader): array
+    public static function webhook(array $body, string $authHeader, bool $queue = false): array
+    {
+        $auth = self::authorize($authHeader);
+        if ($auth !== null) {
+            return $auth;
+        }
+        if ($queue) {
+            self::enqueue($body);
+            return ['status' => 200, 'body' => ['success' => true, 'result' => 'queued']];
+        }
+        return self::handle($body);
+    }
+
+    /** @return null|array{status:int, body:array<string,mixed>} null nếu khoá đúng */
+    private static function authorize(string $authHeader): ?array
     {
         $key = Settings::get('webhook_key');
         if ($key === '') {
@@ -99,6 +115,12 @@ final class Payments
         if (!preg_match('/^Apikey\s+(.+)$/i', trim($authHeader), $m) || !hash_equals($key, trim($m[1]))) {
             return ['status' => 401, 'body' => ['success' => false, 'error' => 'unauthorized']];
         }
+        return null;
+    }
+
+    /** @return array{status:int, body:array<string,mixed>} */
+    private static function handle(array $body): array
+    {
         if (($body['transferType'] ?? 'in') !== 'in') {
             return ['status' => 200, 'body' => ['success' => true, 'result' => 'ignored']];
         }
@@ -112,6 +134,39 @@ final class Payments
         $content = (string) ($body['content'] ?? $body['description'] ?? '');
         $r = Payments::record('sepay', $txn, $amount, $content);
         return ['status' => 200, 'body' => ['success' => true] + $r];
+    }
+
+    public static function queueDir(): string
+    {
+        $d = Config::storage('webhook-queue');
+        if (!is_dir($d)) {
+            mkdir($d, 0750, true);
+        }
+        return $d;
+    }
+
+    private static function enqueue(array $body): void
+    {
+        $name = sprintf('%s-%s.json', Clock::now()->format('YmdHis'), bin2hex(random_bytes(6)));
+        file_put_contents(self::queueDir() . '/' . $name, json_encode($body, JSON_UNESCAPED_UNICODE), LOCK_EX);
+        Log::info('webhook_queued', ['file' => $name]);
+    }
+
+    /** Xử lý webhook đã cất trong lúc cập nhật CSDL (cron gọi). Trả về số tin đã xử lý. */
+    public static function processQueue(): int
+    {
+        $n = 0;
+        $files = glob(self::queueDir() . '/*.json') ?: [];
+        sort($files);
+        foreach ($files as $f) {
+            $body = json_decode((string) file_get_contents($f), true);
+            if (is_array($body)) {
+                self::handle($body);
+            }
+            @unlink($f);
+            $n++;
+        }
+        return $n;
     }
 
     public static function unmatched(int $limit = 20): array

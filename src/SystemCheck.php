@@ -33,10 +33,18 @@ final class SystemCheck
         $backups = glob(Config::storage('backups') . '/db-*.sql.gz') ?: [];
         sort($backups);
         $last = $backups ? basename(end($backups)) : '';
+        $mig = Migrator::default();
+        $pendingMig = count($mig->pending());
+        $changedMig = $mig->changed();
+        $migValue = $pendingMig ? $pendingMig . ' bước đang chờ' : 'mới nhất';
+        if ($changedMig) {
+            $migValue .= ' · file đã chạy bị sửa: ' . implode(', ', $changedMig);
+        }
         $writable = is_writable(Config::storage('uploads')) && is_writable(Config::storage('print'));
         return [
             ['label' => 'PHP', 'value' => PHP_VERSION, 'ok' => version_compare(PHP_VERSION, '8.1', '>='), 'hint' => 'Cần PHP 8.1 trở lên'],
             ['label' => 'Thư viện ảnh GD (JPEG, PNG, WebP)', 'value' => extension_loaded('gd') ? 'có' : 'thiếu', 'ok' => extension_loaded('gd') && function_exists('imagecreatefromwebp'), 'hint' => 'Bật extension gd trong PHP Selector'],
+            ['label' => 'Imagick (không bắt buộc)', 'value' => extension_loaded('imagick') ? 'có — dùng để quản lý màu và làm nét tốt hơn' : 'không có — web vẫn chạy đủ bằng GD', 'ok' => true, 'hint' => ''],
             ['label' => 'Zip, EXIF, Intl', 'value' => implode(' · ', array_map(fn ($e) => $e . (extension_loaded($e) ? ' ✓' : ' ✗'), ['zip', 'exif', 'intl'])), 'ok' => extension_loaded('zip'), 'hint' => 'zip bắt buộc; exif, intl nên bật'],
             ['label' => 'upload_max_filesize', 'value' => (string) ini_get('upload_max_filesize'), 'ok' => $up >= 20 * 1024 ** 2, 'hint' => 'Nên ≥ 20M'],
             ['label' => 'post_max_size', 'value' => (string) ini_get('post_max_size'), 'ok' => $post >= 25 * 1024 ** 2, 'hint' => 'Nên ≥ 25M'],
@@ -44,6 +52,7 @@ final class SystemCheck
             ['label' => 'Thư mục lưu ảnh ghi được', 'value' => $writable ? 'có' : 'không', 'ok' => $writable, 'hint' => 'Kiểm tra quyền thư mục storage'],
             ['label' => 'Cron chạy gần nhất', 'value' => $cron ?: 'chưa chạy', 'ok' => $cronOk, 'hint' => 'Đặt cron 5 phút/lần — xem README'],
             ['label' => 'Sao lưu gần nhất', 'value' => $last ?: 'chưa có', 'ok' => $last !== '', 'hint' => 'Cron tự sao lưu sau 02:00 mỗi ngày'],
+            ['label' => 'Cấu trúc CSDL', 'value' => $migValue, 'ok' => $pendingMig === 0 && !$changedMig, 'hint' => 'Vào Admin › Cập nhật CSDL (/admin/cap-nhat-csdl) và bấm nút cập nhật'],
             ['label' => 'Tài khoản nhận tiền', 'value' => Settings::bankReady() ? 'đã cài' : 'chưa cài', 'ok' => Settings::bankReady(), 'hint' => 'Khách chưa thể đặt đơn khi chưa cài'],
         ];
     }

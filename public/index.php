@@ -51,11 +51,30 @@ $routes = [
     ['GET', '#^/admin/cai-dat$#', [Admin::class, 'settings']],
     ['POST', '#^/admin/cai-dat$#', [Admin::class, 'saveSettings']],
     ['POST', '#^/admin/telegram-test$#', [Admin::class, 'telegramTest']],
+    ['GET', '#^/admin/cap-nhat-csdl$#', [Admin::class, 'migrateForm']],
+    ['POST', '#^/admin/cap-nhat-csdl$#', [Admin::class, 'migrate']],
 ];
 
 $method = Http::method();
 $path = Http::path();
 $isApi = str_starts_with($path, '/api/');
+
+// Code mới đã tải lên nhưng CSDL chưa cập nhật: trang khách báo bảo trì, admin được dẫn tới nút "Cập nhật CSDL".
+// Webhook ngân hàng vẫn nhận (được cất vào hàng đợi, xử lý sau khi cập nhật).
+if (App\Migrator::isBehind() && $path !== '/api/webhook/sepay') {
+    if (str_starts_with($path, '/admin')) {
+        if (!in_array($path, ['/admin/login', '/admin/logout', '/admin/cap-nhat-csdl'], true)) {
+            Http::redirect('/admin/cap-nhat-csdl');
+        }
+    } elseif ($isApi) {
+        header('Retry-After: 300');
+        Http::json(['ok' => false, 'error' => 'maintenance'], 503);
+    } else {
+        I18n::detect();
+        header('Retry-After: 300');
+        View::send('maintenance', [], 503, null);
+    }
+}
 
 try {
     $allowed = [];
@@ -81,6 +100,10 @@ try {
     }
     if ($e->status === 419) {
         Http::redirect('/admin');
+    }
+    if ($e->status === 403 && str_starts_with($path, '/admin')) {
+        I18n::use('vi');
+        View::send('admin/forbidden', ['title' => 'Không có quyền', 'user' => App\Auth::user(), 'flash' => null], 403, 'admin/layout');
     }
     I18n::detect();
     View::send('error', ['title' => t('err.not_found_title'), 'status' => $e->status], $e->status);

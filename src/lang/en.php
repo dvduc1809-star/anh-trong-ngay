@@ -185,4 +185,7 @@ return [
     'js.copied' => 'Copied',
     'js.copy' => 'Copy',
     'js.sending' => 'Creating your order…',
+    'maint.title' => 'Updating',
+    'maint.body' => 'We are upgrading the website. Please come back in a few minutes.',
+    'err.generic_title' => 'Something went wrong',
 ];

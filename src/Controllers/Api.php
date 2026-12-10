@@ -138,7 +138,7 @@ final class Api
     {
         RateLimit::guard('webhook:' . Http::ip(), 600, 3600);
         $auth = (string) ($_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '');
-        $r = Payments::webhook(Http::jsonBody(), $auth);
+        $r = Payments::webhook(Http::jsonBody(), $auth, \App\Migrator::isBehind());
         Http::json($r['body'], $r['status']);
     }
 }

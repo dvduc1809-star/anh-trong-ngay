@@ -12,6 +12,13 @@ use App\Clock;
 use App\Orders;
 use App\RateLimit;
 
+// CSDL chưa cập nhật lên bản mới (vừa tải code mới lên): chỉ đánh dấu cron còn sống, chờ chủ tiệm bấm "Cập nhật CSDL".
+if (App\Migrator::isBehind()) {
+    file_put_contents(App\Config::storage('logs') . '/cron.last', Clock::sql());
+    echo "CSDL đang chờ cập nhật — bỏ qua lượt này.\n";
+    exit(0);
+}
+$queued = App\Payments::processQueue();
 $expired = Orders::expireStale();
 $clean = Orders::cleanup();
 RateLimit::purge();
@@ -25,4 +32,4 @@ if ((int) Clock::now()->format('H') >= 2 && (!is_file($marker) || trim((string) 
     echo 'backup ' . basename($path) . "\n";
 }
 file_put_contents(App\Config::storage('logs') . '/cron.last', Clock::sql());
-echo sprintf("expired=%d drafts_removed=%d photo_sets_removed=%d\n", $expired, $clean['drafts'], $clean['photos']);
+echo sprintf("webhooks_from_queue=%d expired=%d drafts_removed=%d photo_sets_removed=%d\n", $queued, $expired, $clean['drafts'], $clean['photos']);
