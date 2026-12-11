@@ -115,8 +115,7 @@ test('T16 · tệp in đúng số điểm ảnh của từng khổ ở 300 DPI',
     $photo = ['id' => 1, 'file' => $r['file'], 'w_px' => 3600, 'h_px' => 2400, 'crop_x' => 0, 'crop_y' => 0, 'crop_w' => 100, 'crop_h' => 100];
     $expect = ['6×9' => [60, 90], '9×12' => [90, 120], '10×15' => [100, 150], '13×18' => [130, 180], '15×21' => [150, 210], 'A4' => [210, 297]];
     foreach ($expect as $name => [$w, $h]) {
-        $order = ['id' => 999, 'size_w_mm' => $w, 'size_h_mm' => $h, 'fit_mode' => 'fit'];
-        $path = Images::renderPrint($photo, $order);
+        $path = Images::renderPrint($photo + ['w_mm' => $w, 'h_mm' => $h, 'fit_mode' => 'fit'], 999);
         $i = getimagesize($path);
         eq([Images::px($h), Images::px($w)], [$i[0], $i[1]], "khổ $name (giấy ngang theo ảnh ngang)");
         // đo kích thước thật khi in ở 300 DPI, sai số ≤ 1 mm
@@ -128,7 +127,7 @@ test('T16 · tệp in đúng số điểm ảnh của từng khổ ở 300 DPI',
 
 test('tệp in có ghi 300 DPI trong file', function () {
     $r = Images::store(make_jpeg(1800, 1200));
-    $path = Images::renderPrint(['id' => 2, 'file' => $r['file'], 'w_px' => 1800, 'h_px' => 1200, 'crop_x' => 0, 'crop_y' => 0, 'crop_w' => 100, 'crop_h' => 100], ['id' => 998, 'size_w_mm' => 100, 'size_h_mm' => 150, 'fit_mode' => 'fill']);
+    $path = Images::renderPrint(['id' => 2, 'file' => $r['file'], 'w_px' => 1800, 'h_px' => 1200, 'crop_x' => 0, 'crop_y' => 0, 'crop_w' => 100, 'crop_h' => 100, 'w_mm' => 100, 'h_mm' => 150, 'fit_mode' => 'fill'], 998);
     $bytes = file_get_contents($path);
     // JFIF APP0: đơn vị 1 (DPI), 300×300
     $pos = strpos($bytes, 'JFIF');
@@ -140,9 +139,25 @@ test('tệp in có ghi 300 DPI trong file', function () {
 
 test('giữ trọn ảnh: có viền trắng, không cắt', function () {
     $r = Images::store(make_jpeg(3000, 3000));
-    $path = Images::renderPrint(['id' => 3, 'file' => $r['file'], 'w_px' => 3000, 'h_px' => 3000, 'crop_x' => 0, 'crop_y' => 0, 'crop_w' => 100, 'crop_h' => 100], ['id' => 997, 'size_w_mm' => 100, 'size_h_mm' => 150, 'fit_mode' => 'fit']);
+    $path = Images::renderPrint(['id' => 3, 'file' => $r['file'], 'w_px' => 3000, 'h_px' => 3000, 'crop_x' => 0, 'crop_y' => 0, 'crop_w' => 100, 'crop_h' => 100, 'w_mm' => 100, 'h_mm' => 150, 'fit_mode' => 'fit'], 997);
     $im = imagecreatefromjpeg($path);
     $c = imagecolorsforindex($im, imagecolorat($im, 600, 5));
     ok($c['red'] > 245 && $c['green'] > 245 && $c['blue'] > 245, 'mép trên trắng');
     \App\Orders::removePrintDir(997);
+});
+
+test('hình học khớp bộ ca dùng chung với JavaScript (tests/fixtures/geometry.json)', function () {
+    $f = json_decode((string) file_get_contents(APP_ROOT . '/tests/fixtures/geometry.json'), true);
+    foreach ($f['orient'] as $c) {
+        eq($c['expect'], Images::orientPaper($c['img'][0], $c['img'][1], $c['paper'][0], $c['paper'][1]), 'orient ' . json_encode($c));
+    }
+    foreach ($f['defaultCrop'] as $c) {
+        $got = Images::defaultCrop($c['img'][0], $c['img'][1], $c['paper'][0], $c['paper'][1]);
+        foreach (['x', 'y', 'w', 'h'] as $k) {
+            near((float) $c['expect'][$k], $got[$k], 0.0001, 'defaultCrop ' . json_encode($c) . " $k");
+        }
+    }
+    foreach ($f['lowRes'] as $c) {
+        eq($c['expect'], Images::isLowRes($c['img'][0], $c['img'][1], $c['crop'], $c['paper'][0], $c['paper'][1]), 'lowRes ' . json_encode($c));
+    }
 });

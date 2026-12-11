@@ -53,7 +53,11 @@ test('T17 · bản tiếng Anh không sót chữ tiếng Việt', function () {
 
 test('mọi khoá JS dùng trong order.js đều có trong từ điển', function () {
     $js = (string) file_get_contents(APP_ROOT . '/public/assets/js/order.js');
-    preg_match_all("/\\bT\\('([a-z_]+)'/", $js, $m);
+    preg_match_all("/\\bT\\('([a-z_]+)'\\s*[,)]/", $js, $m);
+    // Khoá ghép động: T('coupon_' + trạng thái) — mọi trạng thái của App\Coupons::evaluate phải có bản dịch
+    foreach (['not_found', 'disabled', 'not_started', 'expired', 'used_up', 'per_phone', 'first_order', 'min_subtotal', 'not_applicable', 'ship_only'] as $st) {
+        $m[1][] = 'coupon_' . $st;
+    }
     $dict = I18n::dict('vi');
     foreach (array_unique($m[1]) as $k) {
         ok(isset($dict['js.' . $k]), "thiếu js.$k");
@@ -87,7 +91,7 @@ test('H4 · sao lưu rồi khôi phục được', function () {
 test('T16 · file zip: đủ số tấm, tên ghi khổ, có phiếu in', function () {
     $o = make_order([], [[3000, 2000], [2000, 3000]]);
     $ph = Orders::photos((int) $o['id']);
-    Db::run('UPDATE order_photos SET qty = 3 WHERE id = ?', [$ph[1]['id']]);
+    Db::run('UPDATE order_items SET qty = 3 WHERE photo_id = ?', [$ph[1]['id']]);
     $pack = PrintPack::build(Orders::find((int) $o['id']));
     $z = new ZipArchive();
     $z->open($pack['path']);
@@ -98,7 +102,7 @@ test('T16 · file zip: đủ số tấm, tên ghi khổ, có phiếu in', functi
     sort($names);
     eq(['IA0001_10x15_anh01_tam1-1.jpg', 'IA0001_10x15_anh02_tam1-3.jpg', 'IA0001_10x15_anh02_tam2-3.jpg', 'IA0001_10x15_anh02_tam3-3.jpg', 'PHIEU-IN.txt'], $names);
     $txt = (string) $z->getFromName('PHIEU-IN.txt');
-    ok(str_contains($txt, 'IA-0001') && str_contains($txt, 'Ảnh 02: 3 tấm'));
+    ok(str_contains($txt, 'IA-0001') && str_contains($txt, 'Ảnh 02 · 10×15 · 3 tấm'), $txt);
     $z->close();
     $one = PrintPack::build(Orders::find((int) $o['id']), false);
     $z->open($one['path']);
@@ -106,6 +110,37 @@ test('T16 · file zip: đủ số tấm, tên ghi khổ, có phiếu in', functi
     $z->close();
     @unlink($pack['path']);
     @unlink($one['path']);
+    Orders::removePrintDir((int) $o['id']);
+});
+
+test('zip đơn nhiều khổ: một ảnh in hai khổ, tên tệp ghi đúng khổ, phiếu in liệt kê theo khổ', function () {
+    $o = Orders::createDraft('vi');
+    $p = Orders::addPhoto($o, App\Images::store(make_jpeg(3000, 2000)), 'bien.jpg');
+    $slot = App\Schedule::current(1)[0]['value'];
+    $r = Orders::submit(Orders::find((int) $o['id']), ['items' => [
+        ['photo_id' => $p['id'], 'size_id' => 3, 'qty' => 2], ['photo_id' => $p['id'], 'size_id' => 4, 'qty' => 1, 'addons' => [1]],
+    ], 'method' => 'pickup', 'slot' => $slot, 'name' => 'Khách Zip', 'phone' => '0905123456']);
+    eq([], $r['errors']);
+    $pack = PrintPack::build($r['order']);
+    eq('IA0001.zip', $pack['name']);
+    $z = new ZipArchive();
+    $z->open($pack['path']);
+    $names = [];
+    for ($i = 0; $i < $z->numFiles; $i++) {
+        $names[] = $z->getNameIndex($i);
+    }
+    sort($names);
+    eq(['IA0001_10x15_anh01_tam1-2.jpg', 'IA0001_10x15_anh01_tam2-2.jpg', 'IA0001_13x18_anh01_tam1-1.jpg', 'PHIEU-IN.txt'], $names);
+    $txt = (string) $z->getFromName('PHIEU-IN.txt');
+    ok(str_contains($txt, '10×15: 2 tấm') && str_contains($txt, '13×18: 1 tấm') && str_contains($txt, 'ÉP PLASTIC'), $txt);
+    $sizes = [];
+    foreach (['IA0001_10x15_anh01_tam1-2.jpg', 'IA0001_13x18_anh01_tam1-1.jpg'] as $n) {
+        $info = getimagesizefromstring((string) $z->getFromName($n));
+        $sizes[] = [$info[0], $info[1]];
+    }
+    eq([[1772, 1181], [2126, 1535]], $sizes, 'ảnh ngang → giấy ngang, đúng pixel 300 DPI từng khổ');
+    $z->close();
+    @unlink($pack['path']);
     Orders::removePrintDir((int) $o['id']);
 });
 

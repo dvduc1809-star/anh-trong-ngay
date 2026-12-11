@@ -86,10 +86,10 @@ function fresh_db(): void
         }
     }
     $pdo->exec('SET FOREIGN_KEY_CHECKS=1');
-    $seed = (string) file_get_contents(APP_ROOT . '/database/seed.sql');
-    foreach (array_filter(array_map('trim', explode(";\n", $seed))) as $sql) {
-        $lines = array_filter(explode("\n", $sql), fn ($l) => !str_starts_with(trim($l), '--'));
-        if ($stmt = trim(implode("\n", $lines), " \n;")) {
+    // Giá trị mặc định: seed.sql của v1, rồi các file database/seeds/*.sql theo thứ tự (danh mục, bậc giá…)
+    $files = array_merge([APP_ROOT . '/database/seed.sql'], glob(APP_ROOT . '/database/seeds/*.sql') ?: []);
+    foreach ($files as $file) {
+        foreach (App\Migrator::splitSql((string) file_get_contents($file)) as $stmt) {
             $pdo->exec($stmt);
         }
     }
@@ -115,6 +115,35 @@ function make_jpeg(int $w, int $h, ?string $path = null): string
     return $path;
 }
 
+/**
+ * Chuyển dữ liệu kiểu v1 (một khổ cho cả đơn: size_id, fit_mode, laminate; số tấm theo ảnh: photos[{id, qty, crop}])
+ * sang các dòng (items) của mô hình mới. Giữ đúng nghĩa v1: ảnh không được nhắc tới thì in 1 tấm.
+ * Dùng để giữ nguyên ý nghĩa các test v1. Đã có 'items' thì để nguyên.
+ */
+function v1_items(int $orderId, array $in): array
+{
+    if (isset($in['items'])) {
+        return $in;
+    }
+    $lines = [];
+    foreach ((array) ($in['photos'] ?? []) as $l) {
+        $lines[(int) $l['id']] = $l;
+    }
+    $mk = fn (int $pid, array $l) => [
+        'photo_id' => $pid, 'size_id' => $in['size_id'] ?? 3, 'qty' => $l['qty'] ?? 1, 'fit' => $in['fit_mode'] ?? 'fill',
+        'addons' => !empty($in['laminate']) ? [1] : [], 'crop' => $l['crop'] ?? null,
+    ];
+    $items = [];
+    foreach (App\Orders::photos($orderId) as $p) {
+        $items[] = $mk((int) $p['id'], $lines[(int) $p['id']] ?? []);
+        unset($lines[(int) $p['id']]);
+    }
+    foreach ($lines as $pid => $l) {
+        $items[] = $mk($pid, $l); // ảnh của đơn khác: server phải bỏ qua
+    }
+    return ['items' => $items] + $in;
+}
+
 /** Tạo một đơn đã chốt (chờ tiền), trả về bản ghi đơn. */
 function make_order(array $over = [], array $photoSizes = [[3000, 2000]]): array
 {
@@ -129,7 +158,7 @@ function make_order(array $over = [], array $photoSizes = [[3000, 2000]]): array
         'size_id' => 3, 'fit_mode' => 'fill', 'laminate' => false, 'photos' => [], 'method' => 'pickup',
         'slot' => $slots[0]['value'] ?? '', 'name' => 'Khách Test', 'phone' => '0905123456', 'note' => '',
     ];
-    $r = App\Orders::submit(App\Orders::find((int) $o['id']), $in);
+    $r = App\Orders::submit(App\Orders::find((int) $o['id']), v1_items((int) $o['id'], $in));
     if ($r['errors']) {
         throw new RuntimeException('make_order: ' . json_encode($r['errors']));
     }

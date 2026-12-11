@@ -89,8 +89,8 @@ test('khôi phục bản nháp: lấy lại danh sách ảnh', function () {
 
 test('lỗi dữ liệu trả về đúng trường', function () {
     [$tr, $tk] = http_draft();
-    http_upload($tr, $tk, make_jpeg(800, 600));
-    $r = req('POST', "/api/drafts/$tr/submit", ['headers' => ["X-Draft-Token: $tk"], 'json' => ['size_id' => 3, 'method' => 'ship', 'zone_id' => 1, 'address' => '', 'slot' => 'x', 'name' => '', 'phone' => '12']]);
+    $pid = http_upload($tr, $tk, make_jpeg(800, 600))['json']['photo']['id'];
+    $r = req('POST', "/api/drafts/$tr/submit", ['headers' => ["X-Draft-Token: $tk"], 'json' => ['items' => [['photo_id' => $pid, 'size_id' => 3, 'qty' => 1]], 'method' => 'ship', 'zone_id' => 1, 'address' => '', 'slot' => 'x', 'name' => '', 'phone' => '12']]);
     eq(422, $r['status']);
     eq(['address', 'slot', 'name', 'phone'], array_keys($r['json']['fields']));
     eq(400, req('POST', "/api/drafts/$tr/submit", ['headers' => ["X-Draft-Token: $tk", 'Content-Type: application/json'], 'form' => ['a' => '{bad']])['status']);
@@ -164,7 +164,7 @@ test('admin: xem đơn, xác nhận tiền, in, tải zip, giao', function () {
     // trạng thái cũ (bấm từ tab khác) → không đổi
     req('POST', "/admin/don/$id/trang-thai", ['jar' => $jar, 'form' => ['_csrf' => $csrf, 'action' => 'next', 'from' => 'paid']]);
     eq('pending', Orders::find($id)['status']);
-    foreach (['pending' => 'paid', 'paid' => 'printing', 'printing' => 'ready'] as $from => $to) {
+    foreach (['pending' => 'paid', 'paid' => 'printing', 'printing' => 'printed', 'printed' => 'ready'] as $from => $to) {
         $r = req('POST', "/admin/don/$id/trang-thai", ['jar' => $jar, 'form' => ['_csrf' => $csrf, 'action' => 'next', 'from' => $from]]);
         eq(303, $r['status']);
         eq($to, Orders::find($id)['status']);
@@ -194,26 +194,33 @@ test('admin: huỷ đơn bắt buộc có lý do', function () {
 
 test('admin: sửa giá, thêm khổ, khu vực, giờ, tạm ngưng', function () {
     $jar = admin_jar();
-    $csrf = csrf_of(req('GET', '/admin/cai-dat', ['jar' => $jar])['body']);
+    $csrf = csrf_of(req('GET', '/admin/san-pham', ['jar' => $jar])['body']);
     $sizes = [];
-    foreach (Settings::sizes(false) as $s) {
-        $sizes[$s['id']] = ['price' => $s['id'] == 3 ? '6.000' : (string) $s['price'], 'enabled' => $s['id'] == 1 ? '' : '1'];
+    foreach (App\Catalog::sizes(null, false) as $s) {
+        $sizes[$s['id']] = ['name' => $s['name'], 'price' => $s['id'] == 3 ? '6.000' : (string) $s['price'], 'enabled' => $s['id'] == 1 ? '' : '1',
+            'media_id' => '1', 'tiers' => $s['id'] == 3 ? '20:5500' : '', 'sort' => (string) $s['sort']];
     }
-    req('POST', '/admin/cai-dat', ['jar' => $jar, 'form' => ['_csrf' => $csrf, 'section' => 'prices', 'size' => $sizes, 'laminate_price' => '3.000', 'new_name' => '3×4', 'new_w' => '30', 'new_h' => '40', 'new_price' => '2000']]);
+    req('POST', '/admin/san-pham', ['jar' => $jar, 'form' => ['_csrf' => $csrf, 'section' => 'sizes', 'size' => $sizes, 'default_size_id' => '3',
+        'new' => ['product' => 'print', 'name' => '5×7', 'w' => '127', 'h' => '178', 'price' => '9000', 'media_id' => '1']]]);
     eq(6000, (int) Db::value('SELECT price FROM sizes WHERE id = 3'));
     eq(0, (int) Db::value('SELECT enabled FROM sizes WHERE id = 1'));
-    eq('3000', Settings::get('laminate_price'));
-    eq(1, (int) Db::value("SELECT COUNT(*) FROM sizes WHERE name = '3×4' AND w_mm = 30 AND h_mm = 40"));
+    eq([[20, 5500]], array_map(fn ($t) => [$t['min_qty'], $t['unit_price']], App\Catalog::tiers()[3]));
+    eq(1, (int) Db::value("SELECT COUNT(*) FROM sizes WHERE name = '5×7' AND w_mm = 127 AND h_mm = 178"));
     ok(!str_contains(req('GET', '/')['body'], '>6×9<'), 'khổ đã tắt không hiện cho khách');
+    req('POST', '/admin/san-pham', ['jar' => $jar, 'form' => ['_csrf' => $csrf, 'section' => 'addons', 'addon' => [1 => ['names' => ['vi' => 'Ép plastic', 'en' => 'Lamination'], 'price' => '3.000', 'products' => ['print'], 'consumable' => 'pouch', 'enabled' => '1']]]]);
+    eq(3000, (int) Db::value('SELECT price FROM addons WHERE id = 1'));
+    ok(str_contains(req('GET', '/')['body'], '+3.000'), 'giá ép plastic mới hiện ở trang chủ');
 
-    req('POST', '/admin/cai-dat', ['jar' => $jar, 'form' => ['_csrf' => $csrf, 'section' => 'hours', 'open_time' => '7:30', 'close_time' => '22:00', 'cutoff_time' => '18:00', 'daily_cap' => '500', 'lead_minutes' => '45', 'hold_minutes' => '20', 'days_ahead' => '3']]);
+    $csrf = csrf_of(req('GET', '/admin/cai-dat', ['jar' => $jar])['body']);
+    req('POST', '/admin/cai-dat', ['jar' => $jar, 'form' => ['_csrf' => $csrf, 'section' => 'hours', 'open_time' => '7:30', 'close_time' => '22:00', 'cutoff_time' => '18:00', 'daily_cap_sheets' => '150', 'lead_minutes' => '45', 'lead_per_sheet' => '3', 'hold_minutes' => '20', 'days_ahead' => '3', 'closed_weekdays' => ['0']]]);
     Settings::flush();
     eq('07:30', Settings::get('open_time'));
     eq('18:00', Settings::get('cutoff_time'));
+    eq(['150', '3', '0'], [Settings::get('daily_cap_sheets'), Settings::get('lead_per_sheet'), Settings::get('closed_weekdays')]);
     // giờ sai không được lưu
-    req('POST', '/admin/cai-dat', ['jar' => $jar, 'form' => ['_csrf' => $csrf, 'section' => 'hours', 'open_time' => '25:00', 'close_time' => '22:00', 'cutoff_time' => '18:00', 'daily_cap' => '1', 'lead_minutes' => '0', 'hold_minutes' => '20', 'days_ahead' => '1']]);
+    req('POST', '/admin/cai-dat', ['jar' => $jar, 'form' => ['_csrf' => $csrf, 'section' => 'hours', 'open_time' => '25:00', 'close_time' => '22:00', 'cutoff_time' => '18:00', 'daily_cap_sheets' => '1', 'lead_minutes' => '0', 'hold_minutes' => '20', 'days_ahead' => '1']]);
     Settings::flush();
-    eq('500', Settings::get('daily_cap'));
+    eq('150', Settings::get('daily_cap_sheets'));
 
     req('POST', '/admin/cai-dat', ['jar' => $jar, 'form' => ['_csrf' => $csrf, 'section' => 'zones', 'zone' => [1 => ['name' => 'Nội thành', 'fee' => '10.000', 'enabled' => '1']], 'free_ship_from' => '200.000', 'new_zone' => 'Cam Ranh', 'new_fee' => '60000']]);
     eq('Nội thành', Db::value('SELECT name FROM zones WHERE id = 1'));
