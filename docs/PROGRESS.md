@@ -38,8 +38,17 @@ Mỗi phiên chat làm một giai đoạn (xem mục 5 của chỉ dẫn project
 - PHPStan level 6: **không lỗi**. `php scripts/check-i18n.php`: OK, 2 ngôn ngữ × 236 khoá.
 - `npx playwright test`: **70 đạt**, 5 bỏ qua (chụp màn hình) ở 5 cỡ màn hình — mới: đơn 3 khổ từ JPEG/PNG/HEIC + mã giảm giá + VietQR + webhook (SPEC 19.2), mã sai + gợi ý bậc giá + Đơn của tôi + In lại đơn, ảnh trùng.
 
-### Kết quả CI
-Xem PR giai đoạn 2 (ghi ở dưới khi CI chạy xong).
+### Kết quả CI (GitHub Actions, PR #5) — **xanh toàn bộ**
+| Job | Kết quả |
+| --- | --- |
+| PHP 8.1 · MariaDB 10.11 · không Imagick | đạt |
+| PHP 8.4 · MariaDB 10.11 · có Imagick | đạt |
+| PHP 8.4 · MySQL 8.0 | đạt |
+| PHP 8.5 · MariaDB 10.11 (chạy thử) | đạt |
+| PHPStan level 6 · khoá dịch · composer audit · cú pháp PHP 8.1 | đạt |
+| Playwright 5 cỡ màn hình · test JS · npm audit | đạt |
+| Gói phát hành | đạt |
+| Agent Windows | bỏ qua (giai đoạn 9) |
 
 ### Để lại cho giai đoạn sau
 - GĐ 3: PDF, vạch cắt, phần tràn, dải nhãn, trang canh chỉnh, `docs/IMPOSITION.md` + hình; bảng tờ in (trạng thái từng tờ, in lại có lý do) — dùng `App\Imposition::layout()` (đã trả toạ độ mm từng tấm, cờ xoay, tờ không lề).
