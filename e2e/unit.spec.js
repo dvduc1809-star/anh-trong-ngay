@@ -43,3 +43,26 @@ test('adaptCrop giữ tâm khung và đúng tỉ lệ khổ mới', async () => 
   expect(Math.abs(ratio - 1.5)).toBeLessThan(1e-9);
   expect(Math.abs(c.x + c.w / 2 - 40)).toBeLessThan(1e-9);
 });
+
+test('geometry.js: dòng có chỉnh ảnh + cắt thông minh khớp App\\Images::lineGeometry', async () => {
+  const g = await load('geometry.js');
+  const fx = fixture('geometry.json');
+  expect(fx.lines.length).toBeGreaterThan(150);
+  for (const c of fx.lines) {
+    const r = g.lineGeometry(c.img[0], c.img[1], c.faces, c.paper[0], c.paper[1], c.params, c.fit, c.crop_in, true, 150);
+    const msg = JSON.stringify([c.img, c.paper, c.params, c.fit]);
+    expect([r.rw, r.rh, r.pw, r.ph], msg).toEqual([c.out.rw, c.out.rh, c.out.pw, c.out.ph]);
+    for (const k of ['x', 'y', 'w', 'h']) expect(Math.abs(r.crop[k] - c.out.crop[k]), msg + ' ' + k).toBeLessThan(1e-5);
+    expect(r.low, msg).toBe(c.out.low);
+  }
+});
+
+test('icc.js nhận ra hồ sơ Display P3 trong ảnh mẫu, ảnh thường coi là sRGB', async () => {
+  const icc = await load('icc.js');
+  const p3 = fs.readFileSync(path.join(ROOT, 'tests/fixtures/color/p3.jpg'));
+  const info = icc.readProfile(new Uint8Array(p3));
+  expect(info.name).toBe('Display P3');
+  expect(icc.isSrgb(info)).toBe(false);
+  const plain = fs.readFileSync(path.join(ROOT, 'tests/fixtures/faces/astronaut.jpg'));
+  expect(icc.isSrgb(icc.readProfile(new Uint8Array(plain)))).toBe(true);
+});

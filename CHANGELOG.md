@@ -2,6 +2,13 @@
 
 ## [Chưa phát hành] — 2.0.0-dev
 
+### Giai đoạn 4 · Chất lượng ảnh
+- **Màu đúng**: ảnh Display P3 / Adobe RGB (iPhone, máy ảnh) được chuyển sang sRGB khi tải lên (máy chủ có Imagick) hoặc ngay trong trình duyệt (không có Imagick). Mọi file in và PDF được đánh dấu sRGB. Admin cảnh báo ảnh chưa chuyển được.
+- **Cắt thông minh**: trình duyệt phát hiện khuôn mặt (MediaPipe tự host) và đặt khung mặc định giữ trọn khuôn mặt; tắt được trong admin.
+- **Chỉnh ảnh từng dòng**: xoay 90°, đổi giấy dọc/ngang, đen trắng / nâu cổ điển, viền trắng 3 / 5 mm, ghi ngày chụp màu cam kiểu máy phim.
+- **Xem bản in**: khách bấm "Xem bản in" để thấy ảnh do máy chủ dựng bằng chính code tạo file in; admin thấy bản xem trước từng dòng.
+- Làm nét nhẹ khi in (tắt được), thu nhỏ nhiều bước chống răng cưa, lưu ảnh đủ điểm ảnh cho A4 ở 300 DPI.
+
 ### Giai đoạn 3 · Ghép khổ A4 và file in
 - **File in PDF** cho mỗi đơn: mỗi trang một tờ A4 đúng 210×297 mm, ảnh JPEG 300 DPI chất lượng 95, **phần tràn** 1 mm cho tấm in tràn, **vạch cắt** vector thẳng hàng mọi đường cắt (không đè lên ảnh), **dải nhãn** ghi mã đơn, số tờ x/y, chất liệu, các khổ. Tấm A4 in không lề (hoặc thu nhỏ có lề khi tắt không lề — khách được báo trước khi đặt).
 - Tự tạo file in khi đơn **đã trả tiền** qua hàng đợi do cron xử lý từng phần (có khoá chống chạy trùng, thử lại khi lỗi); admin bấm **Tạo file in ngay** hoặc tải PDF là tạo luôn. File in bị xoá cùng ảnh sau 7 ngày; sửa đơn thì tự ghép lại.

@@ -13,6 +13,8 @@ final class Settings
         'days_ahead' => '2', 'daily_cap_sheets' => '100', 'lead_per_sheet' => '2', 'accepting' => '1',
         'free_ship_from' => '0', 'hold_minutes' => '15', 'max_photos' => '200', 'default_size_id' => '',
         'imp_margin_mm' => '3', 'imp_label_mm' => '5', 'imp_gap_mm' => '2', 'imp_bleed_mm' => '1', 'review_url' => '',
+        // Giai đoạn 4 (SPEC 3.3, 9): cắt thông minh theo khuôn mặt, làm nét khi in
+        'smart_crop' => '1', 'sharpen' => '1',
         'bank_bin' => '', 'bank_name' => '', 'bank_account' => '', 'bank_holder' => '',
         'webhook_key' => '', 'telegram_token' => '', 'telegram_chat_id' => '',
     ];

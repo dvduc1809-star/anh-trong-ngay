@@ -127,6 +127,17 @@ use App\Csrf;
       </div>
     </form>
 
+    <form class="box" id="quality" method="post" action="/admin/cai-dat">
+      <?= Csrf::field() ?><input type="hidden" name="section" value="quality">
+      <header><h2>Chất lượng ảnh</h2></header>
+      <div class="bd">
+        <label class="check"><input type="checkbox" name="smart_crop" value="1"<?= ($s['smart_crop'] ?? '1') === '1' ? ' checked' : '' ?>> Cắt thông minh: khung cắt mặc định giữ trọn khuôn mặt (phát hiện trong trình duyệt khách)</label>
+        <label class="check"><input type="checkbox" name="sharpen" value="1"<?= ($s['sharpen'] ?? '1') === '1' ? ' checked' : '' ?>> Làm nét nhẹ khi dựng file in</label>
+        <p class="muted" style="margin:0;font-size:12.5px">Ảnh có hồ sơ màu Display P3 / Adobe RGB luôn được chuyển sang sRGB trước khi in. Mọi file in đều đánh dấu sRGB.</p>
+        <div><button class="btn sm" type="submit">Lưu</button></div>
+      </div>
+    </form>
+
     <form class="box" id="notify" method="post" action="/admin/cai-dat">
       <?= Csrf::field() ?><input type="hidden" name="section" value="notify">
       <header><h2>Báo đơn mới qua Telegram</h2></header>

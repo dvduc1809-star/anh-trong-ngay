@@ -13,7 +13,7 @@ final class Cart
     public const MAX_QTY_TOTAL = 999;
 
     /**
-     * @param mixed $raw danh sách dòng: [{photo_id, size_id, qty, addons:[id…], fit:'fill'|'fit', crop:{x,y,w,h}}]
+     * @param mixed $raw danh sách dòng: [{photo_id, size_id, qty, addons:[id…], fit:'fill'|'fit', crop:{x,y,w,h}, rotate, landscape, filter, border, date}]
      * @param array<int, array> $photosById ảnh của đơn theo id
      * @return array{items: list<array{photo:array, size:array, qty:int, addons:list<array>, fit:string, crop:array, low_res:bool}>, errors: array<string,string>}
      */
@@ -67,10 +67,16 @@ final class Cart
             }
             $photo = $photosById[$pid];
             $fit = ($line['fit'] ?? 'fill') === 'fit' ? 'fit' : 'fill';
-            $crop = Images::sanitizeCrop(is_array($line['crop'] ?? null) ? $line['crop'] : null, (int) $photo['w_px'], (int) $photo['h_px'], (int) $size['w_mm'], (int) $size['h_mm'], $fit);
+            // Chỉnh ảnh (SPEC 3.3): xoay, hướng giấy, lọc màu, viền trắng, ghi ngày chụp (chỉ khi ảnh có ngày chụp)
+            $params = Images::params(is_array($line['params'] ?? null) ? $line['params'] : $line);
+            if ($params['date'] && empty($photo['taken_at'])) {
+                $params['date'] = false;
+            }
+            $g = Images::lineGeometry($photo, (float) $size['w_mm'], (float) $size['h_mm'], $params, $fit,
+                is_array($line['crop'] ?? null) ? $line['crop'] : null, Settings::get('smart_crop') === '1');
             $items[] = [
-                'photo' => $photo, 'size' => $size, 'qty' => $q, 'addons' => array_values($chosen), 'fit' => $fit, 'crop' => $crop,
-                'low_res' => Images::isLowRes((int) $photo['w_px'], (int) $photo['h_px'], $crop, (int) $size['w_mm'], (int) $size['h_mm']),
+                'photo' => $photo, 'size' => $size, 'qty' => $q, 'addons' => array_values($chosen), 'fit' => $fit, 'crop' => $g['crop'],
+                'params' => $params, 'low_res' => $g['low'],
             ];
             $qtyTotal += $q;
         }

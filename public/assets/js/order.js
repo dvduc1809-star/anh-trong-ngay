@@ -2,7 +2,9 @@
  * Ảnh Trong Ngày — luồng đặt in (bước 1: ảnh & khổ, bước 2: giỏ, nhận ảnh & liên hệ).
  * Mỗi ảnh có một hoặc nhiều DÒNG (khổ, số tấm, chế độ in, tuỳ chọn thêm, khung cắt). Server tính lại mọi thứ khi chốt đơn.
  */
-import { orient, defaultCrop, adaptCrop, isLowRes } from './geometry.js';
+import { lineGeometry, adaptCropTo, rotatedDims, linePaper, ROTATIONS, FILTERS, BORDERS } from './geometry.js';
+import { profileOfFile, isSrgb } from './icc.js';
+import { detectFaces, warm as warmFaces } from './faces.js';
 import { quote as localQuote, nextTier } from './pricing.js';
 import { readTakenAt } from './exif.js';
 import { signature, sameImage } from './phash.js';
@@ -57,14 +59,47 @@ function start() {
   function newLine(sizeId, from) {
     const sid = SIZE[sizeId] ? sizeId : defaultSizeId;
     const base = from || S.def;
-    return { key: ++keySeq, sizeId: sid, qty: 1, fit: base.fit === 'fit' ? 'fit' : 'fill', addons: (base.addons || []).filter((a) => applies(a, sid)), crop: null };
+    return { key: ++keySeq, sizeId: sid, qty: 1, fit: base.fit === 'fit' ? 'fit' : 'fill', addons: (base.addons || []).filter((a) => applies(a, sid)), crop: null,
+      rotate: 0, landscape: null, filter: FILTERS.includes(base.filter) ? base.filter : 'none', border: 0, date: false };
   }
   const isDone = (p) => p.status === 'done' && p.id;
-  const lineCrop = (p, l) => {
+  /* Hình học một dòng (khớp App\Images::lineGeometry): ảnh đã xoay, giấy theo hướng, khung cắt (cắt thông minh theo khuôn mặt) */
+  const geo = (p, l) => {
     const s = SIZE[l.sizeId];
-    return l.fit === 'fit' ? { x: 0, y: 0, w: 100, h: 100 } : (l.crop || defaultCrop(p.w, p.h, s.w, s.h));
+    return lineGeometry(p.w || 1, p.h || 1, p.faces || [], s.w, s.h, l, l.fit, l.crop, !!B.smartCrop, B.warnDpi);
   };
-  const lineLow = (p, l) => p.w > 0 && isLowRes(p.w, p.h, lineCrop(p, l), SIZE[l.sizeId].w, SIZE[l.sizeId].h, B.warnDpi);
+  const lineCrop = (p, l) => geo(p, l).crop;
+  const lineLow = (p, l) => p.w > 0 && geo(p, l).low;
+  /* Đổi khổ / hướng / xoay: giữ tâm khung khách đã chỉnh */
+  function reshape(p, l, change) {
+    const before = l.crop && p.w ? geo(p, l) : null;
+    change();
+    if (before) {
+      const g = geo(Object.assign({}, p), Object.assign({}, l, { crop: null }));
+      l.crop = (before.rw === g.rw) ? adaptCropTo(l.crop, g.rw, g.rh, g.pw, g.ph) : null;
+    }
+  }
+  /* Ảnh nhỏ đã xoay để xem trước (tạo một lần mỗi góc) */
+  function rotUrl(p, rot) {
+    if (!rot || !p.url) return p.url;
+    p.rot = p.rot || {};
+    if (p.rot[rot] !== undefined) return p.rot[rot];
+    p.rot[rot] = null;
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement('canvas'), w = img.naturalWidth, h = img.naturalHeight;
+      c.width = rot % 180 ? h : w; c.height = rot % 180 ? w : h;
+      const ctx = c.getContext('2d');
+      ctx.translate(c.width / 2, c.height / 2); ctx.rotate(rot * Math.PI / 180); ctx.drawImage(img, -w / 2, -h / 2);
+      c.toBlob((b) => { c.width = c.height = 0; if (b) { p.rot[rot] = URL.createObjectURL(b); renderPhoto(p); if (S.step === 2) renderCart(); } }, 'image/jpeg', 0.85);
+    };
+    img.src = p.url;
+    return null;
+  }
+  const dateText = (taken) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(taken || '');
+    return m ? "'" + m[1].slice(2) + ' ' + (+m[2]) + ' ' + (+m[3]) : '';
+  };
   function allLines() {
     const out = [];
     S.photos.forEach((p) => { if (isDone(p)) p.lines.forEach((l) => out.push({ p, l })); });
@@ -88,7 +123,7 @@ function start() {
       try {
         sessionStorage.setItem(STORE, JSON.stringify({
           draft: S.draft, def: S.def, method: S.method, zoneId: S.zoneId, coupon: S.coupon,
-          photos: S.photos.filter((p) => p.id).map((p) => ({ id: p.id, lines: p.lines.map((l) => ({ sizeId: l.sizeId, qty: l.qty, fit: l.fit, addons: l.addons, crop: l.crop })) })),
+          photos: S.photos.filter((p) => p.id).map((p) => ({ id: p.id, lines: p.lines.map((l) => ({ sizeId: l.sizeId, qty: l.qty, fit: l.fit, addons: l.addons, crop: l.crop, rotate: l.rotate, landscape: l.landscape, filter: l.filter, border: l.border, date: l.date })) })),
           name: $('name').value, phone: $('phone').value, address: $('address').value, note: $('note').value,
         }));
       } catch (e) { /* bộ nhớ đầy hoặc chế độ riêng tư */ }
@@ -142,6 +177,9 @@ function start() {
   const isHeic = (f) => /hei[cf]/i.test(f.type) || /\.(heic|heif)$/i.test(f.name || '');
   const canvasBlob = (c, q) => new Promise((res, rej) => { c.toBlob((b) => (b ? res(b) : rej(new Error('toBlob'))), 'image/jpeg', q); });
   function prepare(file) {
+    return profileOfFile(file).then((icc) => prepareWith(file, isSrgb(icc)));
+  }
+  function prepareWith(file, srgb) {
     return loadImage(file).catch((e) => {
       if (!isHeic(file)) throw e;
       return loadHeicLib().then((lib) => lib({ blob: file, toType: 'image/jpeg', quality: 0.92 }))
@@ -155,9 +193,11 @@ function start() {
       const tc = document.createElement('canvas');
       tc.width = Math.max(1, Math.round(w * thumbScale)); tc.height = Math.max(1, Math.round(h * thumbScale));
       tc.getContext('2d').drawImage(img, 0, 0, tc.width, tc.height);
-      let hash = null;
+      let hash = null, faces = [];
       try { hash = signature(tc, w, h); } catch (e) { hash = null; }
-      const keepOriginal = scale === 1 && /jpe?g/i.test(file.type) && !isHeic(file) && file.size < 15 * 1024 * 1024;
+      // Ảnh có hồ sơ màu khác sRGB (vd Display P3) luôn mã hoá lại qua canvas để trình duyệt đổi màu về sRGB (SPEC 9)
+      const keepOriginal = srgb && scale === 1 && /jpe?g/i.test(file.type) && !isHeic(file) && file.size < 15 * 1024 * 1024;
+      const facesP = B.smartCrop ? detectFaces(tc) : Promise.resolve([]);
       let up;
       if (keepOriginal) {
         up = Promise.resolve(file);
@@ -170,10 +210,10 @@ function start() {
         ctx.drawImage(img, 0, 0, tw, th);
         up = canvasBlob(c, 0.92).then((b) => { c.width = c.height = 0; return b; });
       }
-      return Promise.all([up, canvasBlob(tc, 0.8)]).then((res) => {
+      return Promise.all([up, facesP.then((f) => (faces = f, canvasBlob(tc, 0.8)))]).then((res) => {
         URL.revokeObjectURL(r.url);
         tc.width = tc.height = 0;
-        return { blob: res[0], thumb: URL.createObjectURL(res[1]), w: tw, h: th, hash };
+        return { blob: res[0], thumb: URL.createObjectURL(res[1]), w: tw, h: th, hash, faces };
       });
     });
   }
@@ -211,7 +251,7 @@ function start() {
   }
   function run(p) {
     const job = p.blob ? Promise.resolve() : (p.status = 'processing', renderPhoto(p), Promise.all([prepare(p.file), readTakenAt(p.file)]).then(([r, taken]) => {
-      p.blob = r.blob; p.url = r.thumb; p.w = r.w; p.h = r.h; p.hash = r.hash; p.taken = taken; p.file = null;
+      p.blob = r.blob; p.url = r.thumb; p.w = r.w; p.h = r.h; p.hash = r.hash; p.taken = taken; p.faces = r.faces || []; p.file = null;
       checkDup(p);
     }));
     return job.then(() => ensureDraft()).then(() => uploadWithRetry(p, 0)).catch((e) => {
@@ -237,6 +277,7 @@ function start() {
       const x = new XMLHttpRequest(), fd = new FormData();
       fd.append('photo', p.blob, (p.name || 'anh').replace(/\.(heic|heif|png|webp)$/i, '') + (/\.jpe?g$/i.test(p.name) ? '' : '.jpg'));
       if (p.taken) fd.append('taken_at', p.taken);
+      if (p.faces && p.faces.length) fd.append('faces', JSON.stringify(p.faces));
       x.open('POST', '/api/drafts/' + S.draft.track + '/photos');
       x.setRequestHeader('X-Draft-Token', S.draft.token);
       x.setRequestHeader('Accept', 'application/json');
@@ -246,7 +287,7 @@ function start() {
         let j = {};
         try { j = JSON.parse(x.responseText); } catch (e) { /* trả về không phải JSON */ }
         if (x.status === 201 && j.ok) {
-          p.id = j.photo.id; p.w = j.photo.w; p.h = j.photo.h; p.status = 'done'; p.blob = null;
+          p.id = j.photo.id; p.w = j.photo.w; p.h = j.photo.h; p.faces = j.photo.faces || []; p.status = 'done'; p.blob = null;
           renderPhoto(p); renderBar(); save(); resolve();
           return;
         }
@@ -268,6 +309,7 @@ function start() {
     let files = Array.prototype.filter.call(list || [], (f) => /^image\//.test(f.type) || isHeic(f));
     const room = B.maxPhotos - S.photos.length;
     if (files.length > room) { showPhotoErr(T('err_too_many', { n: B.maxPhotos })); files = files.slice(0, Math.max(0, room)); }
+    if (files.length && B.smartCrop) warmFaces();
     files.forEach((f) => {
       const p = { key: ++keySeq, file: f, name: f.name || 'anh.jpg', lines: [newLine(S.def.sizeId)], status: 'processing', progress: 0, w: 0, h: 0 };
       S.photos.push(p);
@@ -287,12 +329,10 @@ function start() {
   /* ---------- áp dụng hàng loạt (khổ, chế độ, tuỳ chọn) ---------- */
   function applySize(sid) {
     S.def.sizeId = sid;
-    const s = SIZE[sid];
     targets().forEach((p) => {
       const l = p.lines[0];
       if (!l) return;
-      if (l.crop && p.w) l.crop = adaptCrop(l.crop, p.w, p.h, s.w, s.h);
-      l.sizeId = sid;
+      reshape(p, l, () => { l.sizeId = sid; });
       l.addons = l.addons.filter((a) => applies(a, sid));
       S.def.addons.forEach((a) => { if (applies(a, sid) && l.addons.indexOf(a) === -1 && addonOn(a)) l.addons.push(a); });
     });
@@ -352,13 +392,19 @@ function start() {
     ).join('');
   }
   function sheetHtml(p, l) {
-    const s = SIZE[l.sizeId], o = p.w ? orient(p.w, p.h, s.w, s.h) : [s.w, s.h], c = lineCrop(p, l), fit = l.fit === 'fit';
+    const s = SIZE[l.sizeId], fit = l.fit === 'fit';
+    const g = p.w ? geo(p, l) : { pw: s.w, ph: s.h, crop: { x: 0, y: 0, w: 100, h: 100 } };
+    const c = g.crop, url = rotUrl(p, l.rotate);
+    const flt = l.filter === 'bw' ? 'grayscale(1)' : (l.filter === 'sepia' ? 'sepia(.85)' : 'none');
+    const bx = l.border / g.pw * 100, by = l.border / g.ph * 100;
     let img = '';
-    if (p.url) {
-      img = fit ? '<img alt="" src="' + esc(p.url) + '">' :
-        '<img alt="" src="' + esc(p.url) + '" style="width:' + (10000 / c.w) + '%;height:' + (10000 / c.h) + '%;left:' + (-c.x / c.w * 100) + '%;top:' + (-c.y / c.h * 100) + '%">';
+    if (url) {
+      img = fit ? '<img alt="" src="' + esc(url) + '" style="filter:' + flt + '">' :
+        '<img alt="" src="' + esc(url) + '" style="filter:' + flt + ';width:' + (10000 / c.w) + '%;height:' + (10000 / c.h) + '%;left:' + (-c.x / c.w * 100) + '%;top:' + (-c.y / c.h * 100) + '%">';
     }
-    return '<span class="sheet' + (fit ? ' fit' : '') + '" style="aspect-ratio:' + o[0] + '/' + o[1] + '"><span class="in">' + img + '</span>' +
+    const inner = l.border ? 'top:' + by + '%;bottom:' + by + '%;left:' + bx + '%;right:' + bx + '%' : '';
+    const date = l.date && p.taken ? '<span class="datestamp">' + esc(dateText(p.taken)) + '</span>' : '';
+    return '<span class="sheet' + (fit ? ' fit' : '') + (l.border ? ' bordered' : '') + '" style="aspect-ratio:' + g.pw + '/' + g.ph + '"><span class="in"' + (inner ? ' style="' + inner + '"' : '') + '>' + img + date + '</span>' +
       '<i class="cm tl"></i><i class="cm tr"></i><i class="cm bl"></i><i class="cm br"></i></span>';
   }
   function overlayHtml(p) {
@@ -530,7 +576,11 @@ function start() {
     }, () => { /* mạng lỗi: giữ giá tạm tính */ });
   }
   function submitLines() {
-    return allLines().map(({ p, l }) => ({ photo_id: p.id, size_id: l.sizeId, qty: l.qty, addons: l.addons, fit: l.fit, crop: l.fit === 'fill' ? lineCrop(p, l) : null }));
+    return allLines().map(({ p, l }) => submitLine(p, l));
+  }
+  function submitLine(p, l) {
+    return { photo_id: p.id, size_id: l.sizeId, qty: l.qty, addons: l.addons, fit: l.fit, crop: l.fit === 'fill' ? lineCrop(p, l) : null,
+      rotate: l.rotate, landscape: l.landscape, filter: l.filter, border: l.border, date: !!(l.date && p.taken) };
   }
   function cartChanged() { renderCart(); renderBar(); scheduleQuote(); save(); }
 
@@ -721,7 +771,14 @@ function start() {
           (p.lines.length > 1 ? '<button type="button" class="icon-btn" data-f="del" aria-label="' + esc(T('remove_line')) + '">' + ICON.x + '</button>' : '') + '</div>' +
           '<div class="seg" role="group"><button type="button" data-f="fill" aria-pressed="' + (l.fit === 'fill') + '">' + esc(T('fill')) + '</button><button type="button" data-f="fit" aria-pressed="' + (l.fit === 'fit') + '">' + esc(T('fit')) + '</button></div>' +
           B.addons.filter((a) => applies(a.id, l.sizeId)).map((a) => '<label class="check"><input type="checkbox" data-f="addon" value="' + a.id + '"' + (l.addons.indexOf(a.id) !== -1 ? ' checked' : '') + '> ' + esc(a.name) + ' <small class="mono">+' + num(a.price) + '</small></label>').join('') +
-          (l.fit === 'fill' ? '<button type="button" class="btn ghost sm" data-f="crop">' + esc(T('crop_title')) + '</button>' : '') +
+          '<div class="edit-row"><span class="proof-mini">' + sheetHtml(p, l) + '</span><div class="lc-tools">' +
+            (l.fit === 'fill' ? '<button type="button" class="btn ghost sm" data-f="crop">' + esc(T('crop_title')) + '</button>' : '') +
+            '<button type="button" class="btn ghost sm" data-f="orient">' + esc(T(geo(p, l).pw > geo(p, l).ph ? 'orient_land' : 'orient_port')) + '</button>' +
+            '<button type="button" class="btn ghost sm" data-f="rotate" aria-label="' + esc(T('rotate')) + '">' + esc(T('rotate')) + '</button>' +
+            '<button type="button" class="btn ghost sm" data-f="preview" data-testid="preview">' + esc(T('preview')) + '</button></div></div>' +
+          '<div class="seg" role="group" aria-label="' + esc(T('filter_label')) + '">' + FILTERS.map((f) => '<button type="button" data-f="filter" data-v="' + f + '" aria-pressed="' + (l.filter === f) + '">' + esc(T('filter_' + f)) + '</button>').join('') + '</div>' +
+          '<div class="seg" role="group" aria-label="' + esc(T('border_label')) + '">' + BORDERS.map((b) => '<button type="button" data-f="border" data-v="' + b + '" aria-pressed="' + (l.border === b) + '">' + esc(b ? T('border_mm', { n: b }) : T('border_none')) + '</button>').join('') + '</div>' +
+          (p.taken ? '<label class="check"><input type="checkbox" data-f="date"' + (l.date ? ' checked' : '') + '> ' + esc(T('date_stamp')) + ' <small class="mono">' + esc(dateText(p.taken)) + '</small></label>' : '') +
           (low ? '<p class="notice" style="margin:0">' + esc(T('low_res_long')) + '</p>' : '') +
           (SIZE[l.sizeId].shrink ? '<p class="notice info" style="margin:0">' + esc(T('a4_shrink')) + '</p>' : '') + '</div>';
       }).join('');
@@ -743,6 +800,11 @@ function start() {
       else if (f === 'fill' || f === 'fit') l.fit = f;
       else if (f === 'del') p.lines = p.lines.filter((x) => x !== l);
       else if (f === 'crop') { openCrop(p, l, () => { draw(); changed(); }); return; }
+      else if (f === 'orient') { const g = geo(p, l); reshape(p, l, () => { l.landscape = !(g.pw > g.ph); }); }
+      else if (f === 'rotate') { l.rotate = ROTATIONS[(ROTATIONS.indexOf(l.rotate) + 1) % 4]; l.crop = null; l.landscape = null; }
+      else if (f === 'filter') l.filter = b.getAttribute('data-v');
+      else if (f === 'border') l.border = +b.getAttribute('data-v');
+      else if (f === 'preview') { openPreview(p, l); return; }
       else return;
       draw(); changed();
     });
@@ -750,10 +812,11 @@ function start() {
       const el = e.target, l = line(el);
       if (!l) return;
       if (el.getAttribute('data-f') === 'size') {
-        const sid = +el.value, s = SIZE[sid];
-        if (l.crop && p.w) l.crop = adaptCrop(l.crop, p.w, p.h, s.w, s.h);
-        l.sizeId = sid;
+        const sid = +el.value;
+        reshape(p, l, () => { l.sizeId = sid; });
         l.addons = l.addons.filter((a) => applies(a, sid));
+      } else if (el.getAttribute('data-f') === 'date') {
+        l.date = el.checked;
       } else if (el.getAttribute('data-f') === 'addon') {
         const aid = +el.value;
         l.addons = l.addons.filter((a) => a !== aid).concat(el.checked ? [aid] : []);
@@ -765,12 +828,37 @@ function start() {
     if (first) first.focus();
   }
 
+  /* ---------- xem bản in (SPEC 3.4): server dựng ảnh độ phân giải thấp bằng chính code dựng file in ---------- */
+  function openPreview(p, l) {
+    const m = modal(T('preview'), '<div class="modal-head"><h2>' + esc(T('preview')) + ' · ' + esc(SIZE[l.sizeId].name) + '</h2>' + closeBtn() + '</div>' +
+      '<div class="preview-box" data-box role="status"><span class="hint">' + esc(T('preview_loading')) + '</span></div>' +
+      '<p class="hint" style="margin:0">' + esc(T('preview_note')) + '</p>' +
+      '<div class="actions"><button type="button" class="btn" data-close>' + esc(T('done')) + '</button></div>');
+    const box = m.querySelector('[data-box]');
+    const line = submitLine(p, l);
+    fetch('/api/drafts/' + S.draft.track + '/preview', {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-Draft-Token': S.draft.token, Accept: 'image/jpeg' },
+      body: JSON.stringify({ line }),
+    }).then((r) => {
+      if (!r.ok) throw new Error(String(r.status));
+      return r.blob();
+    }).then((b) => {
+      const url = URL.createObjectURL(b);
+      box.innerHTML = '<img alt="' + esc(T('preview')) + '" data-testid="preview-img" src="' + url + '">';
+    }).catch((e) => {
+      box.innerHTML = '<p class="notice err" role="alert">' + esc(e.message === '429' ? T('err_rate') : T('preview_error')) + '</p>';
+    });
+  }
+
   /* ---------- hộp thoại căn khung ---------- */
   function openCrop(p, l, after) {
     if (!p.url || !p.w || l.fit === 'fit') return;
-    const s = SIZE[l.sizeId], o = orient(p.w, p.h, s.w, s.h);
+    const src = rotUrl(p, l.rotate);
+    if (!src) { setTimeout(() => openCrop(p, l, after), 150); return; }
+    const s = SIZE[l.sizeId], g0 = geo(p, l), o = [g0.pw, g0.ph], RW = g0.rw, RH = g0.rh;
     const m = modal(T('crop_title'), '<div class="modal-head"><h2>' + esc(T('crop_title')) + ' · ' + esc(s.name) + '</h2>' + closeBtn() + '</div>' +
-      '<div class="stage" data-stage><img alt="" src="' + esc(p.url) + '"><span class="grid3"></span><span class="frame"></span></div>' +
+      '<div class="stage" data-stage><img alt="" src="' + esc(src) + '"><span class="grid3"></span><span class="frame"></span></div>' +
       '<p class="hint" style="margin:0;text-align:center">' + esc(T('crop_hint')) + '</p>' +
       '<label class="zoom"><span class="label">' + esc(T('zoom')) + '</span><input type="range" min="1" max="4" step="0.01" value="1" data-zoom></label>' +
       '<div class="actions"><button type="button" class="btn ghost" data-reset>' + esc(T('reset')) + '</button><button type="button" class="btn" data-done>' + esc(T('done')) + '</button></div>');
@@ -781,15 +869,15 @@ function start() {
     if (H > maxH) { H = maxH; W = H * ratio; }
     W = Math.round(W); H = Math.round(H);
     stage.style.width = W + 'px'; stage.style.height = H + 'px';
-    const base = Math.max(W / p.w, H / p.h);
+    const base = Math.max(W / RW, H / RH);
     const c = lineCrop(p, l);
-    let z = Math.max(1, Math.min(4, (W / (c.w / 100)) / (p.w * base)));
+    let z = Math.max(1, Math.min(4, (W / (c.w / 100)) / (RW * base)));
     let dw, dh, ox, oy;
     function setZoom(nz, fx, fy) {
       fx = fx == null ? W / 2 : fx; fy = fy == null ? H / 2 : fy;
       const px = dw ? (fx - ox) / dw : null, py = dh ? (fy - oy) / dh : null;
       z = Math.max(1, Math.min(4, nz));
-      dw = p.w * base * z; dh = p.h * base * z;
+      dw = RW * base * z; dh = RH * base * z;
       if (px !== null) { ox = fx - px * dw; oy = fy - py * dh; }
       clamp(); paint();
     }
@@ -799,7 +887,7 @@ function start() {
       img.style.left = ox + 'px'; img.style.top = oy + 'px';
       zoomEl.value = z;
     }
-    dw = p.w * base * z; dh = p.h * base * z;
+    dw = RW * base * z; dh = RH * base * z;
     ox = -c.x / 100 * dw; oy = -c.y / 100 * dh;
     clamp(); paint();
 
@@ -836,8 +924,8 @@ function start() {
     zoomEl.addEventListener('input', () => setZoom(parseFloat(zoomEl.value)));
     m.addEventListener('click', (e) => {
       if (e.target.closest('[data-reset]')) {
-        const d = defaultCrop(p.w, p.h, s.w, s.h);
-        z = Math.max(1, (W / (d.w / 100)) / (p.w * base)); dw = p.w * base * z; dh = p.h * base * z;
+        const d = geo(p, Object.assign({}, l, { crop: null })).crop;
+        z = Math.max(1, (W / (d.w / 100)) / (RW * base)); dw = RW * base * z; dh = RH * base * z;
         ox = -d.x / 100 * dw; oy = -d.y / 100 * dh; clamp(); paint();
         return;
       }
@@ -987,6 +1075,8 @@ function start() {
     return (list || []).filter((l) => SIZE[l.sizeId] && l.qty > 0).map((l) => ({
       key: ++keySeq, sizeId: l.sizeId, qty: Math.min(99, l.qty | 0), fit: l.fit === 'fit' ? 'fit' : 'fill',
       addons: (l.addons || []).filter((a) => applies(a, l.sizeId)), crop: l.crop || null,
+      rotate: ROTATIONS.includes(l.rotate) ? l.rotate : 0, landscape: typeof l.landscape === 'boolean' ? l.landscape : null,
+      filter: FILTERS.includes(l.filter) ? l.filter : 'none', border: BORDERS.includes(l.border) ? l.border : 0, date: !!l.date,
     }));
   }
   function loadDraft(saved) {
@@ -997,13 +1087,13 @@ function start() {
       ((saved && saved.photos) || []).forEach((p, i) => { meta[p.id] = p; order[p.id] = i; });
       const fromServer = {};
       (j.lines || []).forEach((l) => {
-        (fromServer[l.photo_id] = fromServer[l.photo_id] || []).push({ sizeId: l.size_id, qty: l.qty, fit: l.fit, addons: l.addons, crop: l.crop });
+        (fromServer[l.photo_id] = fromServer[l.photo_id] || []).push({ sizeId: l.size_id, qty: l.qty, fit: l.fit, addons: l.addons, crop: l.crop, rotate: l.rotate, landscape: l.landscape, filter: l.filter, border: l.border, date: l.date });
       });
       j.photos.sort((a, b) => (order[a.id] != null ? order[a.id] : 1e6 + a.id) - (order[b.id] != null ? order[b.id] : 1e6 + b.id));
       S.photos = j.photos.map((p) => {
         let lines = linesFrom(meta[p.id] ? meta[p.id].lines : fromServer[p.id]);
         if (!lines.length) lines = [newLine(S.def.sizeId)];
-        return { key: ++keySeq, id: p.id, name: p.name, w: p.w, h: p.h, taken: p.taken, lines, url: p.thumb, status: 'done' };
+        return { key: ++keySeq, id: p.id, name: p.name, w: p.w, h: p.h, taken: p.taken, faces: p.faces || [], lines, url: p.thumb, status: 'done' };
       });
       renderPhotos(); renderBar(); save();
     }, () => { /* mạng lỗi: giữ nguyên */ });

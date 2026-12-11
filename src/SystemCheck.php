@@ -45,6 +45,13 @@ final class SystemCheck
             ['label' => 'PHP', 'value' => PHP_VERSION, 'ok' => version_compare(PHP_VERSION, '8.1', '>='), 'hint' => 'Cần PHP 8.1 trở lên'],
             ['label' => 'Thư viện ảnh GD (JPEG, PNG, WebP)', 'value' => extension_loaded('gd') ? 'có' : 'thiếu', 'ok' => extension_loaded('gd') && function_exists('imagecreatefromwebp'), 'hint' => 'Bật extension gd trong PHP Selector'],
             ['label' => 'Imagick (không bắt buộc)', 'value' => extension_loaded('imagick') ? 'có — dùng để quản lý màu và làm nét tốt hơn' : 'không có — web vẫn chạy đủ bằng GD', 'ok' => true, 'hint' => ''],
+            ['label' => 'Quản lý màu (hồ sơ sRGB)', 'value' => (is_file(APP_ROOT . Color::SRGB_FILE) ? 'có hồ sơ sRGB' : 'thiếu resources/icc/sRGB.icc')
+                . (Color::canConvert() ? ' · máy chủ chuyển ảnh P3/Adobe RGB → sRGB' : ' · trình duyệt khách chuyển màu (máy chủ không có Imagick)'),
+                'ok' => is_file(APP_ROOT . Color::SRGB_FILE), 'hint' => 'Tải lại đủ thư mục resources/ của gói phát hành'],
+            ['label' => 'Phông ghi ngày chụp', 'value' => is_file(APP_ROOT . '/resources/fonts/date-stamp.ttf') && function_exists('imagettftext') ? 'có' : 'thiếu',
+                'ok' => is_file(APP_ROOT . '/resources/fonts/date-stamp.ttf') && function_exists('imagettftext'), 'hint' => 'Cần GD có FreeType và file resources/fonts/date-stamp.ttf'],
+            ['label' => 'Cắt thông minh (model khuôn mặt)', 'value' => Images::faceModelReady() ? (Settings::get('smart_crop') === '1' ? 'đang bật' : 'đã tắt trong cài đặt') : 'thiếu model — khung cắt đặt giữa',
+                'ok' => Images::faceModelReady(), 'hint' => 'Gói phát hành có sẵn model; bản tự dựng thì chạy scripts/vendor-mediapipe.sh'],
             ['label' => 'Zip, EXIF, Intl', 'value' => implode(' · ', array_map(fn ($e) => $e . (extension_loaded($e) ? ' ✓' : ' ✗'), ['zip', 'exif', 'intl'])), 'ok' => extension_loaded('zip'), 'hint' => 'zip bắt buộc; exif, intl nên bật'],
             ['label' => 'upload_max_filesize', 'value' => (string) ini_get('upload_max_filesize'), 'ok' => $up >= 20 * 1024 ** 2, 'hint' => 'Nên ≥ 20M'],
             ['label' => 'post_max_size', 'value' => (string) ini_get('post_max_size'), 'ok' => $post >= 25 * 1024 ** 2, 'hint' => 'Nên ≥ 25M'],

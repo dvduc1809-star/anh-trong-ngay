@@ -62,7 +62,9 @@ final class Site
                 'shopAddress' => Settings::get('shop_address'),
                 'mapUrl' => Settings::get('map_url'),
                 'warnDpi' => Images::WARN_DPI,
-                'maxEdge' => Images::MAX_EDGE,
+                'maxEdge' => Images::maxEdge(),
+                // Cắt thông minh (SPEC 3.3): bật trong admin và đã có model MediaPipe tự host
+                'smartCrop' => Settings::get('smart_crop') === '1' && Images::faceModelReady(),
                 'i18n' => I18n::jsDict(),
             ],
         ]);

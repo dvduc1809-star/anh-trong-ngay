@@ -195,3 +195,31 @@ Mỗi mục ghi: ngày, vấn đề, lựa chọn, lý do, cách đổi lại. Q
 
 - **Lựa chọn:** ảnh trong PDF khai báo DeviceRGB (ảnh đã là sRGB sau khi GD mã hoá lại). Gắn hồ sơ sRGB chuẩn (ICCBased) và chuyển màu P3 → sRGB là việc của giai đoạn 4 (SPEC 9).
 - **Cách đổi lại:** `Pdf::jpeg()` đổi `/DeviceRGB` thành `[/ICCBased n 0 R]` với hồ sơ sRGB đi kèm repo.
+
+## D-031 · 2026-12-11 · Quản lý màu: hồ sơ sRGB tự dựng, chuyển màu khi tải lên
+
+- **Vấn đề:** SPEC 9 cần hồ sơ sRGB "license cho phép phân phối lại" và chuyển ảnh Display P3 / Adobe RGB sang sRGB.
+- **Lựa chọn:** `resources/icc/sRGB.icc` do Little CMS dựng (Pillow `ImageCms.createProfile('sRGB')`, không có bản quyền bên thứ ba; tạo lại bằng `scripts/dev/make-color-fixtures.py`). Chuyển màu làm **một lần khi tải ảnh lên** (`Images::store` → `Color::toSrgb`, Imagick + Little CMS, ý định Perceptual), không làm lại lúc dựng file in. Không có Imagick: trình duyệt luôn mã hoá lại qua canvas mọi ảnh có hồ sơ khác sRGB (`icc.js`); ảnh vẫn tới server với hồ sơ lạ (khách dùng trình duyệt cũ) thì ghi `order_photos.color = 'unconverted'` và admin hiện cảnh báo. Mọi file in (tấm JPEG, file rời, ảnh xem trước) nhúng hồ sơ sRGB; PDF dùng `[/ICCBased …]` thay cho DeviceRGB (thay D-030).
+- **Lý do:** đúng màu với chi phí thấp nhất trên shared hosting; ảnh đã lưu luôn là sRGB nên mọi bước sau không cần biết hồ sơ gốc.
+- **Cách đổi lại:** muốn dùng hồ sơ sRGB2014 của ICC thì thay file `resources/icc/sRGB.icc` (giữ tên).
+
+## D-032 · 2026-12-11 · Tham số chỉnh ảnh lưu trong order_items.params
+
+- **Lựa chọn:** xoay (0/90/180/270, theo chiều kim đồng hồ), hướng giấy (`landscape`: null = theo chiều ảnh đã xoay), lọc (`none|bw|sepia`), viền trắng (0/3/5 mm), ghi ngày chụp — JSON trong cột `params` có sẵn từ 0004 (không thêm cột). Khung cắt tính theo % ảnh **đã xoay**. Nguồn chuẩn `Images::params / lineGeometry` ↔ `geometry.js lineGeometry`, có ca mẫu chung (`geometry.json` khoá `lines`). Viền trắng: tấm không có phần tràn (mép là màu trắng), khung cắt thu quanh tâm cho đúng tỉ lệ phần trong viền. Ghi ngày chỉ khi ảnh có ngày chụp; chữ `'YY M D` màu cam, phông DejaVu Sans Mono Bold rút gọn (`resources/fonts/date-stamp.ttf`, giấy phép kèm theo).
+- **Cách đổi lại:** thêm tham số mới vào `Images::params()` (mặc định giữ nguyên đơn cũ) và `geometry.js`.
+
+## D-033 · 2026-12-11 · Cắt thông minh: MediaPipe tự host, model tải lúc dựng gói
+
+- **Vấn đề:** model BlazeFace chỉ phát hành ở storage.googleapis.com (sandbox bị chặn); model trong gói npm cũ `@mediapipe/face_detection` không có metadata nên Tasks API không nạp được (đã thử).
+- **Lựa chọn:** `@mediapipe/tasks-vision` 1.3.0 (npm, Apache-2.0) + model `blaze_face_short_range` float16 v1 (URL có số phiên bản) được `scripts/vendor-mediapipe.sh` chép/tải vào `public/assets/vendor/mediapipe/` (không commit, ~15 MB). CI Playwright và gói phát hành chạy script này; gói phát hành **bắt buộc** có model (`REQUIRE_FACE_MODEL=1`). Thiếu model → web vẫn chạy, khung đặt giữa, Kiểm tra hệ thống báo. Trình duyệt phát hiện mặt trên ảnh nhỏ 640 px lúc chuẩn bị tải lên, gửi hộp mặt (tỉ lệ 0…1) cùng ảnh; server kiểm và lưu `order_photos.faces`; khung mặc định ở cả hai phía dùng cùng công thức `smartCrop` (giữ trọn các mặt kèm tóc, mặt hơi cao hơn giữa khung). Tắt trong admin › Cài đặt › Chất lượng ảnh.
+- **Cách đổi lại:** đổi phiên bản trong `package.json` và URL model trong script; tắt hẳn bằng cài đặt `smart_crop = 0`.
+
+## D-034 · 2026-12-11 · Làm nét, thu nhỏ nhiều bước, cạnh dài tối đa
+
+- **Lựa chọn:** làm nét nhẹ (unsharp mask, sigma 0,5–1,5 theo cạnh ngắn giấy, lượng 0,6) ở bước dựng ảnh ≥ 200 DPI; Imagick nếu có, không thì tích chập GD 3×3 nhẹ; tắt được trong admin. Thu nhỏ: mỗi bước một nửa rồi mới về đúng cỡ (`Images::resample`). Cạnh dài khi lưu ảnh = điểm ảnh của khổ lớn nhất đang bật ở 300 DPI (+2 mm), trong khoảng 3600–4800 px (A4 = 3508 px nên giữ 3600 như v1 khi chỉ có A4).
+- **Lý do:** đủ điểm ảnh cho A4, giữ trong `memory_limit` 384 MB (ảnh 4800×3600 ≈ 70 MB trên GD).
+
+## D-035 · 2026-12-11 · Xem bản in
+
+- **Lựa chọn:** `POST /api/drafts/{track}/preview` (khoá bản nháp, giới hạn 240 lần/giờ/IP) dựng một dòng ở 80 DPI bằng chính `Images::lineImage` của file in; cache `storage/preview/<ảnh>-<băm tham số>.jpg`, xoá cùng ảnh (`Images::delete`). Admin xem từng dòng qua `/admin/dong/{id}/xem-truoc` (cùng hàm).
+

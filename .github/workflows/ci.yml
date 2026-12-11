@@ -126,6 +126,8 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci --no-fund
+      - name: MediaPipe tự host + model khuôn mặt (cắt thông minh)
+        run: bash scripts/vendor-mediapipe.sh
       - name: npm audit (lỗ hổng mức high trở lên)
         run: npm audit --audit-level=high
       - name: Cài Chromium
@@ -196,7 +198,12 @@ jobs:
           php-version: '8.1'
           tools: composer:v2
           coverage: none
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
       - name: Build zip
+        env:
+          REQUIRE_FACE_MODEL: '1'
         run: bash scripts/build-release.sh
       - name: Kiểm gói không chứa file dev hoặc bí mật
         run: |

@@ -7,3 +7,6 @@ config.test.php
 /test-results/
 /playwright-report/
 /dist/
+
+# MediaPipe tự host: sinh bằng scripts/vendor-mediapipe.sh (không commit, ~15 MB)
+/public/assets/vendor/mediapipe/

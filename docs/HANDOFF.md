@@ -35,6 +35,8 @@ Các mục dưới đây cần thông tin thật của anh. Code đã có chỗ 
 - Giai đoạn 3: cần thử trên máy in thật — in một đơn mẫu, đo các tấm bằng thước (sai lệch ≤ 0,5 mm sau canh chỉnh), cắt theo vạch cắt; kiểm preset không lề cho khổ A4 (đưa vào docs/AGENT-TEST.md ở giai đoạn 9).
 - Giai đoạn 3: hệ số canh chỉnh đã lưu nhưng chỉ có tác dụng khi in bằng agent (giai đoạn 9); in tay từ PDF thì in "Thực tế / 100%", không co giãn.
 - Giai đoạn 3: dải nhãn tờ in ghi chữ không dấu (DECISIONS D-024).
+- Giai đoạn 4: cắt thông minh chỉ chạy khi có model khuôn mặt — gói phát hành dựng ở GitHub Actions đã có sẵn; nếu tự dựng gói trên máy không vào được storage.googleapis.com thì cắt thông minh tự tắt (Kiểm tra hệ thống báo "thiếu model").
+- Giai đoạn 4: nên in thử ảnh mẫu `tests/fixtures/color/p3.jpg` trên Epson L8050 để so màu với màn hình (máy in dùng hồ sơ màu của driver; web chỉ bảo đảm file in là sRGB).
 - Giai đoạn 2: phông chữ đơn cách (mono) đang lấy từ Google Fonts như v1 nên dấu tiếng Việt hiện lỗi khi Google bị chặn; giai đoạn 5 tự host phông chữ.
 
 

@@ -153,5 +153,5 @@
   </div>
 </div>
 <input type="file" id="file" accept="image/*,.heic,.heif" multiple hidden>
-<?= import_map(['geometry.js', 'pricing.js', 'exif.js', 'phash.js']) ?>
+<?= import_map(['geometry.js', 'pricing.js', 'exif.js', 'phash.js', 'icc.js', 'faces.js']) ?>
 <script type="module" src="<?= asset('js/order.js') ?>"></script>

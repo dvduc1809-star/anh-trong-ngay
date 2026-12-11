@@ -10,7 +10,7 @@ module.exports = defineConfig({
   fullyParallel: false,
   timeout: 60000,
   expect: { timeout: 10000 },
-  reporter: [['list']],
+  reporter: process.env.CI ? [['list'], ['github']] : [['list']],
   outputDir: '/tmp/pw-results',
   use: { baseURL: 'http://127.0.0.1:8091', locale: 'vi-VN', timezoneId: 'Asia/Ho_Chi_Minh', trace: 'off', screenshot: 'only-on-failure' },
   projects: [
