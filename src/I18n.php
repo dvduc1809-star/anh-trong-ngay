@@ -14,7 +14,7 @@ final class I18n
     /** Tên ngôn ngữ viết bằng chính ngôn ngữ đó (nút đổi ngôn ngữ). */
     public const NAMES = ['vi' => 'Tiếng Việt', 'en' => 'English', 'zh' => '简体中文', 'ru' => 'Русский', 'ko' => '한국어'];
     /** Mã ngắn hiện trên nút. */
-    public const SHORT = ['vi' => 'VI', 'en' => 'EN', 'zh' => '中文', 'ru' => 'RU', 'ko' => '한국어'];
+    public const SHORT = ['vi' => 'VI', 'en' => 'EN', 'zh' => '中文', 'ru' => 'RU', 'ko' => 'KO'];
     /** Thuộc tính lang của thẻ html / hreflang. */
     public const HTML_LANG = ['vi' => 'vi', 'en' => 'en', 'zh' => 'zh-Hans', 'ru' => 'ru', 'ko' => 'ko'];
     /** og:locale. */
@@ -26,6 +26,9 @@ final class I18n
 
     public static function detect(): string
     {
+        if (!headers_sent()) {
+            header('Vary: Accept-Language, Cookie', false); // trang đổi theo ngôn ngữ: bộ nhớ đệm (Cloudflare) không trộn ngôn ngữ
+        }
         $q = $_GET['lang'] ?? null;
         if (is_string($q) && in_array($q, self::LANGS, true)) {
             if (!headers_sent()) {

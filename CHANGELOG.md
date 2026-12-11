@@ -2,6 +2,16 @@
 
 ## [Chưa phát hành] — 2.0.0-dev
 
+### Giai đoạn 5 · 5 ngôn ngữ, khách nước ngoài, trả tiền mặt
+- **5 ngôn ngữ** cho mọi trang khách: Tiếng Việt, English, 简体中文, Русский, 한국어. Tự nhận ngôn ngữ của trình duyệt, nút đổi ngôn ngữ, nhớ lựa chọn. Tên khổ, tuỳ chọn, khu vực giao, mô tả sản phẩm theo ngôn ngữ. Bản dịch cần người bản xứ đọc lại (`docs/I18N.md`).
+- **Tiền luôn dạng 1.500.000 ₫**; ngày giờ theo ngôn ngữ, ghi rõ "giờ Việt Nam" cho khách nước ngoài.
+- **Phông chữ tự host** (Be Vietnam Pro, Space Grotesk, JetBrains Mono, Noto Sans cho tiếng Nga); bỏ Google Fonts — dấu tiếng Việt hiện đúng cả khi Google bị chặn. Tiếng Trung/Hàn dùng phông của máy.
+- **Liên hệ**: email (không bắt buộc) và ứng dụng liên lạc ưu tiên (Zalo, WhatsApp, WeChat, KakaoTalk, Telegram, LINE, Viber) kèm ID; admin bấm mở đúng ứng dụng.
+- **Trả tiền mặt khi nhận tại tiệm** (bật trong Cài đặt, mặc định tắt): giới hạn tổng đơn, in ngay hoặc chỉ in trước giờ hẹn, nút "Đã nhận tiền mặt & giao ảnh", "Không tới nhận" (huỷ đơn, tắt tiền mặt cho số đó), báo Telegram đơn tiền mặt. Trang đặt in nhắc khách du lịch chọn tiền mặt khi không chuyển khoản được.
+- **Biên nhận thanh toán**: trang in được và PDF tải về, theo ngôn ngữ của khách, ghi rõ "không phải hoá đơn GTGT".
+- **SEO**: hreflang 5 ngôn ngữ, Open Graph, dữ liệu LocalBusiness, `sitemap.xml`, `robots.txt`; trang đơn của khách không cho máy tìm kiếm lập chỉ mục.
+- Trang **Chính sách quyền riêng tư** (bản nháp, 5 ngôn ngữ).
+
 ### Giai đoạn 4 · Chất lượng ảnh
 - **Màu đúng**: ảnh Display P3 / Adobe RGB (iPhone, máy ảnh) được chuyển sang sRGB khi tải lên (máy chủ có Imagick) hoặc ngay trong trình duyệt (không có Imagick). Mọi file in và PDF được đánh dấu sRGB. Admin cảnh báo ảnh chưa chuyển được.
 - **Cắt thông minh**: trình duyệt phát hiện khuôn mặt (MediaPipe tự host) và đặt khung mặc định giữ trọn khuôn mặt; tắt được trong admin.

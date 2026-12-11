@@ -317,7 +317,7 @@ return [
     'rc.due' => '남은 금액',
     'rc.thanks' => '저희 매장에서 인화해 주셔서 감사합니다!',
     'rc.print' => '인쇄',
-    'rc.download' => 'PDF 영수증 받기',
+    'rc.download' => 'PDF 받기',
     'rc.view' => '영수증 보기',
     'legal.privacy' => '개인정보 처리방침',
     'legal.privacy_lede' => '인화 주문 시 매장이 어떤 정보를 수집하고, 어디에 쓰며, 얼마나 보관하는지 안내합니다.',

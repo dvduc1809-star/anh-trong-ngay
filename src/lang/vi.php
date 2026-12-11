@@ -327,7 +327,7 @@ return [
     'rc.due' => 'Còn phải trả',
     'rc.thanks' => 'Cảm ơn bạn đã in ảnh tại tiệm!',
     'rc.print' => 'In',
-    'rc.download' => 'Tải biên nhận PDF',
+    'rc.download' => 'Tải PDF',
     'rc.view' => 'Xem biên nhận',
     // Chính sách quyền riêng tư (bản nháp — chủ tiệm cho người có chuyên môn rà soát)
     'legal.privacy' => 'Chính sách quyền riêng tư',

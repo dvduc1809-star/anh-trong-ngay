@@ -23,6 +23,8 @@ UPDATE_GOLDEN=1 php tests/run.php Golden     # dựng lại ảnh mẫu vàng (d
 python3 scripts/render-calibration-text.py  # dựng lại khối chữ 5 ngôn ngữ của trang canh chỉnh (sau khi sửa resources/calibration/instructions.json)
 bash scripts/vendor-mediapipe.sh            # chép MediaPipe (npm) + tải model khuôn mặt vào public/assets/vendor/mediapipe (không commit)
 python3 scripts/dev/make-color-fixtures.py  # dựng lại hồ sơ sRGB, ảnh mẫu P3, ảnh mẫu khuôn mặt, phông ghi ngày (xem đầu file)
+python3 scripts/dev/build-fonts.py          # dựng lại phông tự host (web: public/assets/fonts + css/fonts.css; máy chủ: resources/fonts/text-*) khi CỐ Ý đổi phông
+php tests/e2e-i18n.php set cash_enabled=1   # test trình duyệt: đổi cài đặt; "paid" tạo đơn đã trả tiền
 bash scripts/build-release.sh               # gói phát hành dist/anh-trong-ngay-<VERSION>.zip
 ```
 
@@ -32,7 +34,7 @@ CI (`.github/workflows/ci.yml`): test PHP trên PHP 8.1 (không Imagick) / 8.4 (
 
 ```
 public/index.php      router (bảng $routes) + chế độ bảo trì khi CSDL chậm hơn code
-src/                  App\…: Orders, Cart, Catalog, Coupons, Pricing, Imposition, Schedule, Payments, Images, Seed, VietQR, Backup, Migrator, Schema, Auth…
+src/                  App\…: I18n (5 ngôn ngữ, tiền, ngày), Seo, Contact, Cash, Receipt, TextRender, Orders, Cart, Catalog, Coupons, Pricing, Imposition, Schedule, Payments, Images, Seed, VietQR, Backup, Migrator, Schema, Auth…
                       Catalog = đọc danh mục (bảng sizes = KHỔ, xem D-010); Cart = chuẩn hoá dòng khách gửi + báo giá; Seed = dữ liệu mặc định (D-011)
                       In (giai đoạn 3, docs/IMPOSITION.md): Imposition (ghép khổ) → SheetLayout (toạ độ tờ, phần tràn, vạch cắt, dải nhãn)
                       → PrintFiles (tờ in CSDL, ảnh từng tấm, PDF, xem trước, in lại) → Pdf (bộ ghi PDF); Jobs (hàng đợi cron);
@@ -67,7 +69,11 @@ docs/                 SPEC, PROGRESS, DECISIONS, V1-AUDIT, HANDOFF…
 - **Server luôn tính lại** giá, khung cắt, công suất; không tin số client gửi.
 - Ảnh tải lên luôn được **giải mã rồi mã hoá lại**; không lưu file gốc khách gửi.
 - Hình học ảnh có nguồn chuẩn ở PHP; JS phải khớp, có test đối chiếu chung `tests/fixtures/geometry.json` (từ giai đoạn 2–4).
-- **Mọi chuỗi giao diện** qua `t('khoa')` / `src/lang/*.php`. Thêm khoá thì thêm cho mọi file ngôn ngữ (`php scripts/check-i18n.php` phải xanh).
+- **Mọi chuỗi giao diện** qua `t('khoa')` / `src/lang/*.php` (vi, en, zh, ru, ko — docs/I18N.md). Thêm khoá thì thêm cho mọi file ngôn ngữ (`php scripts/check-i18n.php` phải xanh; script cũng báo khoá dùng trong code mà thiếu ở từ điển).
+- Tiền hiển thị: `vnd()` / `I18n::vnd()` ↔ `vnd` trong order.js — luôn `1.500.000 ₫` (NBSP). Ngày giờ: `I18n::date($d, 'daymonth'|'date')`, `I18n::time()` (kèm "giờ Việt Nam" cho ngôn ngữ khác vi) ↔ `fmtDate` trong order.js; mẫu nằm ở khoá `js.fmt_*`. Tên trong CSDL theo ngôn ngữ: `Catalog::name($row)` (cột `names` JSON, thiếu thì en rồi vi).
+- Vẽ chữ lên ảnh (biên nhận, sau này polaroid/sticker): `TextRender::draw/wrap/width` — tự đổi phông cho chữ Trung/Hàn; ảnh GD → xám cho PDF: `TextRender::grayBytes`.
+- Trả tiền mặt (D-039): `Cash` (check thuần, printAfter, releaseDue trong cron, collect, noShow). Đơn `pending_cash` được dựng file in.
+- Trang khách mới gọi `View::send` với `'noindex' => true` nếu là trang riêng của khách (đơn, biên nhận); trang công khai thêm vào `Seo::PAGES` để có trong sitemap.
 - Bí mật chỉ trong `config.php` (không commit) hoặc settings đã mã hoá. Không log mật khẩu, token, số điện thoại đầy đủ (`Phone::mask`).
 - Không TODO trong code; việc còn lại ghi `docs/HANDOFF.md`. Quyết định ghi `docs/DECISIONS.md`.
 - Không dùng CDN, Google Fonts hay dịch vụ Google trên trang khách; thư viện JS/model tự host trong `public/assets/vendor` (ghi phiên bản + giấy phép).

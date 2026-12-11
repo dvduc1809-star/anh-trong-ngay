@@ -491,3 +491,4 @@ select.input{appearance:auto}
 .contact-app{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:8px}
 @media(max-width:380px){.contact-app{grid-template-columns:1fr}}
 .home-desc{margin:0 0 12px;color:var(--muted);font-size:14px}
+.two .btn{white-space:normal;text-align:center;line-height:1.25}

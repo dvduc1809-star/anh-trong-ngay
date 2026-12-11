@@ -317,7 +317,7 @@ return [
     'rc.due' => '尚需支付',
     'rc.thanks' => '感谢您在本店冲印照片！',
     'rc.print' => '打印',
-    'rc.download' => '下载 PDF 收据',
+    'rc.download' => '下载 PDF',
     'rc.view' => '查看收据',
     'legal.privacy' => '隐私政策',
     'legal.privacy_lede' => '本页说明您下单冲印时本店收集哪些信息、用途以及保存多久。',

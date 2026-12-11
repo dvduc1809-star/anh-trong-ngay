@@ -324,7 +324,7 @@ return [
     'rc.due' => 'Balance due',
     'rc.thanks' => 'Thank you for printing with us!',
     'rc.print' => 'Print',
-    'rc.download' => 'Download PDF receipt',
+    'rc.download' => 'Download PDF',
     'rc.view' => 'View receipt',
     'legal.privacy' => 'Privacy policy',
     'legal.privacy_lede' => 'This page explains what information the shop collects when you order prints, what it is used for and how long it is kept.',
