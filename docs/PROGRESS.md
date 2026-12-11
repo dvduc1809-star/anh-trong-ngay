@@ -41,7 +41,7 @@ Mỗi phiên chat làm một giai đoạn (xem mục 5 của chỉ dẫn project
 - CI GitHub Actions (PR #9): xem mục "Kết quả CI" ngay dưới.
 
 ### Kết quả CI
-- (cập nhật sau khi CI chạy)
+- PR #9, commit b805457: **xanh toàn bộ** — PHP 8.1/8.4/8.5 + MariaDB/MySQL 8 (có và không Imagick), PHPStan, khoá dịch, composer/npm audit, gói phát hành, Playwright 5 cỡ màn hình.
 
 ### Lưu ý cho phiên sau
 - **PR #2, #3, #4, #7, #8 và #9 (giai đoạn 7) chưa merge** (bước merge tự động bị kiểm tra an toàn chặn). PR #9 mở vào `feat/stage-6-id-photo`. Chủ dự án merge lần lượt #2 → #3 → #4 → #7 → #8 → #9 (Squash and merge, đổi đích sang `main` nếu GitHub không tự đổi), đóng #5, #6. Phiên sau: nếu `main` chưa có giai đoạn 7 thì tạo nhánh giai đoạn 8 từ `feat/stage-7-polaroid-collage-sticker` và mở PR vào nhánh đó.
