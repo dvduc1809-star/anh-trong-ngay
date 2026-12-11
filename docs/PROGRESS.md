@@ -37,9 +37,10 @@ Mỗi phiên chat làm một giai đoạn (xem mục 5 của chỉ dẫn project
 - `php scripts/check-i18n.php`: OK, 2 ngôn ngữ × 265 khoá.
 - `npx playwright test`: **106 đạt**, 34 bỏ qua ở 5 cỡ màn hình — mới `e2e/quality.spec.js` (chỉnh ảnh + xem bản in + ảnh P3 ở 5 cỡ; cắt thông minh với ảnh có người **bỏ qua trong sandbox vì không tải được model**, chạy ở CI), `e2e/unit.spec.js` (geometry.js dòng + cắt thông minh, icc.js).
 - PHPStan (phar tại chỗ): không lỗi.
+- CI GitHub Actions (PR #4, commit 40dab75): **xanh toàn bộ** — PHP 8.1/8.4/8.5 + MariaDB/MySQL, PHPStan, khoá dịch, audit, gói phát hành (có model khuôn mặt), Playwright **108 đạt** / 32 bỏ qua (gồm cắt thông minh với ảnh có người ở 375 và 1366 px). Lần chạy đầu đỏ vì MediaPipe ghi "INFO … XNNPACK" ra console.error và ảnh mẫu có mặt quá nhỏ so với ô 128 px của model → đã lọc dòng thông tin đó và cho phát hiện trên các ô vuông của ảnh dài.
 
 ### Lưu ý cho phiên sau
-- **PR #2, #3 và PR giai đoạn 4 chưa merge** (bước tự merge bị kiểm tra an toàn chặn). PR giai đoạn 4 mở vào nhánh `feat/stage-3-imposition`. Chủ dự án merge lần lượt #2 → #3 → #4 (Squash and merge; đổi đích PR sang `main` nếu GitHub không tự đổi). Phiên sau: nếu `main` chưa có giai đoạn 4 thì tạo nhánh giai đoạn 5 từ `feat/stage-4-image-quality` và mở PR vào nhánh đó.
+- **PR #2, #3 và PR #4 (giai đoạn 4) chưa merge** (bước tự merge bị kiểm tra an toàn chặn). PR giai đoạn 4 mở vào nhánh `feat/stage-3-imposition`. Chủ dự án merge lần lượt #2 → #3 → #4 (Squash and merge; đổi đích PR sang `main` nếu GitHub không tự đổi). Phiên sau: nếu `main` chưa có giai đoạn 4 thì tạo nhánh giai đoạn 5 từ `feat/stage-4-image-quality` và mở PR vào nhánh đó.
 - Migration tiếp theo: **0010**.
 - Sandbox không tải được model khuôn mặt (storage.googleapis.com 403) → test cắt thông minh thật chỉ chạy ở CI. Kết quả test trình duyệt ở CI hiện trong chú thích (annotation) của lần chạy (Playwright reporter `github`), đọc được qua `gh api …/check-runs/<id>/annotations`.
 - Giai đoạn 5: định dạng tiền trong `order.js` vẫn là kiểu v1 (`đ` / `₫`) — chuẩn hoá theo SPEC 11 khi làm 5 ngôn ngữ. Ảnh thẻ (giai đoạn 6) dùng lại `faces.js` (thêm Face Landmarker, Image Segmenter qua cùng script vendor) và `Images::lineImage`.
