@@ -51,12 +51,12 @@ test('T17 · bản tiếng Anh không sót chữ tiếng Việt', function () {
     }
 });
 
-test('mọi khoá JS dùng trong order.js đều có trong từ điển', function () {
-    $js = (string) file_get_contents(APP_ROOT . '/public/assets/js/order.js');
+test('mọi khoá JS dùng trong order.js, idphoto.js đều có trong từ điển', function () {
+    $js = (string) file_get_contents(APP_ROOT . '/public/assets/js/order.js') . (string) file_get_contents(APP_ROOT . '/public/assets/js/idphoto.js');
     preg_match_all("/\\bT\\('([a-z_]+)'/", $js, $m);
     $dict = I18n::dict('vi');
     // khoá ghép động, vd T('filter_' + f): mọi đuôi phải có
-    $dynamic = ['filter_' => ['none', 'bw', 'sepia']];
+    $dynamic = ['filter_' => ['none', 'bw', 'sepia'], 'id_chk_' => App\IdPhoto::CHECKS];
     foreach (array_unique($m[1]) as $k) {
         if (isset($dynamic[$k])) {
             foreach ($dynamic[$k] as $sfx) {

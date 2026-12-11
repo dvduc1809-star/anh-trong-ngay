@@ -355,6 +355,54 @@ final class IdPhoto
         return is_array($m) ? $m : null;
     }
 
+    /** Trạng thái đơn còn sửa ảnh thẻ được (trước khi in). */
+    public const REEDIT_STATUSES = ['pending', 'pending_cash', 'expired', 'review', 'paid'];
+
+    /** Chủ tiệm / nhân viên còn mở lại công cụ để sửa ảnh thẻ của dòng này được không (chưa có tờ nào đang / đã in). */
+    public static function canReedit(array $order, array $item): bool
+    {
+        if (($item['product_type'] ?? '') !== self::TYPE || !in_array($order['status'], self::REEDIT_STATUSES, true)) {
+            return false;
+        }
+        $c = PrintFiles::counts((int) $order['id']);
+        return $c['printing'] + $c['printed'] === 0;
+    }
+
+    /** Nhãn cảnh báo cho admin (tiếng Việt). */
+    public const CHECK_LABELS = [
+        'no_face' => 'không thấy khuôn mặt', 'multi_face' => 'nhiều khuôn mặt', 'tilted' => 'mặt nghiêng', 'dark' => 'ảnh tối',
+        'low_res' => 'thiếu độ phân giải', 'head_size' => 'cỡ đầu sai mẫu', 'head_position' => 'đỉnh đầu sai vị trí', 'no_bg' => 'chưa thay nền',
+    ];
+
+    /**
+     * Admin sửa ảnh thẻ trước khi in (SPEC 4): thay ảnh đã xử lý của dòng bằng ảnh mới (cùng mẫu), ghi lịch sử,
+     * bỏ tờ in cũ và xếp tạo lại file in nếu đơn đã trả tiền. $out: kết quả Images::store của ảnh mới.
+     */
+    public static function replaceProcessed(array $order, array $item, array $out, array $meta, string $actor): array
+    {
+        return Db::tx(function () use ($order, $item, $out, $meta, $actor): array {
+            $o = Db::one('SELECT * FROM orders WHERE id = ? FOR UPDATE', [$order['id']]);
+            $photo = Db::one('SELECT * FROM order_photos WHERE id = ? AND order_id = ?', [$item['photo_id'], $order['id']]);
+            if ($o === null || $photo === null || !self::canReedit($o, $item)) {
+                Images::delete($out['file']);
+                throw new HttpException(409, 'not_editable');
+            }
+            Db::run('UPDATE order_photos SET file = ?, w_px = ?, h_px = ?, meta = ? WHERE id = ?',
+                [$out['file'], $out['w'], $out['h'], (string) json_encode($meta), $photo['id']]);
+            Db::run('UPDATE order_items SET low_res = ? WHERE photo_id = ? AND order_id = ?',
+                [in_array('low_res', $meta['checks'], true) ? 1 : 0, $photo['id'], $order['id']]);
+            Images::delete((string) $photo['file']);
+            PrintFiles::invalidate((int) $o['id'], $actor, 'ảnh thẻ được chỉnh lại');
+            $labels = array_map(fn ($c) => self::CHECK_LABELS[$c] ?? $c, $meta['checks']);
+            Orders::event((int) $o['id'], $o['status'], $o['status'], $actor, 'Chỉnh lại ảnh thẻ (' . $item['size_name'] . ', nền ' . $meta['bg'] . ')'
+                . ($labels ? ' — cảnh báo: ' . implode(', ', $labels) : ''));
+            if ($o['status'] === 'paid') {
+                PrintFiles::enqueue((int) $o['id']);
+            }
+            return Db::one('SELECT * FROM order_photos WHERE id = ?', [$photo['id']]) ?? $photo;
+        });
+    }
+
     /** Ảnh ra có đúng điểm ảnh của mẫu ở 300 DPI không (cho sai số làm tròn ±2 px). */
     public static function sizeMatches(int $w, int $h, array $preset): bool
     {

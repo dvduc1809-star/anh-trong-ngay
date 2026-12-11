@@ -521,3 +521,9 @@ select.input{appearance:auto}
 .idcard .warn{display:flex;gap:6px;align-items:baseline;color:var(--warn);font-size:13px}
 .idcard .warn svg{flex-shrink:0}
 .id-preset-rows .row .note{font-size:12.5px}
+.id-pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px;align-items:start}
+.id-pair figure{margin:0;display:grid;gap:6px;justify-items:start}
+.id-pair img{max-width:100%;max-height:340px;border-radius:4px}
+.idtool-box .actions{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px}
+.id-proof{display:flex;gap:6px;align-items:center;justify-content:center}
+.id-proof img{max-height:150px;max-width:48%;object-fit:contain}

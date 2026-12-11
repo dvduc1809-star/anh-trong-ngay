@@ -141,3 +141,31 @@ test('SPEC 4 / 11 · công cụ ảnh thẻ bằng tiếng Trung và tiếng Nga
   }
   expect(errors).toEqual([]);
 });
+
+test('SPEC 4 · admin xem ảnh gốc và ảnh đã xử lý cạnh nhau, mở lại công cụ (cùng code) và lưu trước khi in', async ({ page }, info) => {
+  test.skip(info.project.name !== 'phone-375' && info.project.name !== 'desktop-1366', 'chạy ở 2 cỡ là đủ');
+  const errors = watchErrors(page);
+  const [orderId, itemId] = php('e2e-id-order.php').trim().split(' ');
+  const { adminLogin } = require('./helpers');
+  await adminLogin(page);
+  await page.goto('/admin/don/' + orderId);
+  await expect(page.getByTestId('item-id')).toBeVisible();
+  await page.getByTestId('id-admin-open').click();
+  await expect(page).toHaveURL(new RegExp('/admin/dong/' + itemId + '/anh-the$'));
+  await expect(page.getByTestId('id-pair').locator('img')).toHaveCount(2);
+  const tool = page.getByTestId('admin-id-tool');
+  await expect(tool.getByTestId('id-stage')).toBeVisible({ timeout: 30000 });
+  await expect(tool.getByTestId('id-save')).toBeEnabled({ timeout: 90000 });
+  await expect(tool.locator('[data-act=change]')).toHaveCount(0);
+  await tool.locator('[data-act=smaller]').click();
+  await noHorizontalScroll(page);
+  const before = query("SELECT file FROM order_photos WHERE kind = 'id_out'")[0].file;
+  await tool.getByTestId('id-save').click();
+  await expect(page).toHaveURL(new RegExp('/admin/don/' + orderId + '$'), { timeout: 30000 });
+  await expect(page.locator('.flash, [role=status]').first()).toBeVisible();
+  const after = query("SELECT file, w_px, h_px FROM order_photos WHERE kind = 'id_out'")[0];
+  expect(after.file).not.toBe(before);
+  expect([+after.w_px, +after.h_px]).toEqual([354, 472]);
+  expect(query("SELECT COUNT(*) n FROM order_events WHERE note LIKE 'Chỉnh lại ảnh thẻ%'")[0].n).toBe(1);
+  expect(errors).toEqual([]);
+});

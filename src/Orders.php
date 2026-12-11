@@ -378,7 +378,7 @@ final class Orders
                 [
                     $code, $status, $lang, $name, $phone, $email, $app['app'], $app['id'], $note !== '' ? $note : null, $method,
                     $zone['id'] ?? null, $zone['name'] ?? null,
-                    $address !== '' ? $address : null, $slot . ':00', $p['qty'], min(65535, $quote['sheets']), Cart::summary($items), $p['subtotal'],
+                    $address !== '' ? $address : null, $slot . ':00', min(65535, Cart::pieces($items)), min(65535, $quote['sheets']), Cart::summary($items), $p['subtotal'],
                     $couponRow['code'] ?? null, $p['discount'], $p['ship_fee'], $p['ship_discount'], $p['total'], $pay,
                     $pay === 'cash' ? Clock::sql(Cash::printAfter(Cash::policy(), Settings::int('cash_print_before_min'), $now, $slotAt)) : null,
                     $pay === 'cash' ? null : Clock::sql($now->modify('+' . max(1, Settings::int('hold_minutes')) . ' minutes')),
@@ -487,7 +487,7 @@ final class Orders
             PrintFiles::invalidate((int) $o['id'], $actor, 'đơn được sửa');
             Db::run(
                 'UPDATE orders SET qty_total = ?, sheets = ?, summary = ?, subtotal = ?, discount = ?, ship_fee = ?, ship_discount = ?, total = ?, updated_at = ? WHERE id = ?',
-                [$p['qty'], min(65535, $quote['sheets']), Cart::summary($cart['items']), $p['subtotal'], $p['discount'], $p['ship_fee'], $p['ship_discount'], $p['total'], Clock::sql(), $o['id']]
+                [min(65535, Cart::pieces($cart['items'])), min(65535, $quote['sheets']), Cart::summary($cart['items']), $p['subtotal'], $p['discount'], $p['ship_fee'], $p['ship_discount'], $p['total'], Clock::sql(), $o['id']]
             );
             Db::run('UPDATE coupon_uses SET discount = ?, updated_at = ? WHERE order_id = ?', [$p['discount'] + $p['ship_discount'], Clock::sql(), $o['id']]);
             $after = self::find((int) $o['id']);

@@ -74,8 +74,13 @@ final class Cart
                 }
             }
             if ($isId) {
-                // Ảnh đã xử lý đúng tỉ lệ mẫu: in nguyên ảnh, không chỉnh thêm (SPEC 4)
+                // Ảnh đã xử lý đúng tỉ lệ mẫu: in nguyên ảnh, không chỉnh thêm (SPEC 4). Chủ tiệm đổi kích thước mẫu sau khi
+                // khách làm ảnh thì ảnh cũ không còn đúng điểm ảnh — khách phải làm lại.
                 $spec = IdPhoto::spec($size);
+                if (!IdPhoto::sizeMatches((int) $photo['w_px'], (int) $photo['h_px'], ['w' => (int) $size['w_mm'], 'h' => (int) $size['h_mm']])) {
+                    $errors['size'] = 'invalid';
+                    continue;
+                }
                 $items[] = [
                     'photo' => $photo, 'size' => $size, 'qty' => $q, 'addons' => array_values($chosen), 'fit' => 'fill',
                     'crop' => ['x' => 0.0, 'y' => 0.0, 'w' => 100.0, 'h' => 100.0], 'params' => [],
@@ -124,6 +129,12 @@ final class Cart
             $pieces[] = ['key' => $i, 'w' => (int) $it['size']['w_mm'], 'h' => (int) $it['size']['h_mm'], 'qty' => (int) $it['qty'] * max(1, (int) ($it['pieces'] ?? 1)), 'media' => (int) $it['size']['media_id']];
         }
         return $pieces ? Imposition::count($pieces, Imposition::spec()) : 0;
+    }
+
+    /** Tổng số tấm in của các dòng (ảnh thẻ: số bộ × số tấm mỗi bộ) — cột orders.qty_total. */
+    public static function pieces(array $items): int
+    {
+        return array_sum(array_map(fn ($it) => (int) $it['qty'] * max(1, (int) ($it['pieces'] ?? 1)), $items));
     }
 
     /** Tóm tắt "2×10×15, 1×13×18" theo thứ tự khổ. */

@@ -2,6 +2,7 @@
 use App\Catalog;
 use App\Controllers\AdminCatalog;
 use App\Csrf;
+use App\IdPhoto;
 
 $tierText = fn (array $tiers) => implode(', ', array_map(fn ($t) => $t[0] . ':' . $t[1], $tiers));
 $names = function ($row): array {
@@ -41,11 +42,11 @@ foreach ($types as $t) {
     <div class="tbl"><table style="min-width:1100px">
       <thead><tr><th>Bật</th><th>Mặc định</th><th>Loại</th><th>Tên</th><th>Rộng × cao (mm)</th><th>Chất liệu</th><th>Giá</th><th>Bậc giá</th><th>Thứ tự</th></tr></thead>
       <tbody>
-      <?php foreach ($sizes as $sz): $id = (int) $sz['id']; $nm = $names($sz); ?>
+      <?php foreach ($sizes as $sz): if ($sz['product_type'] === IdPhoto::TYPE) continue; $id = (int) $sz['id']; $nm = $names($sz); ?>
         <tr>
           <td><label class="check"><input type="checkbox" name="size[<?= $id ?>][enabled]" value="1"<?= $sz['enabled'] ? ' checked' : '' ?>><span class="sr">Bật <?= h($sz['name']) ?></span></label></td>
           <td><label class="check"><input type="radio" name="default_size" value="<?= $id ?>"<?= $defaultSize === $id ? ' checked' : '' ?>><span class="sr">Khổ mặc định</span></label></td>
-          <td><select class="input sm" name="size[<?= $id ?>][type]" aria-label="Loại"><?php foreach ($types as $t): ?><option value="<?= h($t['code']) ?>"<?= $t['code'] === $sz['product_type'] ? ' selected' : '' ?>><?= h($t['name']) ?></option><?php endforeach; ?></select></td>
+          <td><select class="input sm" name="size[<?= $id ?>][type]" aria-label="Loại"><?php foreach ($types as $t): if ($t['code'] === IdPhoto::TYPE) continue; ?><option value="<?= h($t['code']) ?>"<?= $t['code'] === $sz['product_type'] ? ' selected' : '' ?>><?= h($t['name']) ?></option><?php endforeach; ?></select></td>
           <td>
             <input class="input sm" style="width:130px" name="size[<?= $id ?>][name]" value="<?= h($sz['name']) ?>" maxlength="40" aria-label="Tên khổ">
             <details><summary class="sub">Tên ngôn ngữ khác</summary>
@@ -61,7 +62,7 @@ foreach ($types as $t) {
       <?php endforeach; ?>
         <tr style="background:var(--paper-2)">
           <td colspan="2" class="sub">THÊM KHỔ</td>
-          <td><select class="input sm" name="new[type]" aria-label="Loại khổ mới"><?php foreach ($types as $t): ?><option value="<?= h($t['code']) ?>"><?= h($t['name']) ?></option><?php endforeach; ?></select></td>
+          <td><select class="input sm" name="new[type]" aria-label="Loại khổ mới"><?php foreach ($types as $t): if ($t['code'] === IdPhoto::TYPE) continue; ?><option value="<?= h($t['code']) ?>"><?= h($t['name']) ?></option><?php endforeach; ?></select></td>
           <td><input class="input sm" style="width:130px" name="new[name]" placeholder="vd 3×4" maxlength="40" aria-label="Tên khổ mới"></td>
           <td style="white-space:nowrap"><input class="input sm mono" style="width:64px" name="new[w]" placeholder="mm" inputmode="numeric" aria-label="Rộng khổ mới"> × <input class="input sm mono" style="width:64px" name="new[h]" placeholder="mm" inputmode="numeric" aria-label="Cao khổ mới"></td>
           <td><select class="input sm" name="new[media]" aria-label="Chất liệu khổ mới"><?php foreach ($media as $m): ?><option value="<?= (int) $m['id'] ?>"><?= h($m['name']) ?></option><?php endforeach; ?></select></td>
@@ -72,6 +73,46 @@ foreach ($types as $t) {
       </tbody>
     </table></div>
     <div><button class="btn sm" type="submit">Lưu khổ &amp; giá</button></div>
+  </div>
+</form>
+
+<form class="box" id="id_presets" method="post" action="/admin/san-pham" data-testid="id-presets">
+  <?= Csrf::field() ?><input type="hidden" name="section" value="id_presets">
+  <header><h2>Mẫu ảnh thẻ</h2><span class="label">VND / BỘ · THÔNG SỐ THEO QUY ĐỊNH CỦA CƠ QUAN NHẬN ẢNH</span></header>
+  <div class="bd">
+    <p class="muted" style="margin:0;font-size:12.5px">Tỉ lệ đầu = chiều cao từ cằm tới đỉnh đầu chia chiều cao ảnh (%). Khoảng đỉnh đầu = từ mép trên ảnh tới đỉnh đầu (mm). Công cụ tự căn đặt đầu ở <b>giữa</b> mỗi khoảng. Màu nền: mã màu cách nhau dấu phẩy, vd <span class="mono">#ffffff, #d6e6f5</span>. Mẫu mặc định lấy theo quy định thông dụng — <b>anh kiểm tra lại với quy định hiện hành rồi đánh dấu "Đã kiểm tra"</b>.</p>
+    <?php foreach (array_merge(array_filter($sizes, fn ($sz) => $sz['product_type'] === IdPhoto::TYPE), [null]) as $sz):
+        $id = $sz === null ? 'new' : (int) $sz['id'];
+        $sp = IdPhoto::spec($sz ?? []);
+        $nm = $sz ? $names($sz) : [];
+        $pre = 'idp[' . $id . ']';
+    ?>
+      <fieldset class="idp" style="border:1px solid var(--rule);border-radius:12px;padding:12px;display:grid;gap:10px"<?= $sz === null ? ' data-testid="id-preset-new"' : '' ?>>
+        <legend class="label" style="padding:0 6px"><?= $sz === null ? 'THÊM MẪU' : h($sz['name']) ?><?= $sz !== null && !$sp['checked'] ? ' · <span style="color:var(--warn)">CẦN CHỦ TIỆM KIỂM TRA THÔNG SỐ</span>' : '' ?></legend>
+        <div style="display:flex;gap:8px 14px;flex-wrap:wrap;align-items:center">
+          <?php if ($sz !== null): ?><label class="check"><input type="checkbox" name="<?= $pre ?>[enabled]" value="1"<?= $sz['enabled'] ? ' checked' : '' ?>> Bật</label><?php endif; ?>
+          <input class="input sm" style="flex:1 1 180px;width:auto" name="<?= $pre ?>[name]" value="<?= h($sz['name'] ?? '') ?>" maxlength="40" placeholder="Tên, vd Visa Úc 35×45" aria-label="Tên mẫu">
+          <span style="white-space:nowrap"><input class="input sm mono" style="width:64px" name="<?= $pre ?>[w]" value="<?= $sz ? (int) $sz['w_mm'] : '' ?>" inputmode="numeric" aria-label="Rộng (mm)"> × <input class="input sm mono" style="width:64px" name="<?= $pre ?>[h]" value="<?= $sz ? (int) $sz['h_mm'] : '' ?>" inputmode="numeric" aria-label="Cao (mm)"> mm</span>
+          <label class="money" style="width:150px"><input name="<?= $pre ?>[price]" value="<?= $sz ? num($sz['price']) : '' ?>" inputmode="numeric" aria-label="Giá mỗi bộ"><span class="muted mono">đ/bộ</span></label>
+          <?php if ($sz !== null): ?><label class="check"><input type="checkbox" name="<?= $pre ?>[checked]" value="1"<?= $sp['checked'] ? ' checked' : '' ?>> Đã kiểm tra thông số</label><?php endif; ?>
+        </div>
+        <div class="grid3c">
+          <label class="field"><span class="label">TẤM / BỘ</span><input class="input sm mono" name="<?= $pre ?>[per_set]" value="<?= $sz ? $sp['per_set'] : 4 ?>" inputmode="numeric"></label>
+          <label class="field"><span class="label">TỈ LỆ ĐẦU (%) TỪ – ĐẾN</span><span style="display:flex;gap:6px"><input class="input sm mono" name="<?= $pre ?>[head0]" value="<?= $sz ? round($sp['head'][0] * 100, 1) : '' ?>" inputmode="decimal" aria-label="Tỉ lệ đầu nhỏ nhất"><input class="input sm mono" name="<?= $pre ?>[head1]" value="<?= $sz ? round($sp['head'][1] * 100, 1) : '' ?>" inputmode="decimal" aria-label="Tỉ lệ đầu lớn nhất"></span></label>
+          <label class="field"><span class="label">ĐỈNH ĐẦU CÁCH MÉP TRÊN (MM)</span><span style="display:flex;gap:6px"><input class="input sm mono" name="<?= $pre ?>[top0]" value="<?= $sz ? $sp['top'][0] : '' ?>" inputmode="decimal" aria-label="Khoảng đỉnh đầu nhỏ nhất"><input class="input sm mono" name="<?= $pre ?>[top1]" value="<?= $sz ? $sp['top'][1] : '' ?>" inputmode="decimal" aria-label="Khoảng đỉnh đầu lớn nhất"></span></label>
+        </div>
+        <div style="display:flex;gap:8px 14px;flex-wrap:wrap;align-items:center">
+          <label class="field" style="flex:1 1 240px"><span class="label">MÀU NỀN CHO PHÉP</span><input class="input sm mono" name="<?= $pre ?>[bgs]" value="<?= $sz ? h(implode(', ', $sp['bgs'])) : '#ffffff' ?>" maxlength="200"></label>
+          <?php if ($sz !== null): ?><span style="display:flex;gap:6px" aria-hidden="true"><?php foreach ($sp['bgs'] as $c): ?><i style="width:24px;height:24px;border-radius:50%;border:1px solid var(--rule-2);background:<?= h($c) ?>"></i><?php endforeach; ?></span>
+          <label class="field" style="width:90px"><span class="label">THỨ TỰ</span><input class="input sm mono" name="<?= $pre ?>[sort]" value="<?= (int) $sz['sort'] ?>" inputmode="numeric"></label><?php endif; ?>
+        </div>
+        <details><summary class="sub">Tên ngôn ngữ khác và lưu ý cho khách (5 ngôn ngữ)</summary><div style="display:grid;gap:6px;margin-top:6px">
+          <?php foreach (AdminCatalog::LANGS as $l => $label): ?><input class="input sm" name="<?= $pre ?>[names][<?= $l ?>]" value="<?= h($nm[$l] ?? '') ?>" placeholder="Tên · <?= h($label) ?>" maxlength="60" aria-label="Tên <?= h($label) ?>"><?php endforeach; ?>
+          <?php foreach (['vi' => 'Tiếng Việt'] + AdminCatalog::LANGS as $l => $label): ?><textarea class="textarea" style="min-height:60px" name="<?= $pre ?>[notes][<?= $l ?>]" maxlength="300" placeholder="Lưu ý · <?= h($label) ?>" aria-label="Lưu ý <?= h($label) ?>"><?= h($sp['notes'][$l] ?? '') ?></textarea><?php endforeach; ?>
+        </div></details>
+      </fieldset>
+    <?php endforeach; ?>
+    <div><button class="btn sm" type="submit">Lưu mẫu ảnh thẻ</button></div>
   </div>
 </form>
 

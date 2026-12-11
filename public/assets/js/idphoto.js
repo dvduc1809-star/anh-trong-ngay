@@ -165,7 +165,7 @@ const ICON = {
  *  T(key, vars) — chuỗi giao diện (khoá js.* bỏ tiền tố); presets — mẫu (IdPhoto::forClient); presetId; ai {landmarks, segment};
  *  decode(file) → Promise<{blob, w, h}> ảnh gốc đã mã hoá lại (JPEG ≤ cạnh tối đa); source: {blob, name} ảnh gốc khi chỉnh lại;
  *  state: {preset, bg, mode, t, pts, feather} tham số đã lưu; save(result) → Promise; inline: phần tử để gắn (admin), mặc định hộp thoại;
- *  saveLabel: chữ nút lưu; onClose().
+ *  saveLabel: chữ nút lưu; allowChange: false để ẩn nút "Đổi ảnh" (admin chỉ chỉnh ảnh khách đã gửi); onClose().
  */
 export function openIdTool(o) {
   const T = o.T;
@@ -259,7 +259,7 @@ export function openIdTool(o) {
       (S.segOk ? '<label class="zoom"><span class="label">' + esc(T('id_feather')) + '</span><input type="range" min="0" max="10" step="1" value="' + S.feather + '" data-feather data-testid="id-feather"></label>' : '') +
       '<div data-checks data-testid="id-checks"></div>' + note() + disclaimer +
       (S.error ? '<p class="notice err" role="alert" data-testid="id-error">' + esc(S.error) + '</p>' : '') +
-      '<div class="actions"><button type="button" class="btn ghost" data-act="change">' + esc(T('id_change_photo')) + '</button>' +
+      '<div class="actions">' + (o.allowChange === false ? '<span></span>' : '<button type="button" class="btn ghost" data-act="change">' + esc(T('id_change_photo')) + '</button>') +
       '<button type="button" class="btn" data-act="save" data-testid="id-save"' + (S.busy || !S.t ? ' disabled' : '') + '>' + esc(S.busy ? T('id_saving') : (o.saveLabel || T('id_add'))) + '</button></div>';
     stage = box.querySelector('[data-stage]');
     cv = stage.querySelector('canvas');

@@ -109,7 +109,7 @@ $noShow = Cash::noShowDue($o, Clock::now(), Settings::int('cash_noshow_hours'));
 </div>
 
 <section class="box">
-  <header><h2><?= count($items) ?> dòng · <?= count($photos) ?> ảnh</h2><span class="label">KHUNG CẮT KHÁCH ĐÃ CHỌN</span></header>
+  <header><h2><?= count($items) ?> dòng · <?= count(array_filter($photos, fn ($p) => ($p['kind'] ?? 'photo') !== 'id_src')) ?> ảnh</h2><span class="label">KHUNG CẮT KHÁCH ĐÃ CHỌN</span></header>
   <div class="bd">
     <?php if ($photosGone): ?><p class="muted" style="margin:0">Ảnh của đơn này đã được tự xoá sau 7 ngày.</p><?php endif; ?>
     <div class="ph-grid">
@@ -122,7 +122,24 @@ $noShow = Cash::noShowDue($o, Clock::now(), Settings::int('cash_noshow_hours'));
           [$pw, $ph] = Images::orientPaper((int) $p['w_px'], (int) $p['h_px'], (int) $it['w_mm'], (int) $it['h_mm']);
           $fit = $it['fit_mode'] === 'fit';
           $addons = array_map(fn ($a) => mb_strtoupper((string) $a['name']), Orders::itemAddons($it));
+          if ($it['product_type'] === \App\IdPhoto::TYPE):
+              $src = $p['src_id'] !== null ? ($photos[(int) $p['src_id']] ?? null) : null;
+              $m = \App\IdPhoto::meta($p) ?? [];
+              $chk = array_map(fn ($c) => \App\IdPhoto::CHECK_LABELS[$c] ?? $c, (array) ($m['checks'] ?? []));
       ?>
+        <div class="cell" data-testid="item-id">
+          <?php if ($p['file'] !== ''): ?>
+          <a class="proofbox id-proof" href="/admin/dong/<?= (int) $it['id'] ?>/anh-the" style="height:170px" aria-label="Xem ảnh gốc và ảnh thẻ đã xử lý">
+            <?php if ($src && $src['file'] !== ''): ?><img src="/admin/anh/<?= (int) $src['id'] ?>" alt="Ảnh gốc" loading="lazy"><?php endif; ?>
+            <img src="/admin/anh/<?= (int) $p['id'] ?>" alt="Ảnh thẻ đã xử lý" loading="lazy">
+            <?php if ($chk): ?><span class="badge-warn"><?= h(mb_strtoupper(implode(' · ', $chk))) ?></span><?php endif; ?>
+          </a>
+          <?php endif; ?>
+          <span><b>Ảnh <?= str_pad((string) $no[(int) $p['id']], 2, '0', STR_PAD_LEFT) ?> · <?= h($it['size_name']) ?> · <?= (int) $it['qty'] ?> bộ × <?= (int) $it['pieces'] ?> tấm</b></span>
+          <span class="sub">ảnh thẻ · <?= ($m['mode'] ?? '') === 'auto' ? 'tự căn' : 'chỉnh tay' ?> · nền <span class="mono"><?= h((string) ($m['bg'] ?? '')) ?></span><?= $addons ? ' · ' . h(implode(', ', $addons)) : '' ?> · <?= num((int) $it['unit_price'] + (int) $it['addons_price']) ?>/bộ = <?= num($it['line_total']) ?></span>
+          <?php if ($p['file'] !== ''): ?><a class="sub" href="/admin/dong/<?= (int) $it['id'] ?>/anh-the" data-testid="id-admin-open"><?= \App\IdPhoto::canReedit($o, $it) ? 'Xem / chỉnh lại ảnh thẻ' : 'Xem ảnh gốc và ảnh đã xử lý' ?></a><?php endif; ?>
+        </div>
+      <?php continue; endif; ?>
         <div class="cell" data-testid="item">
           <?php if ($p['file'] !== ''): ?>
           <a class="proofbox" href="/admin/anh/<?= (int) $p['id'] ?>?full=1" target="_blank" rel="noopener" style="height:170px">
@@ -206,7 +223,7 @@ $noShow = Cash::noShowDue($o, Clock::now(), Settings::int('cash_noshow_hours'));
       <summary class="label" style="cursor:pointer;min-height:44px;display:flex;align-items:center">In lại một số tấm của một dòng…</summary>
       <form method="post" action="/admin/don/<?= (int) $o['id'] ?>/in-lai" class="pr-form" data-testid="reprint-item"><?= Csrf::field() ?>
         <label class="field"><span class="label">DÒNG</span><select class="input" name="item_id">
-          <?php foreach ($items as $it): if ((int) $it['qty'] < 1) continue; ?><option value="<?= (int) $it['id'] ?>">Ảnh <?= str_pad((string) ($no[(int) $it['photo_id']] ?? 0), 2, '0', STR_PAD_LEFT) ?> · <?= h($it['size_name']) ?> · <?= (int) $it['qty'] ?> tấm</option><?php endforeach; ?>
+          <?php foreach ($items as $it): if ((int) $it['qty'] < 1) continue; ?><option value="<?= (int) $it['id'] ?>">Ảnh <?= str_pad((string) ($no[(int) $it['photo_id']] ?? 0), 2, '0', STR_PAD_LEFT) ?> · <?= h($it['size_name']) ?> · <?= Orders::pieceCount($it) ?> tấm</option><?php endforeach; ?>
         </select></label>
         <label class="field"><span class="label">SỐ TẤM</span><input class="input mono" name="qty" value="1" inputmode="numeric" required></label>
         <label class="field" style="grid-column:1/-1"><span class="label">LÝ DO (BẮT BUỘC)</span><input class="input" name="reason" maxlength="200" required></label>
@@ -231,18 +248,20 @@ $noShow = Cash::noShowDue($o, Clock::now(), Settings::int('cash_noshow_hours'));
         <tr>
           <td class="sub">Ảnh <?= str_pad((string) ($no[(int) $p['id']] ?? 0), 2, '0', STR_PAD_LEFT) ?><input type="hidden" name="line[<?= $i ?>][item_id]" value="<?= (int) $it['id'] ?>"></td>
           <td><select class="input sm" name="line[<?= $i ?>][size_id]" aria-label="Khổ">
-            <?php foreach ($sizes as $s): if ($s['product_type'] !== $it['product_type'] || (!$s['enabled'] && (int) $s['id'] !== (int) $it['size_id'])) continue; ?>
+            <?php foreach ($sizes as $s): if ($s['product_type'] !== $it['product_type'] || (!$s['enabled'] && (int) $s['id'] !== (int) $it['size_id'])) continue;
+                // ảnh thẻ đã xử lý theo đúng mẫu: không đổi sang mẫu khác ở đây (chỉnh lại ảnh thẻ nếu cần)
+                if ($it['product_type'] === \App\IdPhoto::TYPE && (int) $s['id'] !== (int) $it['size_id']) continue; ?>
               <option value="<?= (int) $s['id'] ?>"<?= (int) $s['id'] === (int) $it['size_id'] ? ' selected' : '' ?>><?= h($s['name']) ?><?= $s['enabled'] ? '' : ' (đã tắt)' ?></option>
             <?php endforeach; ?></select></td>
-          <td><input class="input sm mono" style="width:80px" name="line[<?= $i ?>][qty]" value="<?= (int) $it['qty'] ?>" inputmode="numeric" aria-label="Số tấm"></td>
-          <td><select class="input sm" name="line[<?= $i ?>][fit]" aria-label="Chế độ"><option value="fill"<?= $it['fit_mode'] === 'fill' ? ' selected' : '' ?>>In tràn</option><option value="fit"<?= $it['fit_mode'] === 'fit' ? ' selected' : '' ?>>Giữ trọn</option></select></td>
-          <td><?php foreach ($addons as $a): ?><label class="check" style="white-space:nowrap"><input type="checkbox" name="line[<?= $i ?>][addons][]" value="<?= (int) $a['id'] ?>"<?= in_array((int) $a['id'], $chosen, true) ? ' checked' : '' ?>> <?= h($a['name']) ?></label> <?php endforeach; ?></td>
+          <td><input class="input sm mono" style="width:80px" name="line[<?= $i ?>][qty]" value="<?= (int) $it['qty'] ?>" inputmode="numeric" aria-label="<?= $it['product_type'] === \App\IdPhoto::TYPE ? 'Số bộ' : 'Số tấm' ?>"><?= $it['product_type'] === \App\IdPhoto::TYPE ? '<span class="sub"> bộ</span>' : '' ?></td>
+          <td><?php if ($it['product_type'] === \App\IdPhoto::TYPE): ?><span class="sub">ảnh thẻ</span><?php else: ?><select class="input sm" name="line[<?= $i ?>][fit]" aria-label="Chế độ"><option value="fill"<?= $it['fit_mode'] === 'fill' ? ' selected' : '' ?>>In tràn</option><option value="fit"<?= $it['fit_mode'] === 'fit' ? ' selected' : '' ?>>Giữ trọn</option></select><?php endif; ?></td>
+          <td><?php foreach ($addons as $a): if (!\App\Catalog::addonApplies($a, ['product_type' => $it['product_type'], 'id' => $it['size_id']])) continue; ?><label class="check" style="white-space:nowrap"><input type="checkbox" name="line[<?= $i ?>][addons][]" value="<?= (int) $a['id'] ?>"<?= in_array((int) $a['id'], $chosen, true) ? ' checked' : '' ?>> <?= h($a['name']) ?></label> <?php endforeach; ?></td>
         </tr>
       <?php $i++; endforeach; ?>
         <tr>
           <td><select class="input sm" name="line[<?= $i ?>][photo_id]" aria-label="Ảnh cho dòng mới"><option value="0">+ Dòng mới…</option>
-            <?php foreach ($photos as $pid => $p): if ($p['file'] === '') continue; ?><option value="<?= (int) $pid ?>">Ảnh <?= str_pad((string) ($no[$pid] ?? 0), 2, '0', STR_PAD_LEFT) ?> · <?= h(mb_substr((string) $p['orig_name'], 0, 24)) ?></option><?php endforeach; ?></select></td>
-          <td><select class="input sm" name="line[<?= $i ?>][size_id]" aria-label="Khổ dòng mới"><?php foreach ($sizes as $s): if (!$s['enabled']) continue; ?><option value="<?= (int) $s['id'] ?>"><?= h($s['name']) ?></option><?php endforeach; ?></select></td>
+            <?php foreach ($photos as $pid => $p): if ($p['file'] === '' || ($p['kind'] ?? 'photo') !== 'photo') continue; ?><option value="<?= (int) $pid ?>">Ảnh <?= str_pad((string) ($no[$pid] ?? 0), 2, '0', STR_PAD_LEFT) ?> · <?= h(mb_substr((string) $p['orig_name'], 0, 24)) ?></option><?php endforeach; ?></select></td>
+          <td><select class="input sm" name="line[<?= $i ?>][size_id]" aria-label="Khổ dòng mới"><?php foreach ($sizes as $s): if (!$s['enabled'] || $s['product_type'] === \App\IdPhoto::TYPE) continue; ?><option value="<?= (int) $s['id'] ?>"><?= h($s['name']) ?></option><?php endforeach; ?></select></td>
           <td><input class="input sm mono" style="width:80px" name="line[<?= $i ?>][qty]" value="0" inputmode="numeric" aria-label="Số tấm dòng mới"></td>
           <td><select class="input sm" name="line[<?= $i ?>][fit]" aria-label="Chế độ dòng mới"><option value="fill">In tràn</option><option value="fit">Giữ trọn</option></select></td>
           <td></td>

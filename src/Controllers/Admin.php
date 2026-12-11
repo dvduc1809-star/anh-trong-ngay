@@ -342,7 +342,7 @@ final class Admin
             throw new HttpException(404, 'not_found');
         }
         $path = Images::preview([
-            'photo' => $p, 'fit' => $it['fit_mode'], 'size' => ['w_mm' => $it['w_mm'], 'h_mm' => $it['h_mm']], 'params' => Images::params($it['params']),
+            'photo' => $p, 'fit' => $it['fit_mode'], 'size' => ['w_mm' => $it['w_mm'], 'h_mm' => $it['h_mm'], 'product_type' => $it['product_type']], 'params' => Images::params($it['params']),
             'crop' => ['x' => (float) $it['crop_x'], 'y' => (float) $it['crop_y'], 'w' => (float) $it['crop_w'], 'h' => (float) $it['crop_h']],
         ]);
         header('Content-Type: image/jpeg');
@@ -549,6 +549,12 @@ final class Admin
             case 'quality':
                 Settings::set('smart_crop', ($_POST['smart_crop'] ?? '') === '1' ? '1' : '0');
                 Settings::set('sharpen', ($_POST['sharpen'] ?? '') === '1' ? '1' : '0');
+                $keep = trim((string) ($_POST['id_keep_days'] ?? '3'));
+                if (ctype_digit($keep) && (int) $keep <= 7) {
+                    Settings::set('id_keep_days', (string) (int) $keep);
+                } else {
+                    $errors[] = 'Số ngày giữ ảnh thẻ phải từ 0 đến 7.';
+                }
                 break;
             case 'cash':
                 // Trả tiền mặt (SPEC 3.8): chỉ chủ tiệm
