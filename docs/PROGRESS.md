@@ -43,6 +43,7 @@ Mỗi phiên chat làm một giai đoạn (xem mục 5 của chỉ dẫn project
 - CI GitHub Actions (PR #8): xem mục "Kết quả CI" ngay dưới.
 
 ### Kết quả CI
+- Commit 9898319 (cuối giai đoạn): **xanh toàn bộ** (PHP 8.1/8.4/8.5 + MariaDB/MySQL 8, PHPStan, khoá dịch, audit, gói phát hành, Playwright).
 - Commit e310ed4 (giữa giai đoạn): **xanh toàn bộ** — PHP 8.1/8.4/8.5 + MariaDB/MySQL 8, PHPStan, khoá dịch, audit, gói phát hành (có đủ 3 model), Playwright **146 đạt** / 54 bỏ qua, gồm **tự căn theo khuôn mặt + tách nền trắng với model thật** (ảnh mẫu Astronaut: không cảnh báo cỡ đầu / vị trí / nền, góc ảnh ra màu trắng).
 
 ### Lưu ý cho phiên sau
