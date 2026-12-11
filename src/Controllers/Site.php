@@ -235,6 +235,7 @@ final class Site
             'title' => t('legal.privacy') . ' · ' . Settings::get('shop_name'),
             'description' => t('legal.privacy_lede'),
             'keepDays' => 7,
+            'idKeepDays' => Settings::int('id_keep_days'),
         ]);
     }
 

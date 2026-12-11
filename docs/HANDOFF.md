@@ -22,7 +22,9 @@ Các mục dưới đây cần thông tin thật của anh. Code đã có chỗ 
 | Thông số máy in (lề, khe cắt, phần tràn) nếu khác mặc định Epson L8050, bật/tắt in không lề | Admin › Máy in | 3 |
 | **Canh chỉnh máy in**: tải trang canh chỉnh, in thường 100%, đo A, B, C, D bằng thước, nhập vào | Admin › Máy in › Canh chỉnh | 3 |
 | Lệnh cron chạy **mỗi phút** nếu hosting cho phép (hàng đợi tạo file in làm ~50 giây mỗi lượt) | cPanel › Cron Jobs | 3 |
-| Thông số các mẫu ảnh thẻ (kiểm lại theo quy định hiện hành) | Admin › Sản phẩm (giai đoạn 6) | 6 |
+| **Thông số 9 mẫu ảnh thẻ** (kích thước, tỉ lệ đầu, khoảng đỉnh đầu, màu nền, số tấm/bộ) — kiểm lại theo quy định hiện hành của từng cơ quan / lãnh sự rồi tick "Đã kiểm tra thông số" | Admin › Sản phẩm & giá › Mẫu ảnh thẻ | 6 |
+| **Giá mỗi bộ ảnh thẻ** (mặc định chỉ là giá tạm: 30.000–60.000 ₫) | Admin › Sản phẩm & giá › Mẫu ảnh thẻ | 6 |
+| Số ngày giữ ảnh thẻ sau khi đơn xong (mặc định 3) | Admin › Cài đặt › Chất lượng ảnh | 6 |
 | **Trả tiền mặt khi nhận** (mặc định TẮT): bật/tắt, tổng đơn tối đa, in ngay hay chỉ in trước giờ hẹn X phút, số giờ chờ trước khi được bấm "Không tới nhận" | Admin › Cài đặt › Trả tiền mặt (chỉ chủ tiệm) | 5 |
 | Điện thoại tiệm (hiện trên biên nhận và dữ liệu Google) | Admin › Cài đặt › Thông tin tiệm | 5 |
 | Tên khu vực giao bằng 4 ngôn ngữ (đã điền sẵn cho 3 khu vực mặc định; khu vực mới cần điền) | Admin › Cài đặt › Phí giao › "Tên ở 4 ngôn ngữ khác" | 5 |
@@ -50,6 +52,9 @@ Các mục dưới đây cần thông tin thật của anh. Code đã có chỗ 
 - Giai đoạn 5: mô tả loại sản phẩm (5 ngôn ngữ) chưa sửa được trong admin — sửa ở `src/Seed.php` hoặc cột `product_types.descs`; trang Sản phẩm của admin làm ở giai đoạn 10.
 - Giai đoạn 5: trang Cài đặt (trừ khối Trả tiền mặt) vẫn mở cho nhân viên như v1; phân quyền đầy đủ theo vai trò làm ở giai đoạn 10.
 - Giai đoạn 5: ô chọn kênh nhận thông báo (Web Push / Zalo ZNS / SMS / email) làm ở giai đoạn 8 cùng các driver (DECISIONS D-041).
+- Giai đoạn 6: **in thử bộ ảnh thẻ** trên Epson L8050 và đo bằng thước (vd 3×4 phải đúng 30×40 mm, đầu đúng tỉ lệ mẫu) — đưa vào docs/AGENT-TEST.md ở giai đoạn 9. Nên thử công cụ ảnh thẻ trên vài điện thoại tầm trung (Android, iPhone): lần đầu tải ~13 MB (WASM + 2 model).
+- Giai đoạn 6: đỉnh đầu được ước lượng bằng mặt nạ tách nền (tóc bồng / búi cao có thể làm đỉnh đầu cao hơn quy định của một số cơ quan — khách và chủ tiệm chỉnh tay được). Viền tóc mảnh trên nền rối có thể còn sót nền cũ: khuyên khách chụp trước nền trơn (đã có trong lời nhắc).
+- Giai đoạn 6: ảnh thẻ do trình duyệt dựng (DECISIONS D-044); máy chủ không dựng lại được từ ảnh gốc nếu không có trình duyệt — chủ tiệm sửa bằng công cụ trong admin.
 
 
 ## 4. Thứ tự gợi ý khi lên chạy thật

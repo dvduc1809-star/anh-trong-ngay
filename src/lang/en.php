@@ -389,4 +389,5 @@ return [
     'home.id_set_info' => '{w}×{h} mm · {n} per set',
     'home.id_cta' => 'Make ID photos now',
     'js.id_sets_line' => '{n} ID PHOTO SETS',
+    'legal.keep_id' => 'ID photos (the original and the processed photo) are more sensitive, so they are deleted sooner: {days} days after the order is completed or cancelled. Background removal and face alignment run on your own phone; the shop only receives the original photo, the processed photo and the alignment settings.',
 ];

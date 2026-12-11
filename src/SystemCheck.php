@@ -57,7 +57,7 @@ final class SystemCheck
                 return $ai['landmarks'] && $ai['segment'] ? 'đủ model' : 'thiếu ' . implode(', ', array_keys(array_filter([
                     'điểm mốc khuôn mặt' => !$ai['landmarks'], 'tách nền' => !$ai['segment'],
                 ]))) . ' — khách chỉ chỉnh tay được';
-            })(), 'ok' => !in_array(false, IdPhoto::aiReady(), true), 'hint' => 'Gói phát hành có sẵn model; bản tự dựng thì chạy scripts/vendor-mediapipe.sh'],
+            })(), 'ok' => IdPhoto::aiReady()['landmarks'] && IdPhoto::aiReady()['segment'], 'hint' => 'Gói phát hành có sẵn model; bản tự dựng thì chạy scripts/vendor-mediapipe.sh'],
             ['label' => 'Zip, EXIF, Intl', 'value' => implode(' · ', array_map(fn ($e) => $e . (extension_loaded($e) ? ' ✓' : ' ✗'), ['zip', 'exif', 'intl'])), 'ok' => extension_loaded('zip'), 'hint' => 'zip bắt buộc; exif, intl nên bật'],
             ['label' => 'upload_max_filesize', 'value' => (string) ini_get('upload_max_filesize'), 'ok' => $up >= 20 * 1024 ** 2, 'hint' => 'Nên ≥ 20M'],
             ['label' => 'post_max_size', 'value' => (string) ini_get('post_max_size'), 'ok' => $post >= 25 * 1024 ** 2, 'hint' => 'Nên ≥ 25M'],

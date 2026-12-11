@@ -393,4 +393,5 @@ return [
     'home.id_set_info' => '{w}×{h} mm · {n} tấm/bộ',
     'home.id_cta' => 'Làm ảnh thẻ ngay',
     'js.id_sets_line' => '{n} BỘ ẢNH THẺ',
+    'legal.keep_id' => 'Ảnh thẻ (ảnh gốc và ảnh đã xử lý) là dữ liệu nhạy cảm hơn nên được xoá sớm hơn: {days} ngày sau khi đơn hoàn tất hoặc bị huỷ. Việc tách nền và căn khuôn mặt chạy ngay trên điện thoại của bạn; tiệm chỉ nhận ảnh gốc, ảnh đã xử lý và các thông số căn ảnh.',
 ];

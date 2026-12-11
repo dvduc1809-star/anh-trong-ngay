@@ -219,3 +219,12 @@ test('admin Cài đặt: số ngày giữ ảnh thẻ 0–7', function () {
     App\Settings::flush();
     eq('1', App\Settings::get('id_keep_days'), 'quá 7 ngày không nhận');
 });
+
+test('trang quyền riêng tư ghi số ngày giữ ảnh thẻ theo cài đặt (5 ngôn ngữ)', function () {
+    App\Settings::set('id_keep_days', '2');
+    $vi = req('GET', '/chinh-sach-rieng-tu')['body'];
+    ok(str_contains($vi, 'data-testid="privacy-id"') && str_contains($vi, '2 ngày sau khi đơn hoàn tất'));
+    foreach (['en' => '2 days after', 'zh' => '2 天', 'ru' => '2 дн.', 'ko' => '2일'] as $l => $needle) {
+        ok(str_contains(req('GET', '/chinh-sach-rieng-tu?lang=' . $l)['body'], $needle), $l);
+    }
+});

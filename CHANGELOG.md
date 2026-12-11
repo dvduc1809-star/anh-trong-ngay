@@ -2,6 +2,16 @@
 
 ## [Chưa phát hành] — 2.0.0-dev
 
+### Giai đoạn 6 · Ảnh thẻ
+- **Ảnh thẻ** trên trang đặt in (cùng giỏ với ảnh thường): chọn mẫu, **chụp** bằng máy ảnh điện thoại hoặc chọn ảnh có sẵn (cả HEIC).
+- **Tự căn theo khuôn mặt** (MediaPipe Face Landmarker, tự host, chỉ tải khi mở công cụ, có % tiến trình): xoay cho hai mắt nằm ngang, co và đặt đầu đúng tỉ lệ / vị trí của mẫu; vạch hướng dẫn đỉnh đầu, dải cằm, trục giữa.
+- **Thay nền** (MediaPipe Selfie Segmenter): chọn màu nền mẫu cho phép (trắng, xanh nhạt, xanh…), chỉnh độ mềm mép tóc. Kéo, phóng to/thu nhỏ, xoay bằng tay, ngón tay hoặc bàn phím.
+- **Kiểm tra tự động** (chỉ cảnh báo): không thấy mặt, nhiều mặt, mặt nghiêng, ảnh tối, thiếu độ phân giải, đầu to/nhỏ, đỉnh đầu sai vị trí, chưa thay được nền. Máy không chạy được AI → chế độ chỉnh tay.
+- **9 mẫu mặc định**: ảnh thẻ 3×4, 4×6, hộ chiếu VN 4×6, visa Trung Quốc 33×48, Hàn / Nga / Schengen / Nhật 35×45, Mỹ 51×51 — gắn nhãn "Cần chủ tiệm kiểm tra thông số". Giá tính **theo bộ** (số tấm mỗi bộ theo mẫu), ép plastic áp dụng được. Lưu ý 5 ngôn ngữ: tiệm làm đúng thông số mẫu, cơ quan nhận hay không do cơ quan quyết định.
+- Bộ ảnh thẻ được **ghép lên A4 có vạch cắt** cùng các ảnh khác; tấm ảnh thẻ in khít đúng kích thước (không phóng), phần tràn là màu nền.
+- **Admin**: mục **Mẫu ảnh thẻ** trong Sản phẩm & giá (kích thước, tỉ lệ đầu, khoảng đỉnh đầu, màu nền, số tấm/bộ, giá/bộ, lưu ý 5 ngôn ngữ, "Đã kiểm tra"); chi tiết đơn hiện **ảnh gốc và ảnh đã xử lý cạnh nhau**; **mở lại công cụ** (cùng code với khách) để sửa trước khi in — lưu xong file in tự tạo lại, có ghi lịch sử.
+- **Ảnh thẻ xoá sớm hơn**: mặc định 3 ngày sau khi đơn xong hoặc huỷ (Cài đặt › Chất lượng ảnh, 0–7 ngày); trang quyền riêng tư ghi rõ. Trang chủ có bảng giá ảnh thẻ.
+
 ### Giai đoạn 5 · 5 ngôn ngữ, khách nước ngoài, trả tiền mặt
 - **5 ngôn ngữ** cho mọi trang khách: Tiếng Việt, English, 简体中文, Русский, 한국어. Tự nhận ngôn ngữ của trình duyệt, nút đổi ngôn ngữ, nhớ lựa chọn. Tên khổ, tuỳ chọn, khu vực giao, mô tả sản phẩm theo ngôn ngữ. Bản dịch cần người bản xứ đọc lại (`docs/I18N.md`).
 - **Tiền luôn dạng 1.500.000 ₫**; ngày giờ theo ngôn ngữ, ghi rõ "giờ Việt Nam" cho khách nước ngoài.

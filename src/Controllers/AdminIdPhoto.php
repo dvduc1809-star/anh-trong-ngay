@@ -68,6 +68,7 @@ final class AdminIdPhoto
         }
     }
 
+    /** @throws HttpException */
     private static function store(string $itemId, string $user): never
     {
         [$o, $it, , $src, $preset] = self::load($itemId);

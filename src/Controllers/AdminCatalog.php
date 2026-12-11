@@ -315,7 +315,7 @@ final class AdminCatalog
                     $notes[(string) $l] = mb_substr(trim((string) $n), 0, 300);
                 }
             }
-            $spec = ['head' => [round($h0 / 100, 4), round($h1 / 100, 4)], 'top' => [$t0, $t1], 'bgs' => array_values(array_unique($bgs)),
+            $spec = ['head' => [round($h0 / 100, 4), round($h1 / 100, 4)], 'top' => [$t0, $t1], 'bgs' => array_values(array_unique((array) $bgs)),
                 'per_set' => $perSet, 'notes' => $notes, 'checked' => !empty($row['checked'])];
             $save[$sid] = ['name' => $name, 'names' => self::names($row['names'] ?? []), 'w' => $w, 'h' => $h, 'price' => $price,
                 'spec' => (string) json_encode($spec, JSON_UNESCAPED_UNICODE), 'enabled' => $sid === 'new' || !empty($row['enabled']) ? 1 : 0, 'sort' => (int) ($row['sort'] ?? 0)];
