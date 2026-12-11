@@ -279,6 +279,63 @@ final class Api
         Http::json(['ok' => true, 'status' => $o['status'], 'code' => Orders::displayCode($o['code']), 'updated' => $o['updated_at']]);
     }
 
+    /** Trạng thái đơn còn nhận được thông báo Web Push. */
+    public const PUSH_STATUSES = ['pending', 'pending_cash', 'review', 'paid', 'printing', 'printed', 'ready', 'shipping'];
+    public const PUSH_MAX_PER_ORDER = 5;
+
+    /**
+     * Khách bật Web Push ở trang theo dõi đơn (SPEC 10.1). Quyền: biết track token (128 bit) của đơn.
+     * Địa chỉ push chỉ nhận của máy chủ push các trình duyệt lớn (WebPush::allowedEndpoint, chống SSRF).
+     */
+    public static function pushSubscribe(string $track): never
+    {
+        if (!\App\Notify::enabled('webpush')) {
+            throw new HttpException(404, 'disabled');
+        }
+        $o = Orders::byTrack($track);
+        if ($o === null || $o['status'] === 'draft') {
+            throw new HttpException(404, 'not_found');
+        }
+        if (!in_array($o['status'], self::PUSH_STATUSES, true)) {
+            throw new HttpException(409, 'order_closed');
+        }
+        if (!RateLimit::hit('push:' . Http::ip(), 20, 3600)) {
+            throw new HttpException(429, 'rate_limited');
+        }
+        $in = Http::jsonBody();
+        $sub = \App\Channels\WebPush::validSubscription($in['subscription'] ?? null);
+        if ($sub === null) {
+            throw new HttpException(422, 'invalid_subscription');
+        }
+        $hash = hash('sha256', $sub['endpoint']);
+        $exists = \App\Db::value('SELECT id FROM push_subscriptions WHERE order_id = ? AND endpoint_hash = ?', [$o['id'], $hash]);
+        if ($exists === null && (int) \App\Db::value('SELECT COUNT(*) FROM push_subscriptions WHERE order_id = ?', [$o['id']]) >= self::PUSH_MAX_PER_ORDER) {
+            throw new HttpException(409, 'too_many');
+        }
+        $given = \App\I18n::valid($in['lang'] ?? null);
+        $lang = $given ? (string) $in['lang'] : (string) $o['lang'];
+        // Gửi lại không kèm ngôn ngữ thì giữ ngôn ngữ đã lưu
+        \App\Db::run(
+            'INSERT INTO push_subscriptions (order_id, endpoint, endpoint_hash, p256dh, auth, lang, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE p256dh = VALUES(p256dh), auth = VALUES(auth), fails = 0' . ($given ? ', lang = VALUES(lang)' : ''),
+            [$o['id'], $sub['endpoint'], $hash, $sub['p256dh'], $sub['auth'], $lang, Clock::sql()]
+        );
+        Http::json(['ok' => true], $exists === null ? 201 : 200);
+    }
+
+    /** Khách tắt Web Push cho đơn này trên thiết bị (gửi lại endpoint của trình duyệt). */
+    public static function pushUnsubscribe(string $track): never
+    {
+        $o = Orders::byTrack($track);
+        if ($o === null || $o['status'] === 'draft') {
+            throw new HttpException(404, 'not_found');
+        }
+        $in = Http::jsonBody();
+        $endpoint = is_string($in['endpoint'] ?? null) ? trim($in['endpoint']) : '';
+        $n = \App\Db::run('DELETE FROM push_subscriptions WHERE order_id = ? AND endpoint_hash = ?', [$o['id'], hash('sha256', $endpoint)])->rowCount();
+        Http::json(['ok' => true, 'removed' => $n]);
+    }
+
     public static function thumb(string $track, string $id): never
     {
         $o = Orders::byTrack($track);

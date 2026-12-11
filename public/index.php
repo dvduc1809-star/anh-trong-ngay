@@ -16,6 +16,7 @@ require $appRoot . '/src/bootstrap.php';
 
 use App\Controllers\Admin;
 use App\Controllers\AdminCatalog;
+use App\Controllers\AdminNotify;
 use App\Controllers\AdminPrint;
 use App\Controllers\AdminIdPhoto;
 use App\Controllers\Api;
@@ -31,6 +32,7 @@ $routes = [
     ['GET', '#^/$#', [Site::class, 'home']],
     ['GET', '#^/dat-in$#', [Site::class, 'order']],
     ['GET', '#^/don/([0-9a-f]{32})$#', [Site::class, 'track']],
+    ['GET', '#^/don/([0-9a-f]{32})/manifest\.webmanifest$#', [Site::class, 'trackManifest']],
     ['POST', '#^/tra-cuu$#', [Site::class, 'lookup']],
     ['POST', '#^/don/([0-9a-f]{32})/in-lai$#', [Site::class, 'reorder']],
     ['POST', '#^/chia-se$#', [Site::class, 'share']],
@@ -53,6 +55,8 @@ $routes = [
     ['POST', '#^/api/drafts/([0-9a-f]{32})/preview$#', [Api::class, 'preview']],
     ['POST', '#^/api/drafts/([0-9a-f]{32})/submit$#', [Api::class, 'submit']],
     ['GET', '#^/api/orders/([0-9a-f]{32})$#', [Api::class, 'status']],
+    ['POST', '#^/api/orders/([0-9a-f]{32})/push$#', [Api::class, 'pushSubscribe']],
+    ['DELETE', '#^/api/orders/([0-9a-f]{32})/push$#', [Api::class, 'pushUnsubscribe']],
     ['GET', '#^/api/thumb/([0-9a-f]{32})/(\d+)$#', [Api::class, 'thumb']],
     ['POST', '#^/api/webhook/sepay$#', [Api::class, 'webhook']],
 
@@ -60,6 +64,8 @@ $routes = [
     ['POST', '#^/admin/login$#', [Admin::class, 'login']],
     ['POST', '#^/admin/logout$#', [Admin::class, 'logout']],
     ['GET', '#^/admin$#', [Admin::class, 'orders']],
+    ['GET', '#^/admin/api/don$#', [Admin::class, 'ordersLive']],
+    ['POST', '#^/admin/canh-bao$#', [Admin::class, 'saveAlertPrefs']],
     ['GET', '#^/admin/don/(\d+)$#', [Admin::class, 'order']],
     ['POST', '#^/admin/don/(\d+)/trang-thai$#', [Admin::class, 'setStatus']],
     ['GET', '#^/admin/don/(\d+)/zip$#', [Admin::class, 'zip']],
@@ -85,7 +91,9 @@ $routes = [
     ['POST', '#^/admin/dong/(\d+)/anh-the$#', [AdminIdPhoto::class, 'save']],
     ['GET', '#^/admin/cai-dat$#', [Admin::class, 'settings']],
     ['POST', '#^/admin/cai-dat$#', [Admin::class, 'saveSettings']],
-    ['POST', '#^/admin/telegram-test$#', [Admin::class, 'telegramTest']],
+    ['GET', '#^/admin/thong-bao$#', [AdminNotify::class, 'page']],
+    ['POST', '#^/admin/thong-bao$#', [AdminNotify::class, 'save']],
+    ['POST', '#^/admin/thong-bao/gui-thu$#', [AdminNotify::class, 'test']],
     ['GET', '#^/admin/cap-nhat-csdl$#', [Admin::class, 'migrateForm']],
     ['POST', '#^/admin/cap-nhat-csdl$#', [Admin::class, 'migrate']],
 ];

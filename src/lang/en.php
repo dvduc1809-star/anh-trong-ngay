@@ -494,4 +494,5 @@ return [
     'push.unsupported' => 'This browser does not support notifications. We will still update you through the channel you chose when ordering.',
     'push.ios' => 'On iPhone: tap the Share button, choose “Add to Home Screen”, open the site from the new icon, then tap “Turn on notifications”.',
     'push.error' => 'Could not turn on notifications. Please try again.',
+    'legal.notify' => 'Notifications: if you choose Zalo, SMS or email, your phone number / email and the message are sent through Zalo, our SMS provider or our mail server. If you turn on browser notifications, messages are encrypted and delivered through your browser\'s notification service (Google, Apple, Mozilla or Microsoft). The sending log (with phone numbers and emails masked) is kept for 90 days.',
 ];

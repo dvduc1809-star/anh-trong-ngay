@@ -88,6 +88,76 @@
     }, 1000);
   }
 
+  /* Thông báo Web Push (SPEC 10.1): bật cho đơn này trên thiết bị */
+  var pbox = document.getElementById('pushBox');
+  if (pbox) {
+    var PT = {};
+    try { PT = JSON.parse(pbox.getAttribute('data-i18n') || '{}'); } catch (e) { PT = {}; }
+    var pbtn = document.getElementById('pushBtn'), pmsg = document.getElementById('pushMsg');
+    var vapid = pbox.getAttribute('data-key');
+    var ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    var standalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+    var supported = window.isSecureContext && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+    var pushOn = false;
+    var keyBytes = function (b64) {
+      var pad = '='.repeat((4 - b64.length % 4) % 4), raw = atob((b64 + pad).replace(/-/g, '+').replace(/_/g, '/')), out = new Uint8Array(raw.length);
+      for (var i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+      return out;
+    };
+    var pstate = function (state) {
+      pushOn = state === 'on';
+      pbox.setAttribute('data-state', state);
+      pbtn.disabled = state === 'working';
+      pbtn.hidden = state === 'denied' || state === 'unsupported' || state === 'ios';
+      pbtn.textContent = state === 'on' ? PT.disable : state === 'working' ? PT.working : PT.enable;
+      pmsg.textContent = state === 'on' ? PT.enabled : state === 'denied' ? PT.denied : state === 'unsupported' ? PT.unsupported
+        : state === 'ios' ? PT.ios : state === 'error' ? PT.error : PT.body;
+      pmsg.classList.toggle('err', state === 'error' || state === 'denied');
+    };
+    var send = function (method, body) {
+      return fetch('/api/orders/' + track + '/push', { method: method, headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body) })
+        .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); });
+    };
+    var swReg = function () { return navigator.serviceWorker.register('/sw.js').then(function () { return navigator.serviceWorker.ready; }); };
+    pbox.hidden = false;
+    if (!supported) {
+      pstate(ios && !standalone ? 'ios' : 'unsupported');
+    } else if (Notification.permission === 'denied') {
+      pstate('denied');
+    } else {
+      pstate('off');
+      /* Đã bật trước đó trên thiết bị này: gửi lại cho đơn này (có thể là đơn khác của cùng khách) rồi hiện "đã bật" */
+      if (Notification.permission === 'granted') {
+        swReg().then(function (reg) { return reg.pushManager.getSubscription(); }).then(function (sub) {
+          if (!sub) return;
+          return send('POST', { subscription: sub.toJSON(), lang: document.documentElement.lang }).then(function () { pstate('on'); });
+        }).catch(function () { pstate('off'); });
+      }
+      pbtn.addEventListener('click', function () {
+        if (pushOn) {
+          pstate('working');
+          swReg().then(function (reg) { return reg.pushManager.getSubscription(); })
+            .then(function (sub) { return sub ? send('DELETE', { endpoint: sub.endpoint }) : null; })
+            .then(function () { pstate('off'); }, function () { pstate('error'); });
+          return;
+        }
+        pstate('working');
+        Promise.resolve(Notification.requestPermission()).then(function (perm) {
+          if (perm !== 'granted') { pstate(perm === 'denied' ? 'denied' : 'off'); return; }
+          return swReg().then(function (reg) {
+            var opts = { userVisibleOnly: true, applicationServerKey: keyBytes(vapid) };
+            return reg.pushManager.subscribe(opts).catch(function () {
+              /* đăng ký cũ dùng khoá VAPID khác (tiệm vừa đổi khoá): huỷ rồi đăng ký lại */
+              return reg.pushManager.getSubscription().then(function (old) { return old ? old.unsubscribe() : null; }).then(function () { return reg.pushManager.subscribe(opts); });
+            });
+          }).then(function (sub) {
+            return send('POST', { subscription: sub.toJSON(), lang: document.documentElement.lang });
+          }).then(function () { pstate('on'); });
+        }).catch(function () { pstate('error'); });
+      });
+    }
+  }
+
   /* Theo dõi trạng thái */
   if (FINAL[status]) return;
   var every = status === 'pending' ? 5000 : 15000, timer = null;

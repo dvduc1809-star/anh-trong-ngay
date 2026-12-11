@@ -56,7 +56,7 @@ test('mọi khoá JS dùng trong order.js, idphoto.js đều có trong từ đi�
     preg_match_all("/\\bT\\('([a-z_]+)'/", $js, $m);
     $dict = I18n::dict('vi');
     // khoá ghép động, vd T('filter_' + f): mọi đuôi phải có
-    $dynamic = ['filter_' => ['none', 'bw', 'sepia'], 'id_chk_' => App\IdPhoto::CHECKS];
+    $dynamic = ['filter_' => ['none', 'bw', 'sepia'], 'id_chk_' => App\IdPhoto::CHECKS, 'notify_' => App\Notify::CHOOSABLE];
     foreach (array_unique($m[1]) as $k) {
         if (isset($dynamic[$k])) {
             foreach ($dynamic[$k] as $sfx) {

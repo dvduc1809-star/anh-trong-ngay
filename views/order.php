@@ -151,6 +151,11 @@
           </div>
           <span class="msg" hidden></span>
         </div>
+        <div class="field" id="fNotify" hidden>
+          <span class="label" id="notifyLabel"><?= h(t('js.notify_title')) ?></span>
+          <div class="notify-ch" id="notifyCh" role="group" aria-labelledby="notifyLabel"></div>
+          <span class="hint"><?= h(t('js.notify_hint')) ?></span>
+        </div>
         <label class="field" id="fNote">
           <span class="label"><?= h(t('js.note')) ?></span>
           <textarea class="textarea" id="note" maxlength="500" placeholder="<?= h(t('js.note_ph')) ?>"></textarea>

@@ -72,6 +72,7 @@ $noShow = Cash::noShowDue($o, Clock::now(), Settings::int('cash_noshow_hours'));
       <?php if ($o['email']): ?><div><span>EMAIL</span><span><a href="mailto:<?= h($o['email']) ?>"><?= h($o['email']) ?></a></span></div><?php endif; ?>
       <?php if ($o['contact_app']): ?><div><span>LIÊN LẠC QUA</span><span data-testid="contact-app"><?= h(Contact::APPS[$o['contact_app']] ?? $o['contact_app']) ?> · <?php if ($appLink): ?><a href="<?= h($appLink) ?>" target="_blank" rel="noopener"><?= h($o['contact_id'] ?: $o['phone']) ?></a><?php else: ?><span class="mono"><?= h($o['contact_id'] ?: $o['phone']) ?></span> <span class="muted">(mở ứng dụng, tìm theo ID)</span><?php endif; ?></span></div><?php endif; ?>
       <div><span>NGÔN NGỮ</span><span><?= h($langs[$o['lang']] ?? $o['lang']) ?></span></div>
+      <div><span>NHẬN THÔNG BÁO</span><span data-testid="notify-channels"><?= h(implode(', ', array_map(fn ($c) => App\Notify::CHANNEL_LABEL[$c], App\Notify::orderChannels($o))) ?: 'không chọn') ?><?= $pushSubs ? ' · Web Push (' . (int) $pushSubs . ' thiết bị)' : '' ?></span></div>
       <div><span>THANH TOÁN</span><span data-testid="pay-method"><?= $isCash ? '<b>Tiền mặt khi nhận</b>' . ($o['print_after'] ? ' · in từ ' . h(date('H:i d/m', strtotime((string) $o['print_after']))) : '') : 'Chuyển khoản (VietQR)' ?></span></div>
       <div><span>CÁC KHỔ</span><span data-testid="summary"><?= h($o['summary']) ?></span></div>
       <div><span>SỐ TẤM · TỜ A4</span><span><?= (int) $o['qty_total'] ?> tấm · ~<?= (int) $o['sheets'] ?> tờ</span></div>
@@ -107,6 +108,23 @@ $noShow = Cash::noShowDue($o, Clock::now(), Settings::int('cash_noshow_hours'));
     </div>
   </section>
 </div>
+
+<?php if ($notifications): ?>
+<section class="box" id="thong-bao" data-testid="order-notifications">
+  <header><h2>Thông báo đã gửi cho khách</h2><span class="label"><?= count($notifications) ?> TIN</span></header>
+  <div class="tbl"><table class="ntf-log" style="min-width:560px">
+    <tbody>
+    <?php foreach ($notifications as $n): ?>
+      <tr>
+        <td class="mono" style="white-space:nowrap"><?= h(date('H:i d/m', (int) strtotime($n['sent_at'] ?? $n['run_after']))) ?></td>
+        <td><?= h(App\Notify::EVENT_LABEL[$n['event']] ?? $n['event']) ?><div class="sub"><?= h(App\Notify::CHANNEL_LABEL[$n['channel']] ?? $n['channel']) ?> · <?= h(App\Notify::maskRecipient((string) $n['channel'], (string) $n['recipient'])) ?></div></td>
+        <td><span class="pill <?= h($n['status']) ?>"><?= h(App\Notify::STATUS_LABEL[$n['status']] ?? $n['status']) ?></span><?php if ($n['status'] === 'queued' && $n['run_after'] > App\Clock::sql()): ?><div class="sub">hẹn <?= h(date('H:i d/m', (int) strtotime($n['run_after']))) ?></div><?php endif; ?><?php if ($n['last_error']): ?><div class="sub err"><?= h(mb_strimwidth((string) $n['last_error'], 0, 140, '…')) ?></div><?php endif; ?></td>
+      </tr>
+    <?php endforeach; ?>
+    </tbody>
+  </table></div>
+</section>
+<?php endif; ?>
 
 <section class="box">
   <header><h2><?= count($items) ?> dòng · <?= count(array_filter($photos, fn ($p) => ($p['kind'] ?? 'photo') !== 'id_src')) ?> ảnh</h2><span class="label">KHUNG CẮT KHÁCH ĐÃ CHỌN</span></header>

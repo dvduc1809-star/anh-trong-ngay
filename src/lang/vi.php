@@ -498,4 +498,5 @@ return [
     'push.unsupported' => 'Trình duyệt này chưa hỗ trợ thông báo. Tiệm vẫn báo qua kênh bạn đã chọn khi đặt.',
     'push.ios' => 'Trên iPhone: bấm nút Chia sẻ, chọn “Thêm vào MH chính”, mở web từ biểu tượng mới rồi bấm “Bật thông báo”.',
     'push.error' => 'Không bật được thông báo. Vui lòng thử lại.',
+    'legal.notify' => 'Thông báo: nếu bạn chọn Zalo, SMS hoặc email, số điện thoại / email và nội dung tin được gửi qua Zalo, nhà cung cấp SMS hoặc máy chủ thư của tiệm. Nếu bạn bật thông báo trên trình duyệt, tin được mã hoá và chuyển qua dịch vụ thông báo của trình duyệt (Google, Apple, Mozilla hoặc Microsoft). Nhật ký gửi (đã che số điện thoại, email) được giữ 90 ngày.',
 ];

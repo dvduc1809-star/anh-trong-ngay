@@ -12,6 +12,7 @@ $contact = array_filter([Settings::get('shop_address'), Settings::get('shop_phon
     <h2><?= h(t('legal.' . $sec . '_h')) ?></h2>
     <p><?= h(t('legal.' . $sec, ['days' => $keepDays])) ?></p>
     <?php if ($sec === 'keep'): ?><p data-testid="privacy-id"><?= h(t('legal.keep_id', ['days' => $idKeepDays])) ?></p><?php endif; ?>
+    <?php if ($sec === 'share'): ?><p data-testid="privacy-notify"><?= h(t('legal.notify')) ?></p><?php endif; ?>
   <?php endforeach; ?>
   <h2><?= h(t('legal.contact_h')) ?></h2>
   <p><?= h(t('legal.contact')) ?></p>

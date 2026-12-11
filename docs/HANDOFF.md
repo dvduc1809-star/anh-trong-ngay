@@ -11,9 +11,13 @@ Các mục dưới đây cần thông tin thật của anh. Code đã có chỗ 
 | Thông tin CSDL, `base_url`, `app_key` | `config.php` (chép từ `config.example.php`) | v1 |
 | Tài khoản nhận tiền: mã BIN ngân hàng, số tài khoản, chủ tài khoản | Admin › Cài đặt › Tài khoản nhận tiền | v1 |
 | Khoá webhook SePay | Admin › Tài khoản nhận tiền (tick "Tạo khoá ngẫu nhiên mới") + dán vào SePay | v1 |
-| Bot token và chat ID Telegram | Admin › Báo đơn mới qua Telegram | v1 |
+| Bot token và **các** chat ID Telegram (chủ tiệm, nhân viên, nhóm — mỗi dòng một ID; nhớ nhắn /start cho bot hoặc thêm bot vào nhóm) | Admin › Thông báo › Telegram cho tiệm (nút "Gửi tin thử") | v1, 8 |
 | Địa chỉ tiệm, số Zalo, link bản đồ | Admin › Thông tin tiệm | v1 |
-| Zalo OA / mẫu tin ZNS, nhà cung cấp SMS, SMTP, khoá VAPID (Web Push) | Admin (giai đoạn 8) | 8 |
+| **Web Push** (miễn phí): bấm "Tạo khoá", nhập email liên hệ, tick bật, bấm "Gửi thử tới trình duyệt này" | Admin › Thông báo › Web Push | 8 |
+| **Zalo ZNS**: Zalo OA đã xác thực, App ID + Secret key của ứng dụng Zalo liên kết OA, access token + refresh token OA, **template ID đã được Zalo duyệt cho từng sự kiện** và tên tham số của mẫu (`ten_tham_so={bien}`), nạp tiền ZNS | Admin › Thông báo › Zalo ZNS | 8 |
+| **SMS**: tài khoản eSMS.vn (API key, Secret key), brandname đã đăng ký và **mẫu tin CSKH đã đăng ký với nhà mạng** — sửa "Mẫu tin cho khách" cho khớp từng chữ; hoặc địa chỉ API của nhà cung cấp khác | Admin › Thông báo › SMS (thử ở chế độ Sandbox trước) | 8 |
+| **Email**: máy chủ SMTP, cổng, kiểu bảo mật, tài khoản / mật khẩu, email + tên người gửi (nên dùng hộp thư cùng tên miền web, cài SPF/DKIM để thư không vào spam) | Admin › Thông báo › Email | 8 |
+| Giờ im lặng (mặc định 22:00–07:00) và đọc lại 9 mẫu tin cho khách ở 5 ngôn ngữ | Admin › Thông báo | 8 |
 | Link đánh giá Google (hiện cho khách sau khi nhận ảnh) | Admin › Cài đặt › Thông tin tiệm › Link đánh giá | 2 |
 | Giá vốn mỗi tờ, tồn kho, ngưỡng cảnh báo của từng chất liệu | Admin › Sản phẩm & giá › Chất liệu | 2 |
 | Giá theo bậc cho các khổ khác 10×15 (nếu muốn) | Admin › Sản phẩm & giá › Khổ & giá | 2 |
@@ -53,14 +57,17 @@ Các mục dưới đây cần thông tin thật của anh. Code đã có chỗ 
 - Giai đoạn 5: biên nhận PDF chỉ có chữ Hán giản thể thông dụng (GB2312) — tên khách viết chữ phồn thể hiếm có thể hiện ô trống trên PDF (trang biên nhận HTML vẫn đúng). Xem DECISIONS D-038.
 - Giai đoạn 5: mô tả loại sản phẩm (5 ngôn ngữ) chưa sửa được trong admin — sửa ở `src/Seed.php` hoặc cột `product_types.descs`; trang Sản phẩm của admin làm ở giai đoạn 10.
 - Giai đoạn 5: trang Cài đặt (trừ khối Trả tiền mặt) vẫn mở cho nhân viên như v1; phân quyền đầy đủ theo vai trò làm ở giai đoạn 10.
-- Giai đoạn 5: ô chọn kênh nhận thông báo (Web Push / Zalo ZNS / SMS / email) làm ở giai đoạn 8 cùng các driver (DECISIONS D-041).
+- Giai đoạn 5: ô chọn kênh nhận thông báo — đã làm ở giai đoạn 8.
 - Giai đoạn 6: **in thử bộ ảnh thẻ** trên Epson L8050 và đo bằng thước (vd 3×4 phải đúng 30×40 mm, đầu đúng tỉ lệ mẫu) — đưa vào docs/AGENT-TEST.md ở giai đoạn 9. Nên thử công cụ ảnh thẻ trên vài điện thoại tầm trung (Android, iPhone): lần đầu tải ~13 MB (WASM + 2 model).
 - Giai đoạn 6: đỉnh đầu được ước lượng bằng mặt nạ tách nền (tóc bồng / búi cao có thể làm đỉnh đầu cao hơn quy định của một số cơ quan — khách và chủ tiệm chỉnh tay được). Viền tóc mảnh trên nền rối có thể còn sót nền cũ: khuyên khách chụp trước nền trơn (đã có trong lời nhắc).
 - Giai đoạn 6: ảnh thẻ do trình duyệt dựng (DECISIONS D-044); máy chủ không dựng lại được từ ảnh gốc nếu không có trình duyệt — chủ tiệm sửa bằng công cụ trong admin.
 - Giai đoạn 7: **in thử** một tờ polaroid (đo vùng ảnh 79×79 mm, cắt theo vạch), một tờ collage và một tờ **sticker trên decal** (cắt theo đường xám bằng kéo; nếu đường cắt quá mờ / quá đậm trên decal của anh thì báo lại để chỉnh `Design::CUT_COLOR`) — đưa vào docs/AGENT-TEST.md ở giai đoạn 9.
 - Giai đoạn 7: chủ tiệm chưa mở lại được công cụ polaroid / collage / sticker trong admin để sửa thay khách (chỉ sửa số lượng, tuỳ chọn thêm); muốn đổi ảnh / chú thích thì nhờ khách đặt lại hoặc dùng "In lại đơn này". Khung chỉnh trên trình duyệt là xem trước gần đúng (chữ Trung/Hàn dùng phông của máy khách); bản in đúng xem bằng "Xem bản in".
 - Giai đoạn 7: chú thích chỉ dùng Hán giản thể thông dụng (GB2312) và Hangul — chữ ngoài bộ phông bị báo "không in được" ngay khi gõ (khách đổi chữ khác).
-
+- Giai đoạn 8: driver **Zalo ZNS, eSMS, SMTP chưa thử với tài khoản thật** (chỉ test với HTTP giả / máy chủ SMTP giả theo tài liệu công khai). Khi có tài khoản: bấm "Gửi thử" từng kênh, xem cột lỗi trong Nhật ký gửi. Nếu Zalo đổi địa chỉ API (đang chuyển sang Zalo Cloud / ZBS) thì sửa "Địa chỉ API gửi tin" trong admin.
+- Giai đoạn 8: **thử Web Push trên điện thoại thật**: Android Chrome (bật ở trang đơn), iPhone iOS ≥ 16.4 (Chia sẻ › Thêm vào MH chính › mở từ biểu tượng › Bật thông báo). Web phải chạy HTTPS.
+- Giai đoạn 8: cảnh báo Telegram "agent mất kết nối > 10 phút" làm ở giai đoạn 9, "chất liệu sắp hết" ở giai đoạn 10 (kho).
+- Giai đoạn 8: tin "đã nhận tiền" gửi ngay sau khi trả trang chỉ khi hosting chạy PHP-FPM hoặc LiteSpeed; nếu không, tin đi ở lượt cron kế tiếp (nên đặt cron **mỗi phút**).
 
 ## 4. Thứ tự gợi ý khi lên chạy thật
 
