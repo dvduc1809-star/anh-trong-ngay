@@ -38,7 +38,12 @@ npx playwright install --with-deps chromium >/dev/null
 
 echo "== Composer (công cụ dev: PHPStan) — bỏ qua nếu mạng chặn Packagist; CI vẫn chạy PHPStan"
 if command -v composer >/dev/null; then
-  timeout 300 composer install --no-interaction --no-progress || echo "   (không cài được gói Composer — xem docs/PROGRESS.md)"
+  timeout 300 composer install --no-interaction --no-progress --prefer-source || echo "   (không cài được gói Composer — xem docs/PROGRESS.md)"
+fi
+# Không có vendor/bin/phpstan: lấy bản phát hành chính thức (phpstan.phar nằm sẵn trong repo phpstan/phpstan) bằng git clone
+if [ ! -x vendor/bin/phpstan ] && [ ! -f /opt/phpstan/phpstan.phar ]; then
+  (cd / && timeout 300 git clone --depth 1 https://github.com/phpstan/phpstan /opt/phpstan) >/dev/null 2>&1 \
+    && echo "   PHPStan: /opt/phpstan/phpstan.phar" || echo "   (không tải được PHPStan — CI vẫn chạy)"
 fi
 
 echo
@@ -46,3 +51,5 @@ echo "Xong. Chạy test:"
 echo "  php tests/run.php            # test PHP"
 echo "  php scripts/check-i18n.php   # khoá dịch"
 echo "  npx playwright test          # test trình duyệt 5 cỡ màn hình"
+echo "  npm run test:js              # test JavaScript (khớp PHP)"
+echo "  php /opt/phpstan/phpstan.phar analyse -c phpstan.neon   # PHPStan khi không có vendor/"

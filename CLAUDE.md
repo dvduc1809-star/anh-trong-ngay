@@ -15,7 +15,9 @@ npx playwright test                         # E2E 5 cỡ màn hình (320, 375, 4
 npx playwright test --project=phone-375     # một cỡ màn hình
 SHOTS=/tmp/shots npx playwright test shots  # chụp màn hình để rà giao diện
 INANH_CONFIG=$PWD/config.test.php php cron/migrate.php   # chạy migration cho CSDL test
-composer stan                               # PHPStan level 6 (cần vendor/; sandbox không tải được Packagist → chạy ở CI)
+npm run test:js                             # test JS thuần (tính tiền, hình học, ảnh trùng) khớp bộ ca chung với PHP
+composer stan                               # PHPStan level 6 (cần vendor/)
+php -d memory_limit=1G /opt/phpstan/phpstan.phar analyse -c phpstan.neon   # PHPStan trong sandbox (cloud-setup.sh tải bằng git clone)
 bash scripts/build-release.sh               # gói phát hành dist/anh-trong-ngay-<VERSION>.zip
 ```
 
@@ -75,6 +77,6 @@ docs/                 SPEC, PROGRESS, DECISIONS, V1-AUDIT, HANDOFF…
 
 ## Lưu ý môi trường sandbox
 
-- Packagist/GitHub API cho Composer bị chặn → PHPStan, `composer audit` chỉ chạy ở CI. npm, PyPI, apt dùng được.
+- Packagist/GitHub API cho Composer bị chặn → `composer audit` chỉ chạy ở CI. PHPStan chạy được bằng `/opt/phpstan/phpstan.phar` (git clone repo phpstan/phpstan). npm, PyPI, apt dùng được.
 - Không có PHP 8.1 trên Ubuntu 24.04 → CI kiểm PHP 8.1.
 - Sandbox có thể khởi động lại giữa chừng: file còn, nhưng MariaDB và tiến trình nền bị tắt.

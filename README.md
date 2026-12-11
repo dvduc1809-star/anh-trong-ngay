@@ -18,7 +18,7 @@ Anh quản lý đơn, tải file in đúng khổ và chỉnh giá trong trang `/
 | Cron | Chạy được lệnh PHP mỗi 5 phút |
 | HTTPS | Bắt buộc. Dùng Cloudflare (SSL Full) hoặc SSL miễn phí của hosting |
 
-Sau khi cài xong, mở **Admin › Bảng giá & cài đặt › Kiểm tra hệ thống**. Mục nào chưa đạt sẽ có dấu `!` kèm cách sửa.
+Sau khi cài xong, mở **Admin › Cài đặt › Kiểm tra hệ thống**. Mục nào chưa đạt sẽ có dấu `!` kèm cách sửa.
 
 ## 2. Cài đặt lần đầu
 
@@ -46,7 +46,9 @@ Sau khi cài xong, mở **Admin › Bảng giá & cài đặt › Kiểm tra h�
 7. **Đăng nhập `https://<tên-miền>/admin`** rồi điền:
    - **Tài khoản nhận tiền**: tên ngân hàng, mã BIN 6 số, số tài khoản, chủ tài khoản. Chưa điền phần này thì khách không đặt được đơn.
    - **Thông tin tiệm**: địa chỉ, số Zalo, link Google Maps.
-   - **Bảng giá, phí giao, giờ chốt đơn, công suất mỗi ngày.**
+   - **Sản phẩm & giá**: giá từng khổ, giá theo bậc, ép plastic, khổ mặc định.
+   - **Cài đặt**: phí giao, giờ chốt đơn, công suất (tờ A4 mỗi ngày), ngày nghỉ.
+   - **Khuyến mãi** (nếu cần): mã giảm giá.
 
 > Thư mục `storage/` chứa ảnh khách, file in, nhật ký lỗi và bản sao lưu. Thư mục này đã có `.htaccess` chặn truy cập từ web. Nên để nó ngoài `public_html`.
 
@@ -94,11 +96,11 @@ Web xử lý các trường hợp đặc biệt như sau:
 ## 6. Hằng ngày
 
 1. Vào `/admin`. Đơn được xếp theo giờ khách nhận; đơn còn dưới 2 giờ có nhãn **GẤP**.
-2. Mỗi đơn đi qua các bước bằng một nút: **Bắt đầu in → In xong → Khách đã nhận**.
+2. Mỗi đơn đi qua các bước bằng một nút: **Bắt đầu in → In xong → Đã đóng gói → Khách đã nhận** (đơn giao: **Bắt đầu giao → Đã giao xong**).
 3. Có hai cách tải file in:
    - **Tải file in (đủ số tấm)**: mỗi tấm là một file. Anh mở thư mục, chọn hết rồi in, là đúng số lượng.
    - **Zip mỗi ảnh 1 tệp**: tên file ghi số lượng (`SL2`), anh tự đặt số bản khi in.
-   - Cả hai đều có file `PHIEU-IN.txt` ghi khổ, số tấm, ép plastic và ghi chú của khách.
+   - Cả hai đều có file `PHIEU-IN.txt` ghi từng khổ, số tấm, ép plastic, số tờ A4 dự kiến và ghi chú của khách. Một đơn có thể có nhiều khổ; tên mỗi file ghi rõ khổ.
 4. File in được cắt đúng khung khách đã chọn, đúng số điểm ảnh ở 300 DPI. Ví dụ khổ 10×15 là 1772×1181 px. Khi in, đặt **không co giãn (100%)** và đúng khổ giấy.
 5. Khi hết mực, hết giấy hoặc tiệm nghỉ, bấm **Tạm ngưng nhận đơn** ở đầu trang cài đặt.
 

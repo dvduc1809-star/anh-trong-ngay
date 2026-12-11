@@ -29,6 +29,7 @@ for d in docs/RUNBOOK.md docs/HANDOFF.md docs/ADMIN-GUIDE.md; do
 done
 
 # Không bao giờ đóng gói bí mật hoặc file dev
+rm -f "$STAGE/public/assets/js/package.json"   # chỉ để Node chạy test tests/js
 find "$STAGE" \( -name 'config.php' -o -name 'config.test.php' -o -name '*.log' -o -name '.DS_Store' -o -name 'app-path.php' \) -delete
 
 (cd "$(dirname "$STAGE")" && rm -f "$OLDPWD/$OUT" && zip -qr "$OLDPWD/$OUT" anh-trong-ngay)
