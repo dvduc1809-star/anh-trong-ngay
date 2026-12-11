@@ -16,7 +16,7 @@ npx playwright test --project=phone-375     # một cỡ màn hình
 SHOTS=/tmp/shots npx playwright test shots  # chụp màn hình để rà giao diện
 INANH_CONFIG=$PWD/config.test.php php cron/migrate.php   # chạy migration cho CSDL test
 composer stan                               # PHPStan level 6 (cần vendor/; sandbox không tải được Packagist → chạy ở CI)
-php -d memory_limit=1G /tmp/phpstan.phar analyse -c phpstan.neon   # PHPStan tại chỗ: tải phpstan.phar từ GitHub Releases (sandbox tải được)
+php -d memory_limit=1G /tmp/phpstan.phar analyse -c phpstan.neon   # PHPStan tại chỗ: curl -sSL -o /tmp/phpstan.phar https://github.com/phpstan/phpstan/releases/latest/download/phpstan.phar (dùng bản MỚI NHẤT như CI — bản cũ bỏ sót lỗi)
 php scripts/gen-fixtures.php                # sinh lại ca mẫu dùng chung PHP↔JS (tests/fixtures/pricing.json, geometry.json) khi CỐ Ý đổi công thức
 npx playwright test unit                    # so công thức JS (geometry.js, pricing.js) với ca mẫu
 UPDATE_GOLDEN=1 php tests/run.php Golden     # dựng lại ảnh mẫu vàng (docs/imposition/*.png, tests/fixtures/golden/) khi CỐ Ý đổi tờ in

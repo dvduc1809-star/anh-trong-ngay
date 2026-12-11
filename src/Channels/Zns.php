@@ -134,26 +134,36 @@ final class Zns
             'template_data' => (object) ($data['template_data'] ?? []),
             'tracking_id' => 'atn-' . $row['id'],
         ];
-        for ($try = 0; $try < 2; $try++) {
-            $token = self::accessToken($try > 0);
-            if ($token === null) {
-                return ['ok' => false, 'retry' => false, 'error' => 'Chưa có access token Zalo OA (hoặc làm mới thất bại)', 'id' => null];
-            }
-            $r = HttpClient::postJson(Settings::get('zns_endpoint'), $body, ['access_token' => $token]);
-            $j = json_decode($r['body'], true);
-            if ($r['status'] === 0 || $r['status'] >= 500 || $r['status'] === 429) {
-                return ['ok' => false, 'retry' => true, 'error' => 'HTTP ' . $r['status'] . ' ' . (string) $r['error'], 'id' => null];
-            }
-            $code = is_array($j) && isset($j['error']) ? (int) $j['error'] : null;
-            if ($code === 0) {
-                return ['ok' => true, 'retry' => false, 'error' => null, 'id' => (string) ($j['data']['msg_id'] ?? '')];
-            }
-            if ($code !== null && in_array($code, self::TOKEN_ERRORS, true) && $try === 0) {
-                continue; // token hết hạn: làm mới rồi gửi lại một lần
-            }
-            $msg = is_array($j) ? (string) ($j['message'] ?? '') : mb_substr($r['body'], 0, 200);
-            return ['ok' => false, 'retry' => $code === -32, 'error' => 'Zalo lỗi ' . ($code ?? 'HTTP ' . $r['status']) . ': ' . $msg, 'id' => null];
+        $r = self::attempt($body, false);
+        if ($r === null) {
+            $r = self::attempt($body, true); // token hết hạn: làm mới rồi gửi lại một lần
         }
-        return ['ok' => false, 'retry' => false, 'error' => 'Access token Zalo không hợp lệ', 'id' => null];
+        return $r ?? ['ok' => false, 'retry' => false, 'error' => 'Access token Zalo không hợp lệ', 'id' => null];
+    }
+
+    /**
+     * Gửi một lần. null = Zalo báo access token sai / hết hạn (người gọi làm mới rồi thử lại).
+     * @return null|array{ok:bool, retry:bool, error:?string, id:?string}
+     */
+    private static function attempt(array $body, bool $forceRefresh): ?array
+    {
+        $token = self::accessToken($forceRefresh);
+        if ($token === null) {
+            return ['ok' => false, 'retry' => false, 'error' => 'Chưa có access token Zalo OA (hoặc làm mới thất bại)', 'id' => null];
+        }
+        $r = HttpClient::postJson(Settings::get('zns_endpoint'), $body, ['access_token' => $token]);
+        if ($r['status'] === 0 || $r['status'] >= 500 || $r['status'] === 429) {
+            return ['ok' => false, 'retry' => true, 'error' => 'HTTP ' . $r['status'] . ' ' . (string) $r['error'], 'id' => null];
+        }
+        $j = json_decode($r['body'], true);
+        $code = is_array($j) && isset($j['error']) ? (int) $j['error'] : null;
+        if ($code === 0) {
+            return ['ok' => true, 'retry' => false, 'error' => null, 'id' => (string) ($j['data']['msg_id'] ?? '')];
+        }
+        if ($code !== null && in_array($code, self::TOKEN_ERRORS, true) && !$forceRefresh) {
+            return null;
+        }
+        $msg = is_array($j) ? (string) ($j['message'] ?? '') : mb_substr($r['body'], 0, 200);
+        return ['ok' => false, 'retry' => $code === -32, 'error' => 'Zalo lỗi ' . ($code ?? 'HTTP ' . $r['status']) . ': ' . $msg, 'id' => null];
     }
 }

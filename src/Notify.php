@@ -325,7 +325,7 @@ final class Notify
                     $body = self::smsText($body);
                 }
             } elseif ($ch === 'email') {
-                if (($o['email'] ?? '') === '' || $o['email'] === null) {
+                if ((string) ($o['email'] ?? '') === '') {
                     continue;
                 }
                 $to = (string) $o['email'];
