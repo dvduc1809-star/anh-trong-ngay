@@ -1,0 +1,4 @@
+{
+  "//": "Cho Node biết các file .js ở đây là ES module (chỉ dùng khi chạy test tests/js; trình duyệt không đọc file này).",
+  "type": "module"
+}

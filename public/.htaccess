@@ -11,10 +11,20 @@ DirectoryIndex index.php
   RewriteCond %{REQUEST_FILENAME} !-f
   RewriteRule ^ index.php [QSA,L]
 </IfModule>
+AddType application/manifest+json .webmanifest
 <IfModule mod_headers.c>
-  <FilesMatch "\.(css|js|svg|png|woff2)$">
-    Header set Cache-Control "public, max-age=31536000, immutable"
+  # File tĩnh không kèm ?v=… (vd module JS được order.js import) chỉ cache 1 giờ để bản cập nhật tới khách nhanh.
+  <FilesMatch "\.(css|js|svg|png|woff2|webmanifest)$">
+    Header set Cache-Control "public, max-age=3600"
   </FilesMatch>
+  # Đường dẫn có ?v=<mã phiên bản> (hàm asset()) đổi mỗi khi file đổi → cache lâu được.
+  <If "%{QUERY_STRING} =~ /(^|&)v=/">
+    Header set Cache-Control "public, max-age=31536000, immutable"
+  </If>
+  # Service worker luôn hỏi lại máy chủ để bản mới có hiệu lực ngay.
+  <Files "sw.js">
+    Header set Cache-Control "no-cache"
+  </Files>
 </IfModule>
 <FilesMatch "^\.">
   Require all denied

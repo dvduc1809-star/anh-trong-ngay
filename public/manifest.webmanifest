@@ -1,0 +1,22 @@
+{
+  "name": "Ảnh Trong Ngày",
+  "short_name": "Ảnh Trong Ngày",
+  "description": "In ảnh từ điện thoại, lấy ngay trong ngày ở Nha Trang.",
+  "lang": "vi",
+  "start_url": "/?pwa=1",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f8f9fb",
+  "theme_color": "#f8f9fb",
+  "icons": [
+    {"src": "/assets/img/icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "/assets/img/icon-512.png", "sizes": "512x512", "type": "image/png"},
+    {"src": "/assets/img/icon.svg", "sizes": "any", "type": "image/svg+xml"}
+  ],
+  "share_target": {
+    "action": "/chia-se",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {"files": [{"name": "photos", "accept": ["image/*", ".heic", ".heif"]}]}
+  }
+}
