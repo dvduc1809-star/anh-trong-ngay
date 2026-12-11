@@ -78,6 +78,47 @@
     }, 1000);
   }
 
+  /* "Đơn của tôi": nhớ đơn này trên máy (tối đa 10 đơn gần nhất; bọc try/catch vì có trình duyệt chặn bộ nhớ) */
+  try {
+    var KEY = 'atn_orders_v1', mine = JSON.parse(localStorage.getItem(KEY) || '[]');
+    if (!Array.isArray(mine)) mine = [];
+    var total = parseInt(root.getAttribute('data-total') || '0', 10);
+    var me = { t: track, c: root.getAttribute('data-code') || '', d: root.getAttribute('data-created') || '', s: total ? String(total).replace(/\B(?=(\d{3})+(?!\d))/g, '.') + 'đ' : '' };
+    mine = [me].concat(mine.filter(function (o) { return o && o.t !== track; })).slice(0, 10);
+    localStorage.setItem(KEY, JSON.stringify(mine));
+  } catch (e) { /* chế độ riêng tư: bỏ qua */ }
+
+  /* "In lại đơn này": tạo bản nháp mới từ ảnh còn lưu rồi mở trang đặt in */
+  var re = document.getElementById('reorder');
+  if (re) {
+    re.addEventListener('click', function () {
+      re.disabled = true;
+      var err = document.getElementById('reorderErr');
+      fetch('/api/orders/' + track + '/reorder', { method: 'POST', headers: { Accept: 'application/json' } })
+        .then(function (r) { return r.json().then(function (j) { j.status = r.status; return j; }); })
+        .then(function (j) {
+          if (!j.ok) {
+            re.disabled = false;
+            err.textContent = j.error === 'photos_deleted' ? root.getAttribute('data-err-gone') : root.getAttribute('data-err');
+            err.hidden = false;
+            return;
+          }
+          var byPhoto = {};
+          j.items.forEach(function (i) {
+            (byPhoto[i.photo_id] = byPhoto[i.photo_id] || []).push({ sizeId: i.size_id, qty: i.qty, fit: i.fit, addons: i.addons, crop: i.fit === 'fill' ? i.crop : null });
+          });
+          try {
+            sessionStorage.setItem('atn_draft_v2', JSON.stringify({
+              draft: { track: j.track, token: j.token },
+              photos: j.photos.map(function (p) { return { id: p.id, lines: byPhoto[p.id] || [] }; })
+            }));
+          } catch (e) { /* không lưu được thì khách chọn lại khổ */ }
+          location.href = '/dat-in';
+        })
+        .catch(function () { re.disabled = false; err.textContent = root.getAttribute('data-err'); err.hidden = false; });
+    });
+  }
+
   /* Theo dõi trạng thái */
   if (FINAL[status]) return;
   var every = status === 'pending' ? 5000 : 15000, timer = null;

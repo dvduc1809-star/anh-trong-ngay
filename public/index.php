@@ -15,6 +15,7 @@ $appRoot = is_file(__DIR__ . '/app-path.php') ? (string) require __DIR__ . '/app
 require $appRoot . '/src/bootstrap.php';
 
 use App\Controllers\Admin;
+use App\Controllers\AdminCatalog;
 use App\Controllers\Api;
 use App\Controllers\Site;
 use App\Http;
@@ -29,13 +30,16 @@ $routes = [
     ['GET', '#^/dat-in$#', [Site::class, 'order']],
     ['GET', '#^/don/([0-9a-f]{32})$#', [Site::class, 'track']],
     ['POST', '#^/tra-cuu$#', [Site::class, 'lookup']],
+    ['POST', '#^/chia-se$#', [Site::class, 'shareFallback']],
 
     ['GET', '#^/api/slots$#', [Api::class, 'slots']],
     ['POST', '#^/api/drafts$#', [Api::class, 'createDraft']],
     ['GET', '#^/api/drafts/([0-9a-f]{32})$#', [Api::class, 'getDraft']],
     ['POST', '#^/api/drafts/([0-9a-f]{32})/photos$#', [Api::class, 'upload']],
     ['DELETE', '#^/api/drafts/([0-9a-f]{32})/photos/(\d+)$#', [Api::class, 'deletePhoto']],
+    ['POST', '#^/api/drafts/([0-9a-f]{32})/quote$#', [Api::class, 'quote']],
     ['POST', '#^/api/drafts/([0-9a-f]{32})/submit$#', [Api::class, 'submit']],
+    ['POST', '#^/api/orders/([0-9a-f]{32})/reorder$#', [Api::class, 'reorder']],
     ['GET', '#^/api/orders/([0-9a-f]{32})$#', [Api::class, 'status']],
     ['GET', '#^/api/thumb/([0-9a-f]{32})/(\d+)$#', [Api::class, 'thumb']],
     ['POST', '#^/api/webhook/sepay$#', [Api::class, 'webhook']],
@@ -48,6 +52,10 @@ $routes = [
     ['POST', '#^/admin/don/(\d+)/trang-thai$#', [Admin::class, 'setStatus']],
     ['GET', '#^/admin/don/(\d+)/zip$#', [Admin::class, 'zip']],
     ['GET', '#^/admin/anh/(\d+)$#', [Admin::class, 'photo']],
+    ['GET', '#^/admin/san-pham$#', [AdminCatalog::class, 'products']],
+    ['POST', '#^/admin/san-pham$#', [AdminCatalog::class, 'saveProducts']],
+    ['GET', '#^/admin/khuyen-mai$#', [AdminCatalog::class, 'coupons']],
+    ['POST', '#^/admin/khuyen-mai$#', [AdminCatalog::class, 'saveCoupon']],
     ['GET', '#^/admin/cai-dat$#', [Admin::class, 'settings']],
     ['POST', '#^/admin/cai-dat$#', [Admin::class, 'saveSettings']],
     ['POST', '#^/admin/telegram-test$#', [Admin::class, 'telegramTest']],

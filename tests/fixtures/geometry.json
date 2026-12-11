@@ -1,0 +1,22 @@
+{
+  "_doc": "Bộ ca hình học dùng chung PHP (App\\Images, tests/Unit/ImagesTest.php) và JavaScript (public/assets/js/lib/geometry.js, tests/js/geometry.test.mjs). Đơn vị khung cắt: % ảnh; khổ giấy: mm.",
+  "orient": [
+    {"img": [3000, 2000], "paper": [100, 150], "expect": [150, 100]},
+    {"img": [2000, 3000], "paper": [150, 100], "expect": [100, 150]},
+    {"img": [2000, 2000], "paper": [100, 150], "expect": [100, 150]},
+    {"img": [4032, 3024], "paper": [210, 297], "expect": [297, 210]}
+  ],
+  "defaultCrop": [
+    {"img": [3000, 2000], "paper": [100, 150], "expect": {"x": 0, "y": 0, "w": 100, "h": 100}},
+    {"img": [4000, 2000], "paper": [100, 150], "expect": {"x": 12.5, "y": 0, "w": 75, "h": 100}},
+    {"img": [3000, 3000], "paper": [100, 150], "expect": {"x": 16.666667, "y": 0, "w": 66.666667, "h": 100}},
+    {"img": [2000, 3600], "paper": [100, 150], "expect": {"x": 0, "y": 8.333333, "w": 100, "h": 83.333333}},
+    {"img": [3000, 2000], "paper": [210, 297], "expect": {"x": 2.857143, "y": 0, "w": 94.285714, "h": 100}}
+  ],
+  "lowRes": [
+    {"img": [600, 800], "paper": [210, 297], "crop": {"x": 0, "y": 0, "w": 100, "h": 100}, "expect": true},
+    {"img": [600, 800], "paper": [60, 90], "crop": {"x": 0, "y": 0, "w": 100, "h": 100}, "expect": false},
+    {"img": [1200, 1800], "paper": [100, 150], "crop": {"x": 0, "y": 0, "w": 100, "h": 100}, "expect": false},
+    {"img": [1200, 1800], "paper": [100, 150], "crop": {"x": 30, "y": 30, "w": 40, "h": 40}, "expect": true}
+  ]
+}

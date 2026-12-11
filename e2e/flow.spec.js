@@ -94,9 +94,10 @@ test('đặt in trọn luồng: tải ảnh (JPEG, PNG, HEIC), chỉnh, thanh to
   await first.locator('[data-inc]').click();
   await first.locator('[data-inc]').click();
   await expect(first.locator('[data-qty]')).toHaveText('3');
-  // ép plastic
-  await page.locator('#lam').click();
-  await expect(page.locator('#lam')).toHaveAttribute('aria-checked', 'true');
+  // ép plastic (áp dụng cho mọi ảnh vì chưa chọn ảnh nào)
+  const lam = page.locator('[data-addon="1"]');
+  await lam.click();
+  await expect(lam).toHaveAttribute('aria-checked', 'true');
   // 6 tấm × (10.000 + 2.000)
   await expect(page.locator('#barTotal')).toHaveText('72.000đ');
   // căn khung ảnh 2: kéo ảnh rồi bấm Xong
@@ -254,6 +255,8 @@ test('admin: đăng nhập, xác nhận tiền, in, tải zip, giao, cài đặt
   const file = await dl;
   expect(file.suggestedFilename()).toBe('IA0001_10x15.zip');
   await page.getByTestId('next').click();
+  await expect(page.getByTestId('flash')).toContainText('Cắt & đóng gói');
+  await page.getByTestId('next').click();
   await expect(page.getByTestId('flash')).toContainText('Sẵn sàng');
   await page.getByTestId('next').click();
   await expect(page.getByTestId('flash')).toContainText('Hoàn tất');
@@ -265,4 +268,93 @@ test('admin: đăng nhập, xác nhận tiền, in, tải zip, giao, cài đặt
   await page.goto('/');
   await expect(page.locator('.notice')).toContainText('tạm ngưng nhận đơn');
   expect(errors).toEqual([]);
+});
+
+test('đặt nhiều khổ: 3 khổ từ JPEG, PNG, HEIC + mã giảm giá + VietQR + tiền về (SPEC 19.2)', async ({ page, request }) => {
+  const errors = watchErrors(page);
+  await fillStep1(page, [FX('land.jpg'), FX('square.png'), FX('iphone.heic')]);
+  // ảnh 1: thêm dòng 13×18 bên cạnh dòng 10×15 mặc định
+  const ph = page.locator('.ph');
+  await ph.nth(0).locator('[data-addline]').click();
+  await page.locator('.menu [data-pick]', { hasText: '13×18' }).click();
+  await expect(ph.nth(0).locator('.ln')).toHaveCount(2);
+  // ảnh 3: đổi khổ sang 15×21
+  await ph.nth(2).locator('[data-lsize]').click();
+  await page.locator('.menu [data-pick]', { hasText: '15×21' }).click();
+  await expect(ph.nth(2).locator('[data-lsize]')).toContainText('15×21');
+  // chọn ảnh 2 rồi đặt 3 tấm mỗi ảnh đã chọn
+  await ph.nth(1).locator('[data-sel]').click();
+  await expect(page.locator('#targetLabel')).toContainText('1');
+  await page.locator('[data-binc]').click();
+  await page.locator('[data-binc]').click();
+  await expect(ph.nth(1).locator('[data-qty]')).toHaveText('3');
+  await page.locator('#selClear').click();
+  // 1×10×15 + 3×10×15 + 1×13×18 + 1×15×21 = 20.000 + 10.000 + 15.000
+  await expect(page.locator('#barTotal')).toHaveText('45.000đ');
+  await expect(page.locator('#barCount')).toContainText('6 TẤM');
+  await noHorizontalScroll(page);
+  await noWrappedButtons(page);
+
+  await page.getByTestId('next').click();
+  await expect(page.locator('#step2')).toBeVisible();
+  await expect(page.locator('#cartBody tr')).toHaveCount(4);
+  await page.fill('#coupon', 'giam10');
+  await page.getByTestId('coupon-apply').click();
+  await expect(page.locator('#couponMsg')).toContainText('GIAM10');
+  await expect(page.locator('#barLines')).toContainText('4.500đ');
+  await page.getByTestId('pickup').click();
+  await page.locator('.slot').first().click();
+  await page.fill('#name', 'Lê Minh Anh');
+  await page.fill('#phone', '0912 345 678');
+  await expect(page.locator('#nextLabel')).toContainText('40.500đ');
+  await noHorizontalScroll(page);
+  await page.getByTestId('next').click();
+  await expect(page).toHaveURL(/\/don\/[0-9a-f]{32}$/);
+  await expect(page.getByTestId('amount')).toHaveText('40.500đ');
+  const r = await request.post('/api/webhook/sepay', { headers: { Authorization: 'Apikey k-test-123' }, data: { id: 901, transferType: 'in', accountNumber: '1234567890', transferAmount: 40500, content: 'IA0001' } });
+  expect((await r.json()).result).toBe('paid');
+  await expect(page.getByTestId('status')).toHaveText('Đã nhận tiền, chờ in', { timeout: 15000 });
+  await expect(page.getByTestId('items').locator('tr')).toHaveCount(4);
+  await noHorizontalScroll(page);
+  expect(errors).toEqual([]);
+});
+
+test('mã giảm giá sai báo rõ lý do; gợi ý bậc giá; đơn của tôi trên trang chủ; in lại đơn', async ({ page, request }) => {
+  await fillStep1(page, [FX('land.jpg')]);
+  const first = page.locator('.ph').first();
+  for (let i = 0; i < 16; i++) await first.locator('[data-inc]').click();
+  await expect(page.getByTestId('tier-hint')).toContainText('Thêm 3 tấm 10×15');
+  await page.getByTestId('next').click();
+  await page.fill('#coupon', 'KHONGCO');
+  await page.getByTestId('coupon-apply').click();
+  await expect(page.locator('#couponMsg')).toContainText('Không có mã này');
+  await page.locator('#couponRemove').click();
+  await expect(page.locator('#couponMsg')).toBeHidden();
+  await page.getByTestId('pickup').click();
+  await page.locator('.slot').first().click();
+  await page.fill('#name', 'Nguyễn Thu Hà');
+  await page.fill('#phone', '0905 123 456');
+  await page.getByTestId('next').click();
+  await expect(page).toHaveURL(/\/don\//);
+  const url = page.url();
+  await page.waitForFunction(() => (localStorage.getItem('atn_orders_v1') || '').indexOf('IA-0001') !== -1);
+  await request.post('/api/webhook/sepay', { headers: { Authorization: 'Apikey k-test-123' }, data: { id: 902, transferType: 'in', accountNumber: '1234567890', transferAmount: 85000, content: 'IA0001' } });
+  await page.goto('/');
+  await expect(page.getByTestId('my-orders')).toContainText('IA-0001');
+  await page.getByTestId('my-orders').locator('a').first().click();
+  expect(page.url()).toBe(url);
+  await page.getByTestId('reorder').click();
+  await expect(page).toHaveURL(/\/dat-in$/);
+  await expect(page.locator('#app[data-ready]')).toHaveCount(1);
+  await expect(page.locator('.ph')).toHaveCount(1);
+  await expect(page.locator('.ph [data-qty]').first()).toHaveText('17');
+});
+
+test('ảnh trùng: cảnh báo và bỏ ảnh trùng bằng một nút', async ({ page }) => {
+  await fillStep1(page, [FX('land.jpg'), FX('port.jpg'), FX('land.jpg')]);
+  await expect(page.getByTestId('dup')).toBeVisible();
+  await expect(page.locator('#dupText')).toContainText('1');
+  await page.locator('#dupRemove').click();
+  await expect(page.locator('.ph')).toHaveCount(2);
+  await expect(page.getByTestId('dup')).toBeHidden();
 });

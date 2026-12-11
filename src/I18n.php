@@ -5,7 +5,10 @@ namespace App;
 
 final class I18n
 {
+    /** Ngôn ngữ đang bật trên giao diện (giai đoạn 5 thêm zh, ru, ko). */
     public const LANGS = ['vi', 'en'];
+    /** Mọi ngôn ngữ dữ liệu danh mục có tên (tên khổ, loại sản phẩm, tuỳ chọn thêm). */
+    public const ALL_LANGS = ['vi', 'en', 'zh', 'ru', 'ko'];
     private static string $lang = 'vi';
     private static array $dict = [];
 

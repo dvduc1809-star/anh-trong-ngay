@@ -11,7 +11,9 @@ final class Settings
         'shop_name' => 'Ảnh Trong Ngày', 'shop_address' => '', 'shop_phone' => '', 'shop_zalo' => '', 'map_url' => '',
         'open_time' => '08:00', 'close_time' => '21:00', 'cutoff_time' => '17:00', 'lead_minutes' => '60',
         'days_ahead' => '2', 'daily_cap' => '300', 'accepting' => '1', 'laminate_price' => '2000',
-        'free_ship_from' => '0', 'hold_minutes' => '15', 'max_photos' => '100',
+        'free_ship_from' => '0', 'hold_minutes' => '15', 'max_photos' => '200',
+        'daily_cap_sheets' => '100', 'lead_per_sheet' => '2', 'default_size_id' => '0', 'closed_weekdays' => '', 'review_url' => '',
+        'imp_margin' => '3', 'imp_label' => '5', 'imp_gutter' => '2', 'imp_bleed' => '1',
         'bank_bin' => '', 'bank_name' => '', 'bank_account' => '', 'bank_holder' => '',
         'webhook_key' => '', 'telegram_token' => '', 'telegram_chat_id' => '',
     ];
@@ -48,11 +50,6 @@ final class Settings
     public static function flush(): void
     {
         self::$cache = null;
-    }
-
-    public static function sizes(bool $onlyEnabled = true): array
-    {
-        return Db::all('SELECT * FROM sizes' . ($onlyEnabled ? ' WHERE enabled = 1' : '') . ' ORDER BY sort, id');
     }
 
     public static function zones(bool $onlyEnabled = true): array

@@ -124,6 +124,8 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci --no-fund
+      - name: Test JavaScript (bộ ca chung với PHP)
+        run: npm run test:js
       - name: npm audit (lỗ hổng mức high trở lên)
         run: npm audit --audit-level=high
       - name: Cài Chromium

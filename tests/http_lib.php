@@ -65,9 +65,9 @@ function http_order(array $over = []): array
     [$tr, $tk] = http_draft();
     $u = http_upload($tr, $tk, make_jpeg(1800, 1200));
     eq(201, $u['status']);
-    $slot = req('GET', '/api/slots?qty=1')['json']['slots'][0]['value'];
+    $slot = req('GET', '/api/slots?sheets=1')['json']['slots'][0]['value'];
     $r = req('POST', "/api/drafts/$tr/submit", ['headers' => ["X-Draft-Token: $tk"], 'json' => $over + [
-        'size_id' => 3, 'fit_mode' => 'fill', 'laminate' => false, 'photos' => [['id' => $u['json']['photo']['id'], 'qty' => 2]],
+        'items' => [['photo_id' => $u['json']['photo']['id'], 'size_id' => 3, 'qty' => 2, 'fit' => 'fill', 'addons' => []]],
         'method' => 'pickup', 'slot' => $slot, 'name' => 'Khách HTTP', 'phone' => '0905 111 222',
     ]]);
     eq(200, $r['status'], 'submit ' . $r['body']);

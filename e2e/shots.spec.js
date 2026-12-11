@@ -14,8 +14,13 @@ test('shots', async ({ page, request }, info) => {
   await page.setInputFiles('#file', [FX('land.jpg'), FX('port.jpg'), FX('small.jpg'), FX('square.png')]);
   await expect(page.locator('.ph .overlay')).toHaveCount(0, { timeout: 30000 });
   await page.locator('.ph').first().locator('[data-inc]').click();
-  await page.locator('#lam').click();
+  await page.locator('[data-addon="1"]').click();
+  await page.locator('.ph').first().locator('[data-addline]').click();
+  await page.screenshot({ path: `${OUT}/${p}-03b-size-menu.png` });
+  await page.locator('.menu [data-pick]').nth(1).click();
+  await page.locator('.ph').nth(2).locator('[data-sel]').click();
   await snap('03-order-photos');
+  await page.locator('#selClear').click();
   await page.locator('.ph').nth(1).locator('[data-crop]').click();
   await page.locator('[data-zoom]').fill('1.6');
   await page.screenshot({ path: `${OUT}/${p}-04-crop.png` });
@@ -41,4 +46,6 @@ test('shots', async ({ page, request }, info) => {
   await snap('10-admin-orders');
   await page.goto('/admin/don/1'); await snap('11-admin-order');
   await page.goto('/admin/cai-dat'); await snap('12-admin-settings');
+  await page.goto('/admin/san-pham'); await snap('13-admin-products');
+  await page.goto('/admin/khuyen-mai'); await snap('14-admin-coupons');
 });

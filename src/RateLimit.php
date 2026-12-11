@@ -21,6 +21,13 @@ final class RateLimit
         return (int) Db::value('SELECT hits FROM rate_limits WHERE k = ?', [$k]) <= $max;
     }
 
+    /** Đã vượt hạn mức chưa (chỉ xem, không tính thêm lượt). */
+    public static function blocked(string $key, int $max, int $windowSec): bool
+    {
+        $r = Db::one('SELECT window_start, hits FROM rate_limits WHERE k = ?', [substr($key, 0, 120)]);
+        return $r !== null && time() - (int) $r['window_start'] < $windowSec && (int) $r['hits'] >= $max;
+    }
+
     public static function guard(string $key, int $max, int $windowSec): void
     {
         if (!self::hit($key, $max, $windowSec)) {

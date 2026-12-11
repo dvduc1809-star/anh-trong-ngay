@@ -1,35 +1,60 @@
 <?php
 use App\Pricing;
 
-test('T01 · 1 ảnh 10×15 lấy tại tiệm', function () {
-    $q = Pricing::quote(5000, false, 2000, [1], null, 0);
-    eq(['unit' => 5000, 'qty' => 1, 'subtotal' => 5000, 'ship_fee' => 0, 'total' => 5000], $q);
+/** @return array{catalog: array, cases: list<array>} */
+function pricing_fixture(): array
+{
+    $f = json_decode((string) file_get_contents(APP_ROOT . '/tests/fixtures/pricing.json'), true);
+    $cat = ['sizes' => [], 'addons' => []];
+    foreach ($f['catalog']['sizes'] as $id => $s) {
+        $cat['sizes'][(int) $id] = $s;
+    }
+    foreach ($f['catalog']['addons'] as $id => $a) {
+        $cat['addons'][(int) $id] = $a;
+    }
+    return ['catalog' => $cat, 'cases' => $f['cases']];
+}
+
+test('bảng ca tính tiền dùng chung PHP–JS (tests/fixtures/pricing.json)', function () {
+    $f = pricing_fixture();
+    ok(count($f['cases']) >= 15);
+    foreach ($f['cases'] as $c) {
+        $q = Pricing::quote($c['lines'], $f['catalog'], $c['coupon'], $c['zone'], $c['free']);
+        foreach ($c['expect'] as $k => $v) {
+            $got = match ($k) {
+                'units' => array_column($q['lines'], 'unit'),
+                'totals' => array_column($q['lines'], 'total'),
+                'hints' => array_map(fn ($h) => $h, $q['hints']),
+                default => $q[$k],
+            };
+            if ($k === 'hints') {
+                $v = array_combine(array_map('intval', array_keys($v)), array_values($v)) ?: [];
+            }
+            eq($v, $got, $c['name'] . ' › ' . $k);
+        }
+        eq($q['subtotal'] - $q['discount'] + $q['ship_fee'], $q['total'], $c['name'] . ' › tổng = tạm tính − giảm + giao');
+    }
 });
 
-test('nhiều ảnh + ép plastic', function () {
-    $q = Pricing::quote(5000, true, 2000, [2, 1, 1, 3, 1], null, 0);
-    eq(7000, $q['unit']);
-    eq(8, $q['qty']);
-    eq(56000, $q['total']);
+test('số tấm âm, quá 99, khổ hay tuỳ chọn lạ bị từ chối', function () {
+    $cat = pricing_fixture()['catalog'];
+    throws(InvalidArgumentException::class, fn () => Pricing::quote([['size_id' => 3, 'qty' => -1]], $cat, null, null, 0));
+    throws(InvalidArgumentException::class, fn () => Pricing::quote([['size_id' => 3, 'qty' => 100]], $cat, null, null, 0));
+    throws(InvalidArgumentException::class, fn () => Pricing::quote([['size_id' => 77, 'qty' => 1]], $cat, null, null, 0));
+    throws(InvalidArgumentException::class, fn () => Pricing::quote([['size_id' => 3, 'qty' => 1, 'addons' => [9]]], $cat, null, null, 0));
 });
 
-test('phí giao theo khu vực', function () {
-    eq(55000, Pricing::quote(5000, false, 2000, [8], 15000, 0)['total']);
-});
-
-test('miễn phí giao khi đạt mức', function () {
-    $q = Pricing::quote(5000, false, 2000, [60], 15000, 300000);
-    eq(0, $q['ship_fee']);
-    eq(300000, $q['total']);
-    eq(15000, Pricing::quote(5000, false, 2000, [59], 15000, 300000)['ship_fee'], 'dưới mức vẫn tính phí');
-});
-
-test('số tấm âm hoặc quá 99 bị từ chối', function () {
-    throws(InvalidArgumentException::class, fn () => Pricing::quote(5000, false, 0, [-1], null, 0));
-    throws(InvalidArgumentException::class, fn () => Pricing::quote(5000, false, 0, [100], null, 0));
+test('đơn giá theo bậc: chọn bậc cao nhất đã đạt, bỏ bậc sai', function () {
+    $tiers = [['min_qty' => 50, 'unit_price' => 4000], ['min_qty' => 20, 'unit_price' => 4500], ['min_qty' => 0, 'unit_price' => 1]];
+    eq(5000, Pricing::unitPrice(5000, $tiers, 19));
+    eq(4500, Pricing::unitPrice(5000, $tiers, 20));
+    eq(4500, Pricing::unitPrice(5000, $tiers, 49));
+    eq(4000, Pricing::unitPrice(5000, $tiers, 51));
+    eq(null, Pricing::nextTier(5000, $tiers, 50));
 });
 
 test('định dạng tiền VND', function () {
     eq('1.234.000đ', Pricing::vnd(1234000));
     eq('0đ', Pricing::vnd(0));
+    eq('1,234,000₫', Pricing::vnd(1234000, 'en'));
 });

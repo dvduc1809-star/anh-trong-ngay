@@ -4,6 +4,12 @@ use App\Settings;
 $accepting = Settings::get('accepting') === '1';
 $min = $sizes ? $sizes[0]['name'] : '';
 $max = $sizes ? $sizes[count($sizes) - 1]['name'] : '';
+$lam = null;
+foreach ($addons as $a) {
+    if ($a['code'] === 'laminate') {
+        $lam = $a;
+    }
+}
 $k = 34 / 297;
 ?>
 <div class="wrap">
@@ -11,6 +17,9 @@ $k = 34 / 297;
     <section class="hero">
       <h1><?= h(t('home.title')) ?></h1>
       <p><?= h(t('home.lede')) ?></p>
+      <?php if ($today): ?>
+        <p class="notice <?= $today['kind'] === 'closed' ? 'err' : 'info' ?>" role="status" data-testid="today-notice"><?= h($today['kind'] === 'closed' ? t('home.closed_today') : t('home.hours_today', ['open' => $today['open'], 'close' => $today['close']])) ?><?= $today['note'] !== '' ? ' ' . h($today['note']) : '' ?></p>
+      <?php endif; ?>
       <div class="cta">
         <?php if ($accepting): ?>
           <a class="btn block split" href="/dat-in" data-testid="cta"><?= h(t('home.cta')) ?>
@@ -57,14 +66,18 @@ $k = 34 / 297;
       <div class="section-head"><h2><?= h(t('home.prices')) ?></h2><span class="label"><?= h(t('home.per_print')) ?></span></div>
       <?php foreach ($sizes as $s): ?>
         <div class="row">
-          <span class="glyph-box"><i class="glyph" style="width:<?= max(5, round($s['w_mm'] * $k)) ?>px;height:<?= max(7, round($s['h_mm'] * $k)) ?>px"></i></span>
+          <span class="glyph-box"><i class="glyph" style="width:<?= max(5, round($s['w'] * $k)) ?>px;height:<?= max(7, round($s['h'] * $k)) ?>px"></i></span>
           <span class="sz"><?= h($s['name']) ?></span>
-          <?php $cm = rtrim(rtrim(number_format($s['w_mm'] / 10, 1, '.', ''), '0'), '.') . '×' . rtrim(rtrim(number_format($s['h_mm'] / 10, 1, '.', ''), '0'), '.'); ?>
-          <span class="note"><?= $cm === $s['name'] ? '' : h($cm . ' cm') ?></span>
+          <?php
+            $cm = rtrim(rtrim(number_format($s['w'] / 10, 1, '.', ''), '0'), '.') . '×' . rtrim(rtrim(number_format($s['h'] / 10, 1, '.', ''), '0'), '.');
+            $note = $cm === $s['name'] ? '' : $cm . ' cm';
+            $tierText = implode(' · ', array_map(fn ($tr) => t('home.tier', ['n' => $tr['min_qty'], 'p' => num($tr['unit_price'])]), $s['tiers']));
+          ?>
+          <span class="note"><?= h($note) ?><?php if ($tierText !== ''): ?><small class="tier" data-testid="tier"><?= h($tierText) ?></small><?php endif; ?></span>
           <span class="pr"><?= num($s['price']) ?></span>
         </div>
       <?php endforeach; ?>
-      <div class="lam"><span><?= h(t('home.laminate')) ?></span><b>+<?= num(Settings::int('laminate_price')) ?></b></div>
+      <?php if ($lam): ?><div class="lam"><span><?= h(t('home.laminate')) ?></span><b>+<?= num($lam['price']) ?></b></div><?php endif; ?>
     </section>
 
     <div>
@@ -75,6 +88,11 @@ $k = 34 / 297;
           <div><i></i><b>16:08</b><span><?= h(t('home.flow2')) ?></span></div>
           <div><i></i><b>18:00</b><span><?= h(t('home.flow3')) ?></span></div>
         </div>
+      </section>
+
+      <section class="section my-orders" id="myOrders" hidden data-testid="my-orders">
+        <h2 style="font-size:20px"><?= h(t('home.my_orders')) ?></h2>
+        <ul></ul>
       </section>
 
       <section class="section" id="tra-cuu">
@@ -92,3 +110,4 @@ $k = 34 / 297;
     </div>
   </div>
 </div>
+<script src="<?= asset('js/home.js') ?>" defer></script>

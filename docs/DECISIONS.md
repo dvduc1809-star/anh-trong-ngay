@@ -67,3 +67,61 @@ Mỗi mục ghi: ngày, vấn đề, lựa chọn, lý do, cách đổi lại. Q
 
 - **Lựa chọn:** `Backup::tables()` lấy mọi bảng trong CSDL trừ `rate_limits`, **gồm cả `schema_migrations`**. Khôi phục một bản sao lưu cũ vào code mới sẽ đưa `schema_migrations` về trạng thái cũ; các bước cập nhật sau đó hiện là "đang chờ", và vì mọi migration chạy lại được (D-002) nên bấm "Cập nhật CSDL" là đồng bộ lại.
 - **Lý do:** bảng mới do các giai đoạn sau thêm vào tự được sao lưu, không ai phải nhớ sửa danh sách.
+
+---
+
+## D-010 · 2026-12-11 · Giữ bảng `sizes` làm bảng "khổ" (variant) của mọi loại sản phẩm
+
+- **Vấn đề:** SPEC 1.2 cần khổ có loại sản phẩm, tên 5 ngôn ngữ, chất liệu. v1 đã có bảng `sizes`.
+- **Lựa chọn:** không tạo bảng `variants` mới mà thêm cột vào `sizes`: `product` (mặc định `print`), `names` (JSON `{"vi":…,"en":…,"zh":…,"ru":…,"ko":…}`, trống thì dùng `name`), `media_id`. Giá cơ bản vẫn là `price`. Giá theo bậc ở bảng riêng `price_tiers (size_id, min_qty, unit_price)`.
+- **Lý do:** ít thay đổi nhất so với v1, người đọc PHP cơ bản vẫn hiểu "sizes" là "khổ"; tên nhiều ngôn ngữ để chung một cột JSON thì thêm ngôn ngữ không phải đổi cấu trúc.
+- **Cách đổi lại:** muốn tách bảng thì tạo `variants` bằng migration mới và `INSERT … SELECT` từ `sizes`.
+
+## D-011 · 2026-12-11 · Đơn nhiều dòng: chép giá và tên vào từng dòng; bỏ cột v1
+
+- **Lựa chọn:** bảng `order_items` (loại, khổ, kích thước mm, chất liệu, ảnh, số lượng, chế độ tràn/giữ trọn, khung cắt, tuỳ chọn thêm, đơn giá, tiền tuỳ chọn, thành tiền). Tên khổ, kích thước, tên/giá tuỳ chọn thêm (JSON, có tên 5 ngôn ngữ và vật tư tiêu hao) được **chép lại lúc chốt đơn**, nên sửa bảng giá về sau không làm đổi đơn cũ. Migration 0005 chuyển đơn v1 (một khổ cho cả đơn, số tấm và khung cắt ở ảnh) thành các dòng; migration 0006 bỏ các cột v1 (`orders.size_*`, `fit_mode`, `laminate`, `unit_price`, `laminate_price`; `order_photos.qty`, `crop_*`, `landscape`, `low_res`) và chỉ bỏ khi mọi đơn v1 đã có dòng.
+- **Lý do:** một nguồn dữ liệu duy nhất cho đơn; tách 0005/0006 để nếu chuyển dữ liệu lỗi thì chưa mất cột nào.
+- **Ảnh không còn dòng nào** khi chốt đơn bị xoá khỏi đơn (giống v1 xoá ảnh đặt 0 tấm).
+- **Cách đổi lại:** khôi phục bản sao lưu trước khi cập nhật (cột v1 còn nguyên trong bản sao lưu).
+
+## D-012 · 2026-12-11 · Lượt dùng mã giảm giá đếm từ bảng `orders`
+
+- **Vấn đề:** SPEC 1.6: mã gắn vào đơn đang giữ chỗ tính là đã dùng; đơn hết hạn / huỷ thì trả lượt.
+- **Lựa chọn:** không lưu "số lượt đã dùng". Lượt dùng = số đơn có `coupon_id` ở trạng thái pending, review, paid, printing, printed, ready, shipping, done. Khi chốt đơn, dòng mã bị khoá `SELECT … FOR UPDATE` trong cùng giao dịch, nên hai đơn cùng lúc không vượt tổng lượt. "Chỉ đơn đầu tiên" = số điện thoại chưa có đơn nào ở các trạng thái trên. Thử mã sai bị giới hạn 10 lần / 10 phút mỗi IP (cả báo giá lẫn chốt đơn).
+- **Lý do:** không bao giờ lệch số (đơn hết hạn rồi tiền về muộn → tự tính lại lượt), không cần cron trả lượt.
+- **Cách đổi lại:** thêm cột đếm và cập nhật trong `Orders::transition()`.
+
+## D-013 · 2026-12-11 · Tính tiền: làm tròn và phạm vi mã giảm giá
+
+- **Lựa chọn:** đơn giá theo bậc dùng tổng số tấm **cùng khổ** trong đơn (mọi dòng cùng `size_id`). Giảm % làm tròn **xuống** tới đồng. "Giá trị đơn tối thiểu" so với **tạm tính cả đơn**; phần được giảm chỉ tính trên các dòng mã áp dụng (theo loại / khổ). Mã giảm số tiền không giảm quá phần được áp dụng. Mã miễn phí giao chỉ có tác dụng khi giao tận nơi (nhận tại tiệm thì báo "chỉ dùng khi giao"). Ngưỡng miễn phí giao so với **số tiền sau giảm** (SPEC 1.7).
+- **Cùng một công thức ở hai nơi:** `App\Pricing` (chuẩn) và `public/assets/js/lib/pricing.js` (chỉ để hiện giá tức thì); bộ ca chung `tests/fixtures/pricing.json` chạy ở cả PHPUnit-runner và `node --test`. Máy chủ luôn tính lại khi báo giá (`/api/drafts/{t}/quote`) và khi chốt.
+- **Cách đổi lại:** sửa cả hai file và bộ ca; test hai bên phải cùng xanh.
+
+## D-014 · 2026-12-11 · Thuật toán ghép khổ có từ giai đoạn 2
+
+- **Vấn đề:** SPEC 3.6 yêu cầu công suất tính theo tờ A4 "bằng chính thuật toán ghép khổ" (mục 8) — vốn thuộc giai đoạn 3.
+- **Lựa chọn:** viết luôn `App\Imposition` (hàm thuần) ở giai đoạn 2: xếp kiểu bàn cắt (guillotine) bằng đệ quy "khối lưới + chia đôi phần còn lại", thử cả hai hướng, ghi nhớ kết quả theo (kích thước vùng, số tấm còn lại), giới hạn 40.000 nút mỗi tờ rồi chuyển sang chọn tham lam. Luôn so với xếp lưới đơn giản và lấy cách ít tờ hơn. Đạt đủ bảng 8.3 (kể cả ảnh thẻ 3×4: 42 tấm — 4 cột ngang × 9 hàng + 1 cột dọc × 6) với khe cắt 2 mm. Đơn 200 tấm chạy dưới 10 ms. Giai đoạn 3 dùng đúng hàm này để dựng PDF, vạch cắt, phần tràn, và viết `docs/IMPOSITION.md` kèm hình.
+- **Ghép theo chất liệu:** số tờ của đơn = tổng số tờ của từng chất liệu (không ghép giấy ảnh với decal).
+- **Phần tràn ở mép vùng in:** vùng đặt ảnh không trừ phần tràn (nếu trừ thì 3×4 chỉ còn 40 tấm/tờ); tấm nằm sát mép vùng in có phần tràn rơi vào lề không in được. Giai đoạn 3 xem lại khi dựng vạch cắt.
+- **Cách đổi lại:** thông số lề / dải nhãn / khe cắt / phần tràn chỉnh trong Admin › Cài đặt › Ghép khổ lên A4.
+
+## D-015 · 2026-12-11 · Công suất và ngày đặc biệt
+
+- **Lựa chọn:** `daily_cap_sheets` (tờ A4/ngày, mặc định = công suất v1 ÷ 3), thời gian chuẩn bị = `lead_minutes` + `lead_per_sheet` × số tờ. Ngày nghỉ hằng tuần (`closed_weekdays`) và bảng `special_days` (nghỉ cả ngày hoặc giờ mở / đóng / chốt riêng, kèm ghi chú cho khách). Trang chủ và trang đặt hiện thông báo khi hôm nay nghỉ hoặc đổi giờ. Đơn giữ công suất: pending còn hạn + review, paid, printing, printed, ready, shipping.
+- **Cách đổi lại:** công thức ở `Schedule::current()`.
+
+## D-016 · 2026-12-11 · JavaScript dạng ES module, chưa gộp file
+
+- **Lựa chọn:** `order.js` là ES module, nhập `lib/pricing.js`, `lib/geometry.js`, `lib/dhash.js` (cũng là module, test được bằng Node). `public/assets/js/package.json` chỉ để Node hiểu đây là module (bị loại khỏi gói phát hành). Vì file được `import` không kèm `?v=…`, `.htaccess` nay chỉ cho cache lâu (1 năm, immutable) khi đường dẫn có `?v=`; file khác cache 1 giờ; `sw.js` không cache. Giai đoạn 12 gộp và thu nhỏ bằng esbuild.
+- **Cách đổi lại:** gộp bằng esbuild rồi trỏ `views/order.php` tới file gộp có `?v=`.
+
+## D-017 · 2026-12-11 · Ảnh trùng, ngày chụp, chia sẻ ảnh vào web
+
+- **Ảnh trùng:** tính trong trình duyệt từ ảnh thu nhỏ: difference hash 64 bit + màu trung bình + tỉ lệ khung; trùng khi lệch ≤ 5 bit, màu lệch ≤ 24 mỗi kênh, tỉ lệ lệch ≤ 3 %. Chỉ cảnh báo, khách tự chọn "Bỏ ảnh trùng" hoặc "Giữ cả".
+- **Ngày chụp:** máy chủ đọc `DateTimeOriginal` từ file JPEG nhận được (trước khi mã hoá lại). Ảnh HEIC đổi sang JPEG trong trình duyệt nên mất EXIF → trình duyệt đọc chuỗi ngày trong 256 KB đầu file gốc và gửi kèm; máy chủ kiểm định dạng và bỏ ngày vô lý. Lưu ở `order_photos.taken_at` (dùng cho tuỳ chọn ghi ngày ở giai đoạn 4).
+- **Chia sẻ ảnh (PWA Web Share Target):** `manifest.webmanifest` + `sw.js`. Service worker chỉ bắt `POST /chia-se`, cất ảnh vào Cache "share-inbox" rồi mở `/dat-in?share=1`; trang đặt lấy ảnh ra và tải lên như ảnh chọn bình thường (vẫn qua bản nháp, mã hoá lại ở máy chủ). Không cache trang / dữ liệu đơn. Máy chủ không nhận file ở `/chia-se` (chỉ chuyển về trang đặt) để mọi ảnh đều đi qua bản nháp có khoá.
+
+## D-018 · 2026-12-11 · Trang Sản phẩm & giá, Khuyến mãi, Cài đặt chỉ cho chủ tiệm
+
+- **Lựa chọn:** `/admin/san-pham`, `/admin/khuyen-mai`, `/admin/cai-dat` dùng `Auth::requireOwner()` (nhân viên nhận 403, menu ẩn), đúng SPEC 13.1. Riêng mục đổi mật khẩu vẫn cho mọi tài khoản qua POST; giao diện tài khoản riêng cho nhân viên làm ở giai đoạn 10. Bảng giá chuyển từ trang Cài đặt sang trang Sản phẩm & giá. Loại sản phẩm chưa có luồng đặt (`Catalog::IMPLEMENTED`) hiện "(sắp có)" và không bật được.
+- **Cách đổi lại:** giai đoạn 10 thay bằng phân quyền chi tiết (chủ tiệm bật/tắt từng quyền của nhân viên).
