@@ -62,13 +62,13 @@ function render_line(array $it, int $dpi = 300, array $pb = [0.0, 0.0, 0.0, 0.0]
 }
 
 /** @return array{0:int,1:int,2:int} */
-function px_at(GdImage $im, float $xMm, float $yMm, int $dpi = 300): array
+function dpx_at(GdImage $im, float $xMm, float $yMm, int $dpi = 300): array
 {
     $c = imagecolorat($im, (int) round($xMm / 25.4 * $dpi), (int) round($yMm / 25.4 * $dpi));
     return [($c >> 16) & 255, ($c >> 8) & 255, $c & 255];
 }
 
-function close_rgb(array $want, array $got, int $tol, string $msg): void
+function dclose_rgb(array $want, array $got, int $tol, string $msg): void
 {
     foreach ([0, 1, 2] as $i) {
         ok(abs($want[$i] - $got[$i]) <= $tol, $msg . ': mong đợi ' . implode(',', $want) . ', nhận ' . implode(',', $got));
@@ -284,9 +284,9 @@ test('dựng polaroid 300 DPI: đúng điểm ảnh, viền màu thẻ, ảnh tr
         $it = Cart::items([['photo_id' => $p['id'], 'size_id' => $sz['id'], 'qty' => 1, 'params' => ['caption' => $cap]]], $byId)['items'][0];
         $im = render_line($it);
         eq([Images::pxF(88), Images::pxF(107)], [imagesx($im), imagesy($im)]);
-        close_rgb([255, 255, 255], px_at($im, 2, 2), 0, 'viền trắng');
-        close_rgb([200, 30, 40], px_at($im, 44, 45), 12, 'giữa vùng ảnh là ảnh');
-        close_rgb([255, 255, 255], px_at($im, 44, 107 - 2), 0, 'mép dưới thẻ');
+        dclose_rgb([255, 255, 255], dpx_at($im, 2, 2), 0, 'viền trắng');
+        dclose_rgb([200, 30, 40], dpx_at($im, 44, 45), 12, 'giữa vùng ảnh là ảnh');
+        dclose_rgb([255, 255, 255], dpx_at($im, 44, 107 - 2), 0, 'mép dưới thẻ');
         [$bx, $by, $bw, $bh] = Design::captionBand(Design::polaroidSpec($sz), 88, 107);
         $inks[$cap] = ink_in($im, [$bx, $by + 0.5, $bw, $bh - 0.5]);
         imagedestroy($im);
@@ -300,7 +300,7 @@ test('dựng polaroid 300 DPI: đúng điểm ảnh, viền màu thẻ, ảnh tr
     $it = Cart::items([['photo_id' => $p['id'], 'size_id' => $sz['id'], 'qty' => 1]], $byId)['items'][0];
     $im = render_line($it, 300, [1.0, 1.0, 1.0, 1.0]);
     eq([Images::pxF(90), Images::pxF(109)], [imagesx($im), imagesy($im)]);
-    close_rgb([255, 255, 255], px_at($im, 0.3, 0.3), 0, 'phần tràn');
+    dclose_rgb([255, 255, 255], dpx_at($im, 0.3, 0.3), 0, 'phần tràn');
 });
 
 test('dựng collage: mỗi ô đúng ảnh của nó, khoảng cách và góc bo là màu nền, chú thích ở dải dưới', function () {
@@ -317,11 +317,11 @@ test('dựng collage: mỗi ô đúng ảnh của nó, khoảng cách và góc b
     $band = Design::collageBand(100, 150);
     $rects = Design::cellRects([[0, 0, 50, 50], [50, 0, 50, 50], [0, 50, 50, 50], [50, 50, 50, 50]], 100, 150, 4, $band);
     foreach ($rects as $i => [$x, $y, $w, $h]) {
-        close_rgb($colors[$i], px_at($im, $x + $w / 2, $y + $h / 2), 14, 'ô ' . ($i + 1));
-        close_rgb([28, 28, 28], px_at($im, $x + 0.2, $y + 0.2), 6, 'góc bo ô ' . ($i + 1) . ' là màu nền');
+        dclose_rgb($colors[$i], dpx_at($im, $x + $w / 2, $y + $h / 2), 14, 'ô ' . ($i + 1));
+        dclose_rgb([28, 28, 28], dpx_at($im, $x + 0.2, $y + 0.2), 6, 'góc bo ô ' . ($i + 1) . ' là màu nền');
     }
-    close_rgb([28, 28, 28], px_at($im, 50, 30), 6, 'khoảng giữa hai ô');
-    close_rgb([28, 28, 28], px_at($im, 1, 75), 6, 'mép ngoài');
+    dclose_rgb([28, 28, 28], dpx_at($im, 50, 30), 6, 'khoảng giữa hai ô');
+    dclose_rgb([28, 28, 28], dpx_at($im, 1, 75), 6, 'mép ngoài');
     // nền tối → chữ sáng
     $light = 0;
     $k = 300 / 25.4;
@@ -343,31 +343,31 @@ test('dựng sticker: tròn — ngoài hình trắng (decal không in), ảnh tr
     $it = Cart::items([['photo_id' => $p['id'], 'size_id' => $sz['id'], 'qty' => 1, 'params' => ['shape' => 'circle']]], $byId)['items'][0];
     $im = render_line($it, 300, [1.0, 1.0, 1.0, 1.0]);
     eq([Images::pxF(52), Images::pxF(52)], [imagesx($im), imagesy($im)]);
-    close_rgb([255, 255, 255], px_at($im, 2, 2), 0, 'góc ngoài hình tròn');
-    close_rgb([20, 90, 200], px_at($im, 26, 26), 12, 'tâm');
+    dclose_rgb([255, 255, 255], dpx_at($im, 2, 2), 0, 'góc ngoài hình tròn');
+    dclose_rgb([20, 90, 200], dpx_at($im, 26, 26), 12, 'tâm');
     // điểm ngay ngoài đường tròn (0,5 mm) vẫn là ảnh — lệch kéo không lộ trắng
     $out = 26 + (25 + 0.5) / sqrt(2);
-    close_rgb([20, 90, 200], px_at($im, $out, $out), 14, 'ảnh tràn qua đường cắt');
+    dclose_rgb([20, 90, 200], dpx_at($im, $out, $out), 14, 'ảnh tràn qua đường cắt');
     // trên đường cắt: xám nhạt
     $grey = 0;
     for ($a = 0; $a < 360; $a += 15) {
         $x = 26 + 25 * cos(deg2rad($a));
         $y = 26 + 25 * sin(deg2rad($a));
-        $c = px_at($im, $x, $y);
+        $c = dpx_at($im, $x, $y);
         $grey += (abs($c[0] - $c[1]) < 20 && abs($c[1] - $c[2]) < 20 && $c[0] > 140 && $c[0] < 215) ? 1 : 0;
     }
     ok($grey >= 20, 'đường cắt xám nhạt bám theo hình tròn (' . $grey . '/24)');
     imagedestroy($im);
     $it = Cart::items([['photo_id' => $p['id'], 'size_id' => $sz['id'], 'qty' => 1, 'params' => ['shape' => 'rect']]], $byId)['items'][0];
     $im = render_line($it, 300, [1.0, 1.0, 1.0, 1.0]);
-    close_rgb([20, 90, 200], px_at($im, 0.3, 0.3), 14, 'vuông góc: phần tràn là ảnh');
-    $c = px_at($im, 1, 26);
+    dclose_rgb([20, 90, 200], dpx_at($im, 0.3, 0.3), 14, 'vuông góc: phần tràn là ảnh');
+    $c = dpx_at($im, 1, 26);
     ok($c[0] > 140 && abs($c[0] - $c[2]) < 25, 'đường cắt ở mép trái');
     imagedestroy($im);
     $it = Cart::items([['photo_id' => $p['id'], 'size_id' => $sz['id'], 'qty' => 1, 'params' => ['shape' => 'rounded']]], $byId)['items'][0];
     $im = render_line($it, 300, [1.0, 1.0, 1.0, 1.0]);
-    close_rgb([255, 255, 255], px_at($im, 1.2, 1.2), 0, 'bo góc: góc ngoài trắng');
-    close_rgb([20, 90, 200], px_at($im, 26, 1.5), 14, 'bo góc: giữa cạnh là ảnh');
+    dclose_rgb([255, 255, 255], dpx_at($im, 1.2, 1.2), 0, 'bo góc: góc ngoài trắng');
+    dclose_rgb([20, 90, 200], dpx_at($im, 26, 1.5), 14, 'bo góc: giữa cạnh là ảnh');
     imagedestroy($im);
     // ảnh đã xoá: không dựng được
     Images::delete((string) $p['file']);

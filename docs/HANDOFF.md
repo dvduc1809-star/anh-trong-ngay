@@ -25,6 +25,8 @@ Các mục dưới đây cần thông tin thật của anh. Code đã có chỗ 
 | **Thông số 9 mẫu ảnh thẻ** (kích thước, tỉ lệ đầu, khoảng đỉnh đầu, màu nền, số tấm/bộ) — kiểm lại theo quy định hiện hành của từng cơ quan / lãnh sự rồi tick "Đã kiểm tra thông số" | Admin › Sản phẩm & giá › Mẫu ảnh thẻ | 6 |
 | **Giá mỗi bộ ảnh thẻ** (mặc định chỉ là giá tạm: 30.000–60.000 ₫) | Admin › Sản phẩm & giá › Mẫu ảnh thẻ | 6 |
 | Số ngày giữ ảnh thẻ sau khi đơn xong (mặc định 3) | Admin › Cài đặt › Chất lượng ảnh | 6 |
+| **Giá polaroid, collage, sticker** (mặc định chỉ là giá tạm, DECISIONS D-056) và có cho ép plastic các loại này không | Admin › Sản phẩm & giá › Kiểu polaroid / Khổ & giá / Tuỳ chọn thêm | 7 |
+| Kích thước viền / cỡ chữ của 2 kiểu polaroid nếu anh dùng giấy hoặc mẫu khác; bố cục collage, hình dạng sticker muốn bán | Admin › Sản phẩm & giá | 7 |
 | **Trả tiền mặt khi nhận** (mặc định TẮT): bật/tắt, tổng đơn tối đa, in ngay hay chỉ in trước giờ hẹn X phút, số giờ chờ trước khi được bấm "Không tới nhận" | Admin › Cài đặt › Trả tiền mặt (chỉ chủ tiệm) | 5 |
 | Điện thoại tiệm (hiện trên biên nhận và dữ liệu Google) | Admin › Cài đặt › Thông tin tiệm | 5 |
 | Tên khu vực giao bằng 4 ngôn ngữ (đã điền sẵn cho 3 khu vực mặc định; khu vực mới cần điền) | Admin › Cài đặt › Phí giao › "Tên ở 4 ngôn ngữ khác" | 5 |
@@ -55,6 +57,9 @@ Các mục dưới đây cần thông tin thật của anh. Code đã có chỗ 
 - Giai đoạn 6: **in thử bộ ảnh thẻ** trên Epson L8050 và đo bằng thước (vd 3×4 phải đúng 30×40 mm, đầu đúng tỉ lệ mẫu) — đưa vào docs/AGENT-TEST.md ở giai đoạn 9. Nên thử công cụ ảnh thẻ trên vài điện thoại tầm trung (Android, iPhone): lần đầu tải ~13 MB (WASM + 2 model).
 - Giai đoạn 6: đỉnh đầu được ước lượng bằng mặt nạ tách nền (tóc bồng / búi cao có thể làm đỉnh đầu cao hơn quy định của một số cơ quan — khách và chủ tiệm chỉnh tay được). Viền tóc mảnh trên nền rối có thể còn sót nền cũ: khuyên khách chụp trước nền trơn (đã có trong lời nhắc).
 - Giai đoạn 6: ảnh thẻ do trình duyệt dựng (DECISIONS D-044); máy chủ không dựng lại được từ ảnh gốc nếu không có trình duyệt — chủ tiệm sửa bằng công cụ trong admin.
+- Giai đoạn 7: **in thử** một tờ polaroid (đo vùng ảnh 79×79 mm, cắt theo vạch), một tờ collage và một tờ **sticker trên decal** (cắt theo đường xám bằng kéo; nếu đường cắt quá mờ / quá đậm trên decal của anh thì báo lại để chỉnh `Design::CUT_COLOR`) — đưa vào docs/AGENT-TEST.md ở giai đoạn 9.
+- Giai đoạn 7: chủ tiệm chưa mở lại được công cụ polaroid / collage / sticker trong admin để sửa thay khách (chỉ sửa số lượng, tuỳ chọn thêm); muốn đổi ảnh / chú thích thì nhờ khách đặt lại hoặc dùng "In lại đơn này". Khung chỉnh trên trình duyệt là xem trước gần đúng (chữ Trung/Hàn dùng phông của máy khách); bản in đúng xem bằng "Xem bản in".
+- Giai đoạn 7: chú thích chỉ dùng Hán giản thể thông dụng (GB2312) và Hangul — chữ ngoài bộ phông bị báo "không in được" ngay khi gõ (khách đổi chữ khác).
 
 
 ## 4. Thứ tự gợi ý khi lên chạy thật
