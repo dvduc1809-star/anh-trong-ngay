@@ -78,6 +78,21 @@ final class Payments
             Telegram::send("Đơn {$code} cần kiểm: {$note}");
             return 'review';
         }
+        // Đơn đã trả tiền có khoản cần thu thêm (sau khi sửa đơn): đủ tiền thì đóng khoản đó
+        $charge = (int) Db::value("SELECT COALESCE(SUM(amount),0) FROM order_adjustments WHERE order_id = ? AND kind = 'charge' AND status = 'open'", [$id]);
+        if ($charge > 0 && $o['status'] !== 'cancelled') {
+            $o['paid_amount'] = $paid;
+            if (Orders::netPaid($o) >= $total) {
+                Db::run("UPDATE order_adjustments SET status = 'done', done_at = ? WHERE order_id = ? AND kind = 'charge' AND status = 'open'", [Clock::sql(), $id]);
+                Orders::event($id, $o['status'], $o['status'], 'ngân hàng', 'Đã thu thêm ' . Pricing::vnd($amount));
+                Telegram::send("Đơn {$code}: khách đã chuyển khoản thu thêm " . Pricing::vnd($amount));
+                return 'charge_paid';
+            }
+            $note = sprintf('Nhận thêm %s, còn thiếu %s', Pricing::vnd($amount), Pricing::vnd($total - Orders::netPaid($o)));
+            Orders::event($id, $o['status'], $o['status'], 'ngân hàng', $note);
+            Telegram::send("Đơn {$code}: {$note}");
+            return 'charge_partial';
+        }
         // Đơn đã trả đủ / đã huỷ mà vẫn nhận thêm tiền
         $note = sprintf('Nhận thêm %s (tổng đã nhận %s / đơn %s)', Pricing::vnd($amount), Pricing::vnd($paid), Pricing::vnd($total));
         Db::run('UPDATE orders SET review_note = ? WHERE id = ?', [$note, $id]);

@@ -98,10 +98,45 @@ test('nâng cấp CSDL v1 có dữ liệu: giữ nguyên đơn, ảnh, tiền, g
     eq(count($m->available()), count($m->pending()), 'CSDL v1 chưa có bảng schema_migrations: mọi bước đều đang chờ');
     $r = $m->run();
     ok($r['ok'], (string) $r['error']);
-    eq($before['orders'], $pdo->query('SELECT * FROM orders ORDER BY id')->fetchAll());
+    // Cột cũ giữ nguyên giá trị (các bảng có thêm cột mới thì chỉ so cột v1)
+    $only = fn (array $rows, array $like) => array_map(fn ($r) => array_intersect_key($r, $like[0] ?? []), $rows);
+    eq($before['orders'], $only($pdo->query('SELECT * FROM orders ORDER BY id')->fetchAll(), $before['orders']));
     eq($before['photos'], $pdo->query('SELECT * FROM order_photos ORDER BY id')->fetchAll());
     eq($before['payments'], $pdo->query('SELECT * FROM payments ORDER BY id')->fetchAll());
-    eq($before['sizes'], $pdo->query('SELECT * FROM sizes ORDER BY id')->fetchAll(), 'không nạp đè giá mặc định');
+    eq($before['sizes'], $only($pdo->query('SELECT * FROM sizes ORDER BY id')->fetchAll(), $before['sizes']), 'không nạp đè giá mặc định');
+
+    // Đơn v1 (một khổ cho cả đơn) đã thành các dòng order_items
+    foreach ($before['orders'] as $o) {
+        $items = $pdo->query('SELECT * FROM order_items WHERE order_id = ' . (int) $o['id'] . ' ORDER BY sort')->fetchAll();
+        $photos = array_values(array_filter($before['photos'], fn ($p) => $p['order_id'] == $o['id'] && (int) $p['qty'] > 0));
+        eq(count($photos), count($items), 'đơn ' . $o['code'] . ': mỗi ảnh một dòng');
+        $sum = 0;
+        foreach ($items as $i => $it) {
+            eq((int) $photos[$i]['id'], (int) $it['photo_id']);
+            eq((int) $photos[$i]['qty'], (int) $it['qty']);
+            eq($o['size_name'], $it['size_name']);
+            eq((int) $o['size_w_mm'], (int) $it['w_mm']);
+            eq($o['fit_mode'], $it['fit_mode']);
+            eq($photos[$i]['crop_x'], $it['crop_x']);
+            eq((int) $o['unit_price'], (int) $it['unit_price'] + (int) $it['addon_price'], 'đơn giá gồm ép plastic như v1');
+            eq((int) $o['laminate'] === 1, str_contains((string) $it['addons'], 'laminate'));
+            $sum += (int) $it['line_total'];
+        }
+        eq((int) $o['subtotal'], $sum, 'đơn ' . $o['code'] . ': tổng các dòng bằng tiền ảnh v1');
+        $after = $pdo->query('SELECT sheets_est, summary FROM orders WHERE id = ' . (int) $o['id'])->fetch();
+        ok((int) $after['sheets_est'] >= 1, 'có ước tính số tờ');
+        ok(str_contains((string) $after['summary'], (string) $o['size_name']), 'có tóm tắt');
+    }
+    eq(1, mig_count($pdo, "SELECT enabled FROM product_types WHERE code = 'print'"));
+    eq(2000, mig_count($pdo, "SELECT price FROM addons WHERE code = 'laminate'"), 'giá ép plastic lấy từ cài đặt v1');
+    eq(4500, mig_count($pdo, "SELECT t.price FROM price_tiers t JOIN sizes s ON s.id = t.size_id WHERE s.name = '10×15' AND t.min_qty = 20"), 'bậc 20 tấm = giá 10×15 của v1 (5.500) giảm 10%, làm tròn xuống 500');
+    eq(0, mig_count($pdo, 'SELECT COUNT(*) FROM sizes WHERE media_id IS NULL OR names IS NULL'));
+    eq('200', $pdo->query("SELECT v FROM settings WHERE k = 'max_photos'")->fetchColumn(), 'giới hạn ảnh mặc định mới');
+    // chạy lại toàn bộ không tạo dòng trùng
+    $n = mig_count($pdo, 'SELECT COUNT(*) FROM order_items');
+    $pdo->exec('DELETE FROM schema_migrations');
+    ok(repo_migrator($pdo)->run()['ok']);
+    eq($n, mig_count($pdo, 'SELECT COUNT(*) FROM order_items'));
     eq('owner', $pdo->query("SELECT role FROM admins WHERE username = 'chutiem'")->fetchColumn(), 'tài khoản v1 là chủ tiệm');
     eq(3, mig_count($pdo, "SELECT v FROM counters WHERE k = 'order_no'"));
 });

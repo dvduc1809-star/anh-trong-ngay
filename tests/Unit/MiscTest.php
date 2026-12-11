@@ -84,11 +84,22 @@ test('H4 · sao lưu rồi khôi phục được', function () {
     @unlink($path);
 });
 
-test('T16 · file zip: đủ số tấm, tên ghi khổ, có phiếu in', function () {
-    $o = make_order([], [[3000, 2000], [2000, 3000]]);
+test('T16 · file zip: đủ số tấm, tên ghi khổ, có phiếu in (đơn nhiều dòng, một ảnh hai khổ)', function () {
+    $o = App\Orders::createDraft('vi');
+    foreach ([[3000, 2000], [2000, 3000]] as [$w, $h]) {
+        App\Orders::addPhoto($o, App\Images::store(make_jpeg($w, $h)), "IMG_$w.jpg");
+    }
     $ph = Orders::photos((int) $o['id']);
-    Db::run('UPDATE order_photos SET qty = 3 WHERE id = ?', [$ph[1]['id']]);
-    $pack = PrintPack::build(Orders::find((int) $o['id']));
+    $r = Orders::submit(Orders::find((int) $o['id']), [
+        'items' => [
+            ['photo_id' => $ph[0]['id'], 'size_id' => 3, 'qty' => 1],
+            ['photo_id' => $ph[1]['id'], 'size_id' => 3, 'qty' => 3, 'addons' => [1]],
+            ['photo_id' => $ph[1]['id'], 'size_id' => 4, 'qty' => 1],
+        ],
+        'method' => 'pickup', 'slot' => App\Schedule::current(1)[0]['value'], 'name' => 'Khách Zip', 'phone' => '0905123456',
+    ]);
+    eq([], $r['errors']);
+    $pack = PrintPack::build($r['order']);
     $z = new ZipArchive();
     $z->open($pack['path']);
     $names = [];
@@ -96,13 +107,21 @@ test('T16 · file zip: đủ số tấm, tên ghi khổ, có phiếu in', functi
         $names[] = $z->getNameIndex($i);
     }
     sort($names);
-    eq(['IA0001_10x15_anh01_tam1-1.jpg', 'IA0001_10x15_anh02_tam1-3.jpg', 'IA0001_10x15_anh02_tam2-3.jpg', 'IA0001_10x15_anh02_tam3-3.jpg', 'PHIEU-IN.txt'], $names);
+    eq([
+        'IA0001_d01_10x15_anh01_tam1-1.jpg',
+        'IA0001_d02_10x15_Epplastic_anh02_tam1-3.jpg', 'IA0001_d02_10x15_Epplastic_anh02_tam2-3.jpg', 'IA0001_d02_10x15_Epplastic_anh02_tam3-3.jpg',
+        'IA0001_d03_13x18_anh02_tam1-1.jpg', 'PHIEU-IN.txt',
+    ], $names);
+    eq('IA0001.zip', $pack['name']);
     $txt = (string) $z->getFromName('PHIEU-IN.txt');
-    ok(str_contains($txt, 'IA-0001') && str_contains($txt, 'Ảnh 02: 3 tấm'));
+    ok(str_contains($txt, 'IA-0001') && str_contains($txt, 'Dòng 02 · ảnh 02: 3 tấm 10×15') && str_contains($txt, 'ÉP PLASTIC'), $txt);
+    // tệp in đúng khổ của từng dòng
+    $d3 = getimagesizefromstring((string) $z->getFromName('IA0001_d03_13x18_anh02_tam1-1.jpg'));
+    eq([App\Images::px(130), App\Images::px(180)], [$d3[0], $d3[1]]);
     $z->close();
     $one = PrintPack::build(Orders::find((int) $o['id']), false);
     $z->open($one['path']);
-    eq(3, $z->numFiles, 'chế độ mỗi ảnh 1 tệp');
+    eq(4, $z->numFiles, 'chế độ mỗi dòng 1 tệp');
     $z->close();
     @unlink($pack['path']);
     @unlink($one['path']);

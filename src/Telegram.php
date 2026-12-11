@@ -39,11 +39,10 @@ final class Telegram
         $slot = $o['slot_at'] ? date('H:i d/m', strtotime($o['slot_at'])) : '';
         $how = $o['method'] === 'ship' ? 'Giao: ' . ($o['zone_name'] ?? '') : 'Lấy tại tiệm';
         self::send(trim(sprintf(
-            "Đơn mới đã thanh toán %s\n%d tấm · %s%s\n%s · %s\n%s · %s\nTổng %s\n%s",
+            "Đơn mới đã thanh toán %s\n%d tấm · %s\n%s · %s\n%s · %s\nTổng %s\n%s",
             Orders::displayCode($o['code']),
             $o['qty_total'],
-            $o['size_name'],
-            $o['laminate'] ? ' · ép plastic' : '',
+            $o['summary'] ?? $o['size_name'] ?? '',
             $how,
             $slot,
             $o['name'],

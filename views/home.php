@@ -2,8 +2,17 @@
 use App\Settings;
 
 $accepting = Settings::get('accepting') === '1';
-$min = $sizes ? $sizes[0]['name'] : '';
-$max = $sizes ? $sizes[count($sizes) - 1]['name'] : '';
+foreach ($sizes as $i => $sz) {
+    $sizes[$i]['label'] = App\Catalog::name($sz['names'] ?? null, (string) $sz['name']);
+}
+$min = $sizes ? $sizes[0]['label'] : '';
+$max = $sizes ? $sizes[count($sizes) - 1]['label'] : '';
+$lam = null;
+foreach (App\Catalog::addons() as $a) {
+    if ($a['code'] === 'laminate') {
+        $lam = $a;
+    }
+}
 $k = 34 / 297;
 ?>
 <div class="wrap">
@@ -12,6 +21,7 @@ $k = 34 / 297;
       <h1><?= h(t('home.title')) ?></h1>
       <p><?= h(t('home.lede')) ?></p>
       <div class="cta">
+        <?php if (!empty($notice)): ?><p class="notice" data-testid="day-notice"><?= h($notice['closed'] ? t('notice.closed_today') : t('notice.hours_today', ['open' => $notice['open'], 'close' => $notice['close']])) ?><?= !empty($notice['note']) ? ' · ' . h($notice['note']) : '' ?></p><?php endif; ?>
         <?php if ($accepting): ?>
           <a class="btn block split" href="/dat-in" data-testid="cta"><?= h(t('home.cta')) ?>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
@@ -58,13 +68,13 @@ $k = 34 / 297;
       <?php foreach ($sizes as $s): ?>
         <div class="row">
           <span class="glyph-box"><i class="glyph" style="width:<?= max(5, round($s['w_mm'] * $k)) ?>px;height:<?= max(7, round($s['h_mm'] * $k)) ?>px"></i></span>
-          <span class="sz"><?= h($s['name']) ?></span>
+          <span class="sz"><?= h($s['label']) ?></span>
           <?php $cm = rtrim(rtrim(number_format($s['w_mm'] / 10, 1, '.', ''), '0'), '.') . '×' . rtrim(rtrim(number_format($s['h_mm'] / 10, 1, '.', ''), '0'), '.'); ?>
-          <span class="note"><?= $cm === $s['name'] ? '' : h($cm . ' cm') ?></span>
+          <span class="note"><?= $cm === $s['name'] ? '' : h($cm . ' cm') ?><?php foreach ($s['tiers'] as $tier): ?><span class="tierline"><?= h(t('home.tier_from', ['n' => $tier['min']])) ?> · <?= num($tier['price']) ?></span><?php endforeach; ?></span>
           <span class="pr"><?= num($s['price']) ?></span>
         </div>
       <?php endforeach; ?>
-      <div class="lam"><span><?= h(t('home.laminate')) ?></span><b>+<?= num(Settings::int('laminate_price')) ?></b></div>
+      <?php if ($lam): ?><div class="lam"><span><?= h(App\Catalog::name((string) $lam['names'], t('home.laminate'))) ?></span><b>+<?= num($lam['price']) ?></b></div><?php endif; ?>
     </section>
 
     <div>

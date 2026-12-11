@@ -14,7 +14,30 @@ $dayWord = function (?DateTimeImmutable $d) use ($now, $today): string {
 };
 $zalo = Settings::get('shop_zalo');
 $phone = Settings::get('shop_phone');
-$sizeLine = t('track.prints', ['n' => $o['qty_total'], 'size' => $o['size_name']]);
+$bySize = [];
+foreach ($orderItems as $it) {
+    $bySize[$it['size_name']] = ($bySize[$it['size_name']] ?? 0) + (int) $it['qty'];
+}
+$sizeLine = count($bySize) === 1
+    ? t('track.prints', ['n' => (int) reset($bySize), 'size' => (string) key($bySize)])
+    : implode(' · ', array_map(fn ($n, $q) => $q . '×' . $n, array_keys($bySize), $bySize));
+$addonName = function (array $a): string {
+    $row = App\Db::one('SELECT names FROM addons WHERE id = ?', [(int) ($a['id'] ?? 0)]);
+    return $row ? App\Catalog::name((string) $row['names'], (string) $a['name']) : (string) $a['name'];
+};
+ob_start(); ?>
+      <div><span><?= h(t('track.items')) ?></span><span data-testid="items" style="display:grid;gap:2px">
+        <?php foreach ($orderItems as $it): $adds = json_decode((string) $it['addons'], true) ?: []; ?>
+          <span><?= (int) $it['qty'] ?> × <?= h($it['size_name']) ?> · <?= h(t($it['fit_mode'] === 'fit' ? 'track.fit' : 'track.fill')) ?><?php foreach ($adds as $a): ?> · <?= h(mb_strtoupper($addonName($a))) ?><?php endforeach; ?> — <?= vnd((int) $it['line_total']) ?></span>
+        <?php endforeach; ?>
+      </span></div>
+      <?php if ((int) $o['discount'] > 0 || (int) $o['ship_fee'] > 0): ?>
+      <div><span><?= h(t('track.subtotal')) ?></span><span><?= vnd((int) $o['subtotal']) ?></span></div>
+      <?php endif; ?>
+      <?php if ((int) $o['discount'] > 0): ?><div><span><?= h(t('track.discount', ['c' => (string) $o['coupon_code']])) ?></span><span>−<?= vnd((int) $o['discount']) ?></span></div><?php endif; ?>
+      <?php if ((int) $o['ship_fee'] > 0): ?><div><span><?= h(t('track.ship_fee')) ?></span><span><?= vnd((int) $o['ship_fee']) ?></span></div><?php endif; ?>
+<?php
+$itemsKv = (string) ob_get_clean();
 $hold = $o['expires_at'] ? max(0, strtotime($o['expires_at']) - $now->getTimestamp()) : 0;
 ?>
 <div class="narrow" id="track" data-track="<?= h($o['track_token']) ?>" data-status="<?= h($st) ?>" data-hold="<?= (int) $hold ?>">
@@ -23,7 +46,7 @@ $hold = $o['expires_at'] ? max(0, strtotime($o['expires_at']) - $now->getTimesta
     <span class="mono" style="flex-grow:1;font-weight:600;font-size:15px" data-testid="code"><?= h($code) ?></span>
     <?php if ($st === 'pending'): ?>
       <span class="chip" aria-live="off"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/></svg><span id="countdown"><?= sprintf('%02d:%02d', intdiv($hold, 60), $hold % 60) ?></span></span>
-    <?php elseif (in_array($st, ['paid', 'printing', 'ready', 'done'], true)): ?>
+    <?php elseif (in_array($st, ['paid', 'printing', 'printed', 'ready', 'shipping', 'done'], true)): ?>
       <span class="chip ok"><?= h(t('track.paid_badge')) ?></span>
     <?php endif; ?>
   </div>
@@ -54,6 +77,7 @@ $hold = $o['expires_at'] ? max(0, strtotime($o['expires_at']) - $now->getTimesta
     <p class="notice info"><?= h(t('pay.keep_content', ['c' => $o['code']])) ?></p>
   </section>
   <?php endif; ?>
+  <section class="panel"><div class="kv"><?= $itemsKv ?><div><span><?= h(t('track.total')) ?></span><span style="font-weight:600"><?= vnd($o['total']) ?></span></div></div></section>
   <p class="hint" style="text-align:center;margin-top:20px" role="status"><span class="dot" style="background:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)"></span><?= h(t('pay.waiting')) ?></p>
 
 <?php elseif ($st === 'expired'): ?>
@@ -67,7 +91,8 @@ $hold = $o['expires_at'] ? max(0, strtotime($o['expires_at']) - $now->getTimesta
 <?php else: ?>
   <?php
     $flow = ['pending', 'paid', 'printing', 'ready', 'done'];
-    $pos = array_search($st === 'review' ? 'pending' : $st, $flow, true);
+    $map = ['review' => 'pending', 'pending_cash' => 'pending', 'printed' => 'printing', 'shipping' => 'ready'];
+    $pos = array_search($map[$st] ?? $st, $flow, true);
     $headline = $st === 'ready' && $o['method'] === 'ship' ? t('st.ready_ship') : t('st.' . $st);
   ?>
   <section class="status-h">
@@ -82,7 +107,23 @@ $hold = $o['expires_at'] ? max(0, strtotime($o['expires_at']) - $now->getTimesta
     <?php if ($st === 'cancelled'): ?><p class="notice err"><?= h(t('track.cancelled_body')) ?></p><?php endif; ?>
   </section>
 
-  <?php if ($slot && in_array($st, ['paid', 'printing', 'ready', 'review'], true)): ?>
+  <?php if ($due > 0): ?>
+  <section class="panel" data-testid="due">
+    <h2><?= h(t('track.due_title')) ?> · <?= vnd($due) ?></h2>
+    <p class="muted" style="margin:0"><?= h(t('track.due_body', ['p' => vnd($due)])) ?></p>
+    <?php if ($dueQr): ?>
+    <div class="qrcard">
+      <div class="qrframe"><canvas id="qr" width="196" height="196" data-payload="<?= h($dueQr) ?>" role="img" aria-label="VietQR"></canvas><i class="c c1"></i><i class="c c2"></i><i class="c c3"></i><i class="c c4"></i></div>
+    </div>
+    <?php endif; ?>
+    <div class="rows">
+      <div class="r"><div><span class="label"><?= h(t('pay.account')) ?></span><span class="v mono"><?= h(Settings::get('bank_account')) ?> · <?= h(Settings::get('bank_name')) ?></span></div></div>
+      <div class="r"><div><span class="label"><?= h(t('pay.content')) ?></span><span class="v mono"><?= h($o['code']) ?></span></div><button type="button" class="copy" data-copy="<?= h($o['code']) ?>"><?= h(t('pay.copy')) ?></button></div>
+    </div>
+  </section>
+  <?php endif; ?>
+
+  <?php if ($slot && in_array($st, ['paid', 'printing', 'printed', 'ready', 'shipping', 'review', 'pending_cash'], true)): ?>
   <section class="eta">
     <div style="display:grid;gap:4px">
       <span class="label"><?= h(t($o['method'] === 'ship' ? 'track.deliver_at' : 'track.ready_at')) ?></span>
@@ -106,7 +147,7 @@ $hold = $o['expires_at'] ? max(0, strtotime($o['expires_at']) - $now->getTimesta
         }
         if ($items && !in_array($st, ['done', 'cancelled'], true)) {
             $items[count($items) - 1]['cls'] = 'now';
-            if (in_array($st, ['paid', 'printing', 'review'], true)) {
+            if (in_array($st, ['paid', 'printing', 'printed', 'review', 'pending_cash'], true)) {
                 $items[] = ['time' => $slot ? '~' . $slot->format('H:i') : '', 'title' => t('ev.next_ready'), 'sub' => '', 'cls' => 'next'];
             }
             $items[] = ['time' => '—', 'title' => t('ev.next_done'), 'sub' => '', 'cls' => 'next'];
@@ -126,7 +167,7 @@ $hold = $o['expires_at'] ? max(0, strtotime($o['expires_at']) - $now->getTimesta
     <div class="thumbs"><?php foreach (array_slice($photos, 0, 12) as $p): if ($p['file'] === '') continue; ?><img src="/api/thumb/<?= h($o['track_token']) ?>/<?= (int) $p['id'] ?>" alt="" loading="lazy"><?php endforeach; ?></div>
     <?php endif; ?>
     <div class="kv">
-      <div><span><?= h(t('track.photos')) ?></span><span><?= h($sizeLine) ?> · <?= h(t($o['fit_mode'] === 'fit' ? 'track.fit' : 'track.fill')) ?><?= $o['laminate'] ? ' · ' . h(t('track.laminated')) : '' ?></span></div>
+<?= $itemsKv ?>
       <div><span><?= h(t('track.receive')) ?></span><span><?= h($o['method'] === 'ship' ? t('track.ship', ['zone' => $o['zone_name']]) : t('track.pickup')) ?><?= $slot ? ' · ' . h($slot->format('H:i d/m')) : '' ?></span></div>
       <div><span><?= h(t('track.total')) ?></span><span style="font-weight:600"><?= vnd($o['total']) ?></span></div>
     </div>
@@ -139,7 +180,7 @@ $hold = $o['expires_at'] ? max(0, strtotime($o['expires_at']) - $now->getTimesta
       <?php if ($phone): ?><a class="btn ghost" href="tel:<?= h(preg_replace('/[^\d+]/', '', $phone)) ?>"><?= h(t('track.call')) ?></a><?php endif; ?>
     </div>
     <p class="hint" style="text-align:center;margin:8px 0 0"><?= h(t('track.link_note')) ?></p>
-    <?php if (in_array($st, ['paid', 'printing', 'ready', 'done'], true)): ?><a href="/dat-in" style="text-align:center;font-weight:600;font-size:14px;min-height:44px;display:flex;align-items:center;justify-content:center"><?= h(t('track.more')) ?></a><?php endif; ?>
+    <?php if (in_array($st, ['paid', 'printing', 'printed', 'ready', 'shipping', 'done'], true)): ?><a href="/dat-in" style="text-align:center;font-weight:600;font-size:14px;min-height:44px;display:flex;align-items:center;justify-content:center"><?= h(t('track.more')) ?></a><?php endif; ?>
   </section>
 </div>
 <script src="<?= asset('vendor/qrcode.js') ?>" defer></script>

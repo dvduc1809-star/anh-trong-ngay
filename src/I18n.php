@@ -6,6 +6,8 @@ namespace App;
 final class I18n
 {
     public const LANGS = ['vi', 'en'];
+    /** Ngôn ngữ của dữ liệu danh mục (tên khổ, tuỳ chọn…): đủ 5 ngôn ngữ ngay cả khi giao diện chưa bật hết. */
+    public const ALL_LANGS = ['vi', 'en', 'zh', 'ru', 'ko'];
     private static string $lang = 'vi';
     private static array $dict = [];
 
