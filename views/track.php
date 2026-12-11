@@ -1,5 +1,6 @@
 <?php
 use App\Catalog;
+use App\I18n;
 use App\Orders;
 use App\Settings;
 
@@ -11,8 +12,9 @@ $dayWord = function (?DateTimeImmutable $d) use ($now, $today): string {
     if (!$d) return '';
     if ($d->format('Y-m-d') === $today) return t('track.today');
     if ($d->format('Y-m-d') === $now->modify('+1 day')->format('Y-m-d')) return t('track.tomorrow');
-    return $d->format('d/m');
+    return I18n::date($d, 'daymonth');
 };
+$hm = fn (DateTimeImmutable $d): string => I18n::time($d);
 $zalo = Settings::get('shop_zalo');
 $phone = Settings::get('shop_phone');
 $sizeLine = t('track.prints', ['n' => $o['qty_total'], 'size' => (string) $o['summary']]);
@@ -57,7 +59,7 @@ $hold = $o['expires_at'] ? max(0, strtotime($o['expires_at']) - $now->getTimesta
   <section class="pay-amount">
     <span class="label"><?= h(t('pay.amount')) ?></span>
     <b data-testid="amount"><?= vnd($o['total']) ?></b>
-    <span class="label" style="letter-spacing:.02em"><?= h($code) ?> · <?= h($sizeLine) ?> · <?= h($o['method'] === 'ship' ? t('js.slot_ship') : t('js.slot_pickup')) ?> <?= $slot ? h($slot->format('H:i')) : '' ?></span>
+    <span class="label" style="letter-spacing:.02em"><?= h($code) ?> · <?= h($sizeLine) ?> · <?= h($o['method'] === 'ship' ? t('js.slot_ship') : t('js.slot_pickup')) ?> <?= $slot ? h($dayWord($slot) . ' ' . $hm($slot)) : '' ?></span>
   </section>
   <?php if ($qr): ?>
   <section class="qrcard">
@@ -92,7 +94,7 @@ $hold = $o['expires_at'] ? max(0, strtotime($o['expires_at']) - $now->getTimesta
 <?php else: ?>
   <?php
     $flow = $o['method'] === 'ship' ? ['pending', 'paid', 'printing', 'printed', 'ready', 'shipping', 'done'] : ['pending', 'paid', 'printing', 'printed', 'ready', 'done'];
-    $pos = array_search($st === 'review' ? 'pending' : $st, $flow, true);
+    $pos = array_search(in_array($st, ['review', 'pending_cash'], true) ? 'pending' : $st, $flow, true);
     $headline = $st === 'ready' && $o['method'] === 'ship' ? t('st.ready_ship') : t('st.' . $st);
   ?>
   <section class="status-h">
@@ -107,6 +109,14 @@ $hold = $o['expires_at'] ? max(0, strtotime($o['expires_at']) - $now->getTimesta
     <?php if ($st === 'cancelled'): ?><p class="notice err"><?= h(t('track.cancelled_body')) ?></p><?php endif; ?>
   </section>
 
+  <?php if ($st === 'pending_cash'): ?>
+  <section class="pay-cash" data-testid="cash-due">
+    <span class="label"><?= h(t('track.cash_due')) ?></span>
+    <b class="amt"><?= vnd($o['total']) ?></b>
+    <p style="margin:0"><?= h(t('track.cash_body', ['time' => $slot ? $dayWord($slot) . ' ' . $hm($slot) : '', 'address' => Settings::get('shop_address')])) ?></p>
+  </section>
+  <?php endif; ?>
+
   <?php if ($qr && $due > 0): ?>
   <section class="qrcard" data-testid="topup">
     <span class="label"><?= h(t('track.topup_title')) ?></span>
@@ -116,11 +126,11 @@ $hold = $o['expires_at'] ? max(0, strtotime($o['expires_at']) - $now->getTimesta
   </section>
   <?php endif; ?>
 
-  <?php if ($slot && in_array($st, ['paid', 'printing', 'printed', 'ready', 'shipping', 'review'], true)): ?>
+  <?php if ($slot && in_array($st, ['paid', 'printing', 'printed', 'ready', 'shipping', 'review', 'pending_cash'], true)): ?>
   <section class="eta">
     <div style="display:grid;gap:4px">
       <span class="label"><?= h(t($o['method'] === 'ship' ? 'track.deliver_at' : 'track.ready_at')) ?></span>
-      <b><?= h($slot->format('H:i')) ?></b>
+      <b><?= h($slot->format('H:i')) ?></b><?php if (I18n::lang() !== 'vi'): ?><span class="label"><?= h(t('js.vn_time')) ?></span><?php endif; ?>
     </div>
     <div style="display:grid;gap:4px;text-align:right;font-size:13px" class="muted">
       <span style="color:var(--ink);font-weight:600"><?= h($dayWord($slot)) ?> · <?= h($o['method'] === 'ship' ? ($o['zone_name'] ?? '') : t('track.pickup')) ?></span>
@@ -140,7 +150,7 @@ $hold = $o['expires_at'] ? max(0, strtotime($o['expires_at']) - $now->getTimesta
         }
         if ($logItems && !in_array($st, ['done', 'cancelled'], true)) {
             $logItems[count($logItems) - 1]['cls'] = 'now';
-            if (in_array($st, ['paid', 'printing', 'printed', 'review'], true)) {
+            if (in_array($st, ['paid', 'printing', 'printed', 'review', 'pending_cash'], true)) {
                 $logItems[] = ['time' => $slot ? '~' . $slot->format('H:i') : '', 'title' => t('ev.next_ready'), 'sub' => '', 'cls' => 'next'];
             }
             $logItems[] = ['time' => '—', 'title' => t('ev.next_done'), 'sub' => '', 'cls' => 'next'];
@@ -159,10 +169,16 @@ $hold = $o['expires_at'] ? max(0, strtotime($o['expires_at']) - $now->getTimesta
     <?= $itemsHtml ?>
     <div class="kv">
       <div><span><?= h(t('track.photos')) ?></span><span><?= h($sizeLine) ?></span></div>
-      <div><span><?= h(t('track.receive')) ?></span><span><?= h($o['method'] === 'ship' ? t('track.ship', ['zone' => $o['zone_name']]) : t('track.pickup')) ?><?= $slot ? ' · ' . h($slot->format('H:i d/m')) : '' ?></span></div>
+      <div><span><?= h(t('track.receive')) ?></span><span><?= h($o['method'] === 'ship' ? t('track.ship', ['zone' => $o['zone_name']]) : t('track.pickup')) ?><?= $slot ? ' · ' . h($dayWord($slot) . ' ' . $hm($slot)) : '' ?></span></div>
       <?php if ((int) $o['discount'] + (int) $o['ship_discount'] > 0): ?><div><span><?= h(t('track.discount')) ?></span><span><?= h((string) $o['coupon_code']) ?> · −<?= vnd((int) $o['discount'] + (int) $o['ship_discount']) ?></span></div><?php endif; ?>
       <div><span><?= h(t('track.total')) ?></span><span style="font-weight:600"><?= vnd($o['total']) ?></span></div>
     </div>
+    <?php if ($receipt): ?>
+    <div class="two" style="margin-top:12px">
+      <a class="btn ghost" href="/don/<?= h($o['track_token']) ?>/bien-nhan?lang=<?= h(I18n::lang()) ?>" data-testid="receipt-link"><?= h(t('rc.view')) ?></a>
+      <a class="btn ghost" href="/don/<?= h($o['track_token']) ?>/bien-nhan.pdf?lang=<?= h(I18n::lang()) ?>"><?= h(t('rc.download')) ?></a>
+    </div>
+    <?php endif; ?>
   </section>
 <?php endif; ?>
 

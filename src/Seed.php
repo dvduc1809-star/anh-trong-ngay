@@ -31,6 +31,40 @@ final class Seed
         if (Schema::hasTable($pdo, 'printers')) {
             self::printer($pdo);
         }
+        if (Schema::hasColumn($pdo, 'zones', 'names')) {
+            self::translations($pdo);
+        }
+    }
+
+    /** Tên khu vực giao mặc định (database/seed.sql) bằng 4 ngôn ngữ còn lại. */
+    public const ZONE_NAMES = [
+        'Trung tâm thành phố' => ['en' => 'City centre', 'zh' => '市中心', 'ru' => 'Центр города', 'ko' => '시내 중심'],
+        'Bắc sông Cái, phía Nam thành phố' => ['en' => 'North of the Cai River, south of the city', 'zh' => '盖河以北、城南', 'ru' => 'Север реки Кай, юг города', 'ko' => '까이강 북쪽, 시 남부'],
+        'Diên Khánh, Cam Lâm' => ['en' => 'Dien Khanh, Cam Lam', 'zh' => '延庆、甘林', 'ru' => 'Зьенкхань, Камлам', 'ko' => '디엔칸, 깜람'],
+    ];
+
+    /** Mô tả ngắn của loại sản phẩm (SPEC 11: mô tả sản phẩm đủ 5 ngôn ngữ). */
+    public const PRODUCT_DESCS = [
+        'print' => ['vi' => 'In ảnh từ điện thoại trên giấy ảnh bóng, mực 6 màu, lấy trong ngày.', 'en' => 'Photos from your phone printed on glossy photo paper with 6-colour ink, ready the same day.', 'zh' => '手机照片用6色墨水打印在光面相纸上，当天可取。', 'ru' => 'Печать фото с телефона на глянцевой фотобумаге, 6-цветные чернила, готово в тот же день.', 'ko' => '휴대폰 사진을 6색 잉크로 유광 인화지에 인화, 당일 수령.'],
+        'id_photo' => ['vi' => 'Ảnh thẻ đúng cỡ hồ sơ, visa, hộ chiếu, nền trắng hoặc xanh.', 'en' => 'ID photos in the right size for documents, visas and passports, on a white or blue background.', 'zh' => '证件照，符合各类证件、签证、护照尺寸，白底或蓝底。', 'ru' => 'Фото на документы, визу и паспорт нужного размера, белый или голубой фон.', 'ko' => '서류·비자·여권 규격 증명사진, 흰색 또는 파란색 배경.'],
+        'polaroid' => ['vi' => 'Ảnh kiểu Polaroid có viền trắng và dòng chú thích.', 'en' => 'Polaroid-style prints with a white frame and a caption.', 'zh' => '拍立得风格照片，白边并可加文字。', 'ru' => 'Фото в стиле полароид с белой рамкой и подписью.', 'ko' => '흰 테두리와 문구가 들어간 폴라로이드 스타일 사진.'],
+        'collage' => ['vi' => 'Ghép nhiều ảnh vào một tấm theo bố cục có sẵn.', 'en' => 'Several photos combined on one print using ready-made layouts.', 'zh' => '用现成版式把多张照片拼在一张上。', 'ru' => 'Несколько фото на одном отпечатке по готовым шаблонам.', 'ko' => '준비된 레이아웃으로 여러 사진을 한 장에.'],
+        'sticker' => ['vi' => 'Sticker ảnh in trên decal, cắt tròn, vuông hoặc theo hình.', 'en' => 'Photo stickers printed on vinyl, cut round, square or to shape.', 'zh' => '照片贴纸，印在不干胶上，可切圆形、方形或异形。', 'ru' => 'Фотонаклейки на виниле: круглые, квадратные или по контуру.', 'ko' => '데칼에 인쇄한 사진 스티커, 원형·사각·모양 컷.'],
+    ];
+
+    /** Bản dịch mặc định (giai đoạn 5). Chỉ điền ô còn trống, không ghi đè thứ chủ tiệm đã sửa. */
+    public static function translations(PDO $pdo): void
+    {
+        $st = $pdo->prepare('UPDATE zones SET names = ? WHERE name = ? AND (names IS NULL OR names = \'\')');
+        foreach (self::ZONE_NAMES as $vi => $names) {
+            $st->execute([json_encode($names, JSON_UNESCAPED_UNICODE), $vi]);
+        }
+        if (Schema::hasColumn($pdo, 'product_types', 'descs')) {
+            $st = $pdo->prepare('UPDATE product_types SET descs = ? WHERE code = ? AND (descs IS NULL OR descs = \'\')');
+            foreach (self::PRODUCT_DESCS as $code => $d) {
+                $st->execute([json_encode($d, JSON_UNESCAPED_UNICODE), $code]);
+            }
+        }
     }
 
     public static function productTypes(PDO $pdo): void

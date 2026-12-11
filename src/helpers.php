@@ -2,7 +2,6 @@
 declare(strict_types=1);
 
 use App\I18n;
-use App\Pricing;
 
 function h(mixed $s): string
 {
@@ -16,12 +15,12 @@ function t(string $key, array $vars = []): string
 
 function vnd(int|string $n): string
 {
-    return Pricing::vnd((int) $n, I18n::lang());
+    return I18n::vnd((int) $n);
 }
 
 function num(int|string $n): string
 {
-    return I18n::lang() === 'vi' ? number_format((int) $n, 0, ',', '.') : number_format((int) $n, 0, '.', ',');
+    return I18n::num((int) $n);
 }
 
 function asset(string $path): string

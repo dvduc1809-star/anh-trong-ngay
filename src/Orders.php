@@ -11,7 +11,7 @@ final class Orders
     public const TRANSITIONS = [
         'draft' => ['pending', 'pending_cash'],
         'pending' => ['paid', 'review', 'expired', 'cancelled'],
-        'pending_cash' => ['paid', 'cancelled'],
+        'pending_cash' => ['paid', 'done', 'cancelled'],
         'expired' => ['paid', 'review', 'cancelled'],
         'review' => ['paid', 'cancelled'],
         'paid' => ['printing', 'cancelled'],
@@ -200,7 +200,8 @@ final class Orders
         if (Settings::get('accepting') !== '1') {
             throw new HttpException(503, 'not_accepting');
         }
-        if (!Settings::bankReady()) {
+        $pay = ($in['pay'] ?? 'bank') === 'cash' ? 'cash' : 'bank';
+        if ($pay === 'bank' && !Settings::bankReady()) {
             throw new HttpException(503, 'payment_not_configured');
         }
         $photos = self::photosById((int) $order['id']);
@@ -237,16 +238,32 @@ final class Orders
         if (mb_strlen($note) > 500) {
             $errors['note'] = 'too_long';
         }
+        // Liên hệ thêm (SPEC 3.7): email không bắt buộc, ứng dụng liên lạc + ID
+        $email = Contact::email((string) ($in['email'] ?? ''));
+        if ($email === false) {
+            $errors['email'] = 'invalid';
+            $email = null;
+        }
+        $app = Contact::app((string) ($in['contact_app'] ?? ''), (string) ($in['contact_id'] ?? ''));
+        if ($app['error'] !== null) {
+            $errors['contact'] = $app['error'];
+        }
         $quote = Cart::quote($items, (string) ($in['coupon'] ?? ''), $phone, $zone ? (int) $zone['fee'] : null);
         if ($quote['coupon'] !== null && !$quote['coupon']['ok']) {
             $errors['coupon'] = (string) $quote['coupon']['reason'];
+        }
+        if ($pay === 'cash' && $method !== '') {
+            $why = Cash::eligible($method, (int) $quote['pricing']['total'], $phone);
+            if ($why !== null) {
+                $errors['pay'] = $why;
+            }
         }
         $slot = (string) ($in['slot'] ?? '');
         if (!Schedule::isValid($slot, Schedule::current(max(1, $quote['sheets'])))) {
             $errors['slot'] = 'unavailable';
         }
         // Giữ thứ tự lỗi giống v1 để giao diện cuộn tới ô lỗi đầu tiên
-        $orderKeys = ['size', 'lines', 'photos', 'method', 'zone', 'address', 'slot', 'name', 'phone', 'note', 'coupon'];
+        $orderKeys = ['size', 'lines', 'photos', 'method', 'zone', 'address', 'slot', 'name', 'phone', 'email', 'contact', 'note', 'coupon', 'pay'];
         uksort($errors, fn ($a, $b) => array_search($a, $orderKeys, true) <=> array_search($b, $orderKeys, true));
         if ($errors) {
             return ['order' => $order, 'errors' => $errors];
@@ -254,7 +271,10 @@ final class Orders
 
         $p = $quote['pricing'];
         $couponRow = $quote['couponRow'];
-        $result = Db::tx(function () use ($order, $items, $photos, $p, $quote, $couponRow, $method, $zone, $address, $slot, $name, $phone, $note): array {
+        $status = $pay === 'cash' ? 'pending_cash' : 'pending';
+        // Ngôn ngữ của khách lúc chốt đơn (khách có thể đổi ngôn ngữ giữa chừng): dùng cho thông báo, biên nhận
+        $lang = I18n::valid($in['lang'] ?? null) ? (string) $in['lang'] : (string) $order['lang'];
+        $result = Db::tx(function () use ($order, $items, $photos, $p, $quote, $couponRow, $method, $zone, $address, $slot, $name, $phone, $note, $email, $app, $pay, $status, $lang): array {
             $locked = Db::one('SELECT * FROM orders WHERE id = ? FOR UPDATE', [$order['id']]);
             if ($locked['status'] !== 'draft') {
                 throw new HttpException(409, 'already_submitted');
@@ -280,22 +300,26 @@ final class Orders
             $n = (int) Db::value('SELECT LAST_INSERT_ID()');
             $code = 'IA' . str_pad((string) $n, 4, '0', STR_PAD_LEFT);
             $now = Clock::now();
+            $slotAt = new \DateTimeImmutable($slot . ':00');
             Db::run(
-                'UPDATE orders SET code = ?, status = ?, name = ?, phone = ?, note = ?, method = ?, zone_id = ?, zone_name = ?, address = ?,
+                'UPDATE orders SET code = ?, status = ?, lang = ?, name = ?, phone = ?, email = ?, contact_app = ?, contact_id = ?, note = ?, method = ?,
+                 zone_id = ?, zone_name = ?, address = ?,
                  slot_at = ?, qty_total = ?, sheets = ?, summary = ?, subtotal = ?, coupon_code = ?, discount = ?, ship_fee = ?, ship_discount = ?,
-                 total = ?, expires_at = ?, submitted_at = ?, updated_at = ? WHERE id = ?',
+                 total = ?, pay_method = ?, print_after = ?, expires_at = ?, submitted_at = ?, updated_at = ? WHERE id = ?',
                 [
-                    $code, 'pending', $name, $phone, $note !== '' ? $note : null, $method, $zone['id'] ?? null, $zone['name'] ?? null,
+                    $code, $status, $lang, $name, $phone, $email, $app['app'], $app['id'], $note !== '' ? $note : null, $method,
+                    $zone['id'] ?? null, $zone['name'] ?? null,
                     $address !== '' ? $address : null, $slot . ':00', $p['qty'], min(65535, $quote['sheets']), Cart::summary($items), $p['subtotal'],
-                    $couponRow['code'] ?? null, $p['discount'], $p['ship_fee'], $p['ship_discount'], $p['total'],
-                    Clock::sql($now->modify('+' . max(1, Settings::int('hold_minutes')) . ' minutes')),
+                    $couponRow['code'] ?? null, $p['discount'], $p['ship_fee'], $p['ship_discount'], $p['total'], $pay,
+                    $pay === 'cash' ? Clock::sql(Cash::printAfter(Cash::policy(), Settings::int('cash_print_before_min'), $now, $slotAt)) : null,
+                    $pay === 'cash' ? null : Clock::sql($now->modify('+' . max(1, Settings::int('hold_minutes')) . ' minutes')),
                     Clock::sql($now), Clock::sql($now), $order['id'],
                 ]
             );
             if ($couponRow !== null) {
                 Coupons::hold((int) $couponRow['id'], (int) $order['id'], (string) $phone, $p['discount'] + $p['ship_discount']);
             }
-            self::event((int) $order['id'], 'draft', 'pending', 'khách');
+            self::event((int) $order['id'], 'draft', $status, 'khách');
             return ['errors' => []];
         });
         if ($result['errors']) {
@@ -303,9 +327,15 @@ final class Orders
         }
         $after = self::find((int) $order['id']);
         if ((int) $after['total'] === 0) {
-            // Mã giảm giá 100%: không có gì để chuyển khoản, đơn được xác nhận luôn
-            $after = self::transition((int) $order['id'], 'paid', 'hệ thống', 'Đơn 0đ (giảm giá toàn bộ)');
+            // Mã giảm giá 100%: không có gì để thu, đơn được xác nhận luôn
+            $after = self::transition((int) $order['id'], 'paid', 'hệ thống', 'Đơn 0 ₫ (giảm giá toàn bộ)');
             Telegram::orderPaid($after);
+        } elseif ($status === 'pending_cash') {
+            if ($after['print_after'] !== null && $after['print_after'] <= Clock::sql()) {
+                Cash::release((int) $after['id']);
+                $after = self::find((int) $order['id']);
+            }
+            Telegram::cashOrder($after);
         }
         return ['order' => $after, 'errors' => []];
     }

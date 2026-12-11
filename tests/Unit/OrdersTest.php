@@ -290,7 +290,7 @@ test('SPEC 2 · chủ tiệm sửa đơn đã trả tiền: tính lại giá, c�
     eq(10000, (int) $x['total']);
     eq('1×13×18', $x['summary']);
     eq(5000, Orders::amountDue($x));
-    ok(str_contains((string) $x['review_note'], 'cần thu thêm 5.000đ'));
+    ok(str_contains((string) $x['review_note'], "cần thu thêm 5.000\u{a0}₫"));
     $ev = Orders::events((int) $o['id']);
     ok(str_contains((string) end($ev)['note'], 'Khách nhờ đổi sang 13×18'), 'lịch sử ghi lý do');
     eq('topup', App\Payments::record('sepay', 'T2', 5000, 'IA0001 TRA THEM')['result']);

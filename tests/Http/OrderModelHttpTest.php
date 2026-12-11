@@ -54,7 +54,7 @@ test('đơn nhiều khổ qua HTTP: trang theo dõi liệt kê từng dòng, adm
     ]]);
     eq(200, $r['status'], $r['body']);
     $page = req('GET', "/don/$tr")['body'];
-    ok(str_contains($page, '22.000đ'), 'tổng 2×5.000 + 1×(10.000 + 2.000)');
+    ok(str_contains($page, "22.000\u{a0}₫"), 'tổng 2×5.000 + 1×(10.000 + 2.000)');
     eq(2, substr_count($page, '<div class="it">'), 'hai dòng');
     ok(str_contains($page, '13×18 × 1') && str_contains($page, 'Ép plastic'));
     $jar = admin_jar();
@@ -159,7 +159,7 @@ test('admin sửa đơn và ghi hoàn tiền (chủ tiệm)', function () {
     eq(23000, (int) $o['total']);
     eq('1×6×9, 2×13×18', $o['summary'], 'tóm tắt theo thứ tự khổ');
     $track = req('GET', "/don/$tr")['body'];
-    ok(str_contains($track, 'data-testid="topup"') && str_contains($track, '13.000đ'), 'khách thấy QR trả thêm 13.000');
+    ok(str_contains($track, 'data-testid="topup"') && str_contains($track, "13.000\u{a0}₫"), 'khách thấy QR trả thêm 13.000');
     eq('topup', App\Payments::record('sepay', 'X2', 13000, 'IA0001')['result']);
     // giảm bớt → hoàn tiền
     $items = Orders::items($id);

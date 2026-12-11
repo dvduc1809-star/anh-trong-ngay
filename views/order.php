@@ -11,7 +11,7 @@
       <em class="on" data-s="1"><?= h(t('js.step_photos')) ?></em><em data-s="2"><?= h(t('js.step_receive')) ?></em><em><?= h(t('js.step_pay')) ?></em>
     </div>
 
-    <noscript><p class="notice">Vui lòng bật JavaScript để đặt in. · Please enable JavaScript to place an order.</p></noscript>
+    <noscript><p class="notice"><?= h(t('noscript')) ?></p></noscript>
     <?php if (!empty($notice)): ?>
       <p class="notice<?= $notice['closed'] ? ' err' : '' ?>" role="status" style="margin-bottom:12px"><?= h($notice['closed'] ? t('home.closed_today') : t('home.hours_today', ['open' => $notice['open'], 'close' => $notice['close']])) ?><?= $notice['note'] ? ' · ' . h($notice['note']) : '' ?></p>
     <?php endif; ?>
@@ -127,11 +127,41 @@
           <span class="hint"><?= h(t('js.phone_hint')) ?></span>
           <span class="msg" hidden></span>
         </label>
+        <label class="field" id="fEmail">
+          <span class="label"><?= h(t('js.email')) ?></span>
+          <input class="input" id="email" type="email" maxlength="160" autocomplete="email" inputmode="email" data-testid="email">
+          <span class="hint"><?= h(t('js.email_hint')) ?></span>
+          <span class="msg" hidden></span>
+        </label>
+        <div class="field" id="fApp">
+          <span class="label" id="appLabel"><?= h(t('js.contact_app')) ?></span>
+          <div class="contact-app">
+            <select class="input" id="contactApp" aria-labelledby="appLabel" data-testid="contact-app"><option value=""><?= h(t('js.app_none')) ?></option></select>
+            <input class="input" id="contactId" maxlength="80" autocomplete="off" placeholder="<?= h(t('js.app_id_ph')) ?>" aria-label="<?= h(t('js.app_id')) ?>" data-testid="contact-id" disabled>
+          </div>
+          <span class="msg" hidden></span>
+        </div>
         <label class="field" id="fNote">
           <span class="label"><?= h(t('js.note')) ?></span>
           <textarea class="textarea" id="note" maxlength="500" placeholder="<?= h(t('js.note_ph')) ?>"></textarea>
           <span class="msg" hidden></span>
         </label>
+      </div>
+
+      <div class="panel" id="payBox" hidden>
+        <h2><?= h(t('js.pay_title')) ?></h2>
+        <div class="methods" role="radiogroup" aria-label="<?= h(t('js.pay_title')) ?>">
+          <button type="button" class="method" id="payBank" role="radio" aria-checked="true" data-testid="pay-bank">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM18 18h3v3"/></svg>
+            <b><?= h(t('js.pay_bank')) ?></b><small><?= h(t('js.pay_bank_sub')) ?></small>
+          </button>
+          <button type="button" class="method" id="payCash" role="radio" aria-checked="false" data-testid="pay-cash">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="1.5"/><circle cx="12" cy="12" r="2.6"/><path d="M6 9.5v5M18 9.5v5"/></svg>
+            <b><?= h(t('js.pay_cash')) ?></b><small id="payCashSub"><?= h(t('js.pay_cash_sub')) ?></small>
+          </button>
+        </div>
+        <p class="notice info cash-note" data-testid="cash-tourist"><?= h(t('js.cash_tourist')) ?></p>
+        <p class="field"><span class="msg" id="errPay" hidden></span></p>
       </div>
     </section>
 

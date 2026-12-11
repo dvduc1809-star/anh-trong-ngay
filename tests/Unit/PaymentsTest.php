@@ -37,7 +37,7 @@ test('T07 · chuyển thiếu → cần kiểm, không tự in', function () {
     eq('review', hook(['id' => 2, 'transferAmount' => 4000, 'content' => 'IA0001'])['body']['result']);
     $x = Orders::find((int) $o['id']);
     eq('review', $x['status']);
-    ok(str_contains((string) $x['review_note'], '4.000đ / cần 5.000đ'));
+    ok(str_contains((string) $x['review_note'], "4.000\u{a0}₫ / cần 5.000\u{a0}₫"));
 });
 
 test('T07 · chuyển thiếu rồi chuyển bù đủ → đã nhận tiền', function () {

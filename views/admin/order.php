@@ -1,6 +1,11 @@
 <?php
+use App\Cash;
+use App\Clock;
+use App\Contact;
 use App\Controllers\Admin;
 use App\Csrf;
+use App\I18n;
+use App\Settings;
 use App\Images;
 use App\Orders;
 use App\PrintFiles;
@@ -12,7 +17,10 @@ $photosGone = $photos && !array_filter($photos, fn ($p) => $p['file'] !== '');
 $due = Orders::amountDue($o);
 $next = Orders::nextStatus($o);
 $editable = $isOwner && in_array($o['status'], Orders::EDITABLE, true);
-$langs = ['vi' => 'Tiếng Việt', 'en' => 'English', 'zh' => '中文', 'ru' => 'Русский', 'ko' => '한국어'];
+$langs = I18n::NAMES;
+$isCash = ($o['pay_method'] ?? 'bank') === 'cash';
+$appLink = $o['contact_app'] ? Contact::link((string) $o['contact_app'], $o['contact_id'], (string) $o['phone']) : null;
+$noShow = Cash::noShowDue($o, Clock::now(), Settings::int('cash_noshow_hours'));
 ?>
 <div class="adm-head">
   <div style="display:grid;gap:6px">
@@ -25,10 +33,28 @@ $langs = ['vi' => 'Tiếng Việt', 'en' => 'English', 'zh' => '中文', 'ru' =>
       <a class="btn ghost sm" href="/admin/don/<?= (int) $o['id'] ?>/zip?copies=0">Zip mỗi ảnh 1 tệp</a>
       <a class="btn ghost sm" href="/admin/don/<?= (int) $o['id'] ?>/zip" data-testid="zip">Tải file in (đủ số tấm)</a>
     <?php endif; ?>
+    <?php if ($o['status'] === 'pending_cash'): ?>
+      <form method="post" action="/admin/don/<?= (int) $o['id'] ?>/trang-thai">
+        <?= Csrf::field() ?><input type="hidden" name="action" value="cash_collect"><input type="hidden" name="from" value="<?= h($o['status']) ?>">
+        <button class="btn sm" type="submit" data-testid="cash-collect">Đã nhận <?= num($o['total']) ?> ₫ tiền mặt &amp; giao ảnh</button>
+      </form>
+      <?php if ((string) $o['print_state'] === ''): ?>
+      <form method="post" action="/admin/don/<?= (int) $o['id'] ?>/trang-thai">
+        <?= Csrf::field() ?><input type="hidden" name="action" value="cash_release"><input type="hidden" name="from" value="<?= h($o['status']) ?>">
+        <button class="btn ghost sm" type="submit" data-testid="cash-release">In ngay</button>
+      </form>
+      <?php endif; ?>
+      <?php if ($noShow): ?>
+      <form method="post" action="/admin/don/<?= (int) $o['id'] ?>/trang-thai">
+        <?= Csrf::field() ?><input type="hidden" name="action" value="no_show"><input type="hidden" name="from" value="<?= h($o['status']) ?>">
+        <button class="btn ghost sm danger-t" type="submit" data-testid="no-show">Không tới nhận</button>
+      </form>
+      <?php endif; ?>
+    <?php endif; ?>
     <?php if ($next !== null): ?>
       <form method="post" action="/admin/don/<?= (int) $o['id'] ?>/trang-thai">
         <?= Csrf::field() ?><input type="hidden" name="action" value="next"><input type="hidden" name="from" value="<?= h($o['status']) ?>">
-        <button class="btn sm" type="submit" data-testid="next"<?= $next === 'paid' ? ' onclick="return confirm(\'Xác nhận đã nhận đủ ' . num($o['total']) . 'đ?\')"' : '' ?>><?= h(Admin::nextLabel($o)) ?></button>
+        <button class="btn sm" type="submit" data-testid="next"<?= $next === 'paid' ? ' onclick="return confirm(\'Xác nhận đã nhận đủ ' . num($o['total']) . ' ₫?\')"' : '' ?>><?= h(Admin::nextLabel($o)) ?></button>
       </form>
     <?php endif; ?>
   </div>
@@ -43,7 +69,10 @@ $langs = ['vi' => 'Tiếng Việt', 'en' => 'English', 'zh' => '中文', 'ru' =>
     <div class="bd kv" style="font-size:13px">
       <div><span>KHÁCH</span><span><?= h($o['name']) ?></span></div>
       <div><span>ĐIỆN THOẠI</span><span><a href="tel:<?= h($o['phone']) ?>"><?= h($o['phone']) ?></a> · <a href="https://zalo.me/<?= h(ltrim((string) $o['phone'], '+')) ?>" target="_blank" rel="noopener">Zalo</a></span></div>
+      <?php if ($o['email']): ?><div><span>EMAIL</span><span><a href="mailto:<?= h($o['email']) ?>"><?= h($o['email']) ?></a></span></div><?php endif; ?>
+      <?php if ($o['contact_app']): ?><div><span>LIÊN LẠC QUA</span><span data-testid="contact-app"><?= h(Contact::APPS[$o['contact_app']] ?? $o['contact_app']) ?> · <?php if ($appLink): ?><a href="<?= h($appLink) ?>" target="_blank" rel="noopener"><?= h($o['contact_id'] ?: $o['phone']) ?></a><?php else: ?><span class="mono"><?= h($o['contact_id'] ?: $o['phone']) ?></span> <span class="muted">(mở ứng dụng, tìm theo ID)</span><?php endif; ?></span></div><?php endif; ?>
       <div><span>NGÔN NGỮ</span><span><?= h($langs[$o['lang']] ?? $o['lang']) ?></span></div>
+      <div><span>THANH TOÁN</span><span data-testid="pay-method"><?= $isCash ? '<b>Tiền mặt khi nhận</b>' . ($o['print_after'] ? ' · in từ ' . h(date('H:i d/m', strtotime((string) $o['print_after']))) : '') : 'Chuyển khoản (VietQR)' ?></span></div>
       <div><span>CÁC KHỔ</span><span data-testid="summary"><?= h($o['summary']) ?></span></div>
       <div><span>SỐ TẤM · TỜ A4</span><span><?= (int) $o['qty_total'] ?> tấm · ~<?= (int) $o['sheets'] ?> tờ</span></div>
       <div><span>NHẬN</span><span><?= $o['method'] === 'ship' ? 'Giao · ' . h($o['zone_name']) : 'Tại tiệm' ?><?= $slot ? ' · ' . h($slot->format('H:i d/m')) : '' ?></span></div>

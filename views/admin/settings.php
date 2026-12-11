@@ -31,16 +31,22 @@ use App\Csrf;
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
             <label class="check"><input type="checkbox" name="zone[<?= (int) $z['id'] ?>][enabled]" value="1"<?= $z['enabled'] ? ' checked' : '' ?>><span class="sr">Bật khu vực</span></label>
             <input class="input sm" style="flex:1 1 180px;width:auto" name="zone[<?= (int) $z['id'] ?>][name]" value="<?= h($z['name']) ?>" maxlength="120" aria-label="Tên khu vực">
-            <label class="money" style="width:124px"><input name="zone[<?= (int) $z['id'] ?>][fee]" value="<?= num($z['fee']) ?>" inputmode="numeric" aria-label="Phí giao"><span class="muted mono">đ</span></label>
+            <label class="money" style="width:124px"><input name="zone[<?= (int) $z['id'] ?>][fee]" value="<?= num($z['fee']) ?>" inputmode="numeric" aria-label="Phí giao"><span class="muted mono">₫</span></label>
+            <?php $zn = json_decode((string) ($z['names'] ?? ''), true) ?: []; ?>
+            <details style="flex-basis:100%"><summary class="muted" style="font-size:12.5px;cursor:pointer">Tên ở 4 ngôn ngữ khác<?= count(array_filter($zn)) < 4 ? ' · còn thiếu' : '' ?></summary>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+                <?php foreach (App\Controllers\AdminCatalog::LANGS as $l => $label): ?><input class="input sm" style="flex:1 1 150px;width:auto" name="zone[<?= (int) $z['id'] ?>][names][<?= $l ?>]" value="<?= h($zn[$l] ?? '') ?>" placeholder="<?= h($label) ?>" maxlength="120" aria-label="Tên khu vực <?= h($label) ?>"><?php endforeach; ?>
+              </div>
+            </details>
           </div>
         <?php endforeach; ?>
         <span class="label">THÊM KHU VỰC</span>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <input class="input sm" style="flex:1 1 180px;width:auto" name="new_zone" placeholder="Tên khu vực" maxlength="120">
-          <label class="money" style="width:124px"><input name="new_fee" placeholder="0" inputmode="numeric" aria-label="Phí khu vực mới"><span class="muted mono">đ</span></label>
+          <label class="money" style="width:124px"><input name="new_fee" placeholder="0" inputmode="numeric" aria-label="Phí khu vực mới"><span class="muted mono">₫</span></label>
         </div>
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:14px">Miễn phí giao cho đơn từ
-          <label class="money"><input name="free_ship_from" value="<?= num($s['free_ship_from']) ?>" inputmode="numeric" aria-label="Mức miễn phí giao"><span class="muted mono">đ</span></label>
+          <label class="money"><input name="free_ship_from" value="<?= num($s['free_ship_from']) ?>" inputmode="numeric" aria-label="Mức miễn phí giao"><span class="muted mono">₫</span></label>
           <span class="muted" style="font-size:12.5px">(0 = không miễn phí)</span>
         </div>
         <div><button class="btn sm" type="submit">Lưu phí giao</button></div>
@@ -137,6 +143,38 @@ use App\Csrf;
         <div><button class="btn sm" type="submit">Lưu</button></div>
       </div>
     </form>
+
+    <?php if (App\Auth::role() === 'owner'): ?>
+    <form class="box" id="cash" method="post" action="/admin/cai-dat" data-testid="cash-settings">
+      <?= Csrf::field() ?><input type="hidden" name="section" value="cash">
+      <header><h2>Trả tiền mặt khi nhận tại tiệm</h2><span class="label"><?= ($s['cash_enabled'] ?? '0') === '1' ? 'ĐANG BẬT' : 'ĐANG TẮT' ?></span></header>
+      <div class="bd">
+        <label class="check"><input type="checkbox" name="cash_enabled" value="1"<?= ($s['cash_enabled'] ?? '0') === '1' ? ' checked' : '' ?>> Cho khách chọn trả tiền mặt (chỉ đơn nhận tại tiệm)</label>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:14px">Tổng đơn tối đa
+          <label class="money"><input name="cash_max_total" value="<?= num($s['cash_max_total'] ?? '200000') ?>" inputmode="numeric" aria-label="Tổng đơn tối đa trả tiền mặt"><span class="muted mono">₫</span></label>
+        </div>
+        <fieldset style="border:0;padding:0;margin:0;display:grid;gap:6px">
+          <legend class="label" style="margin-bottom:4px">KHI NÀO IN ĐƠN TIỀN MẶT</legend>
+          <label class="check"><input type="radio" name="cash_print_policy" value="print_now"<?= ($s['cash_print_policy'] ?? 'print_now') === 'print_now' ? ' checked' : '' ?>> In ngay khi khách đặt</label>
+          <label class="check"><input type="radio" name="cash_print_policy" value="print_before_slot"<?= ($s['cash_print_policy'] ?? '') === 'print_before_slot' ? ' checked' : '' ?>> Chỉ in trước giờ hẹn
+            <input class="input sm" style="width:80px" name="cash_print_before_min" value="<?= (int) ($s['cash_print_before_min'] ?? 60) ?>" inputmode="numeric" aria-label="Số phút in trước giờ hẹn"> phút</label>
+        </fieldset>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:14px">Quá giờ hẹn
+          <input class="input sm" style="width:70px" name="cash_noshow_hours" value="<?= (int) ($s['cash_noshow_hours'] ?? 2) ?>" inputmode="numeric" aria-label="Số giờ chờ khách"> giờ mà khách chưa tới thì được bấm "Không tới nhận" (huỷ đơn, tắt trả tiền mặt của số đó)
+        </div>
+        <div><button class="btn sm" type="submit">Lưu</button></div>
+        <?php if ($cashBlocks): ?>
+          <span class="label">SỐ ĐIỆN THOẠI BỊ TẮT TRẢ TIỀN MẶT</span>
+          <?php foreach ($cashBlocks as $b): ?>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:14px" data-testid="cash-block">
+              <span class="mono"><?= h(App\Phone::mask((string) $b['phone'])) ?></span><span class="muted"><?= h((string) $b['reason']) ?> · <?= h(date('d/m/Y', strtotime((string) $b['created_at']))) ?></span>
+              <button class="btn ghost sm" type="submit" name="unblock" value="<?= h($b['phone']) ?>" formnovalidate>Bỏ chặn</button>
+            </div>
+          <?php endforeach; ?>
+        <?php endif; ?>
+      </div>
+    </form>
+    <?php endif; ?>
 
     <form class="box" id="notify" method="post" action="/admin/cai-dat">
       <?= Csrf::field() ?><input type="hidden" name="section" value="notify">

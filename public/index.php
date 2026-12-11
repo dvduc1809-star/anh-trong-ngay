@@ -33,6 +33,11 @@ $routes = [
     ['POST', '#^/tra-cuu$#', [Site::class, 'lookup']],
     ['POST', '#^/don/([0-9a-f]{32})/in-lai$#', [Site::class, 'reorder']],
     ['POST', '#^/chia-se$#', [Site::class, 'share']],
+    ['GET', '#^/don/([0-9a-f]{32})/bien-nhan$#', [Site::class, 'receipt']],
+    ['GET', '#^/don/([0-9a-f]{32})/bien-nhan\.pdf$#', [Site::class, 'receiptPdf']],
+    ['GET', '#^/chinh-sach-rieng-tu$#', [Site::class, 'privacy']],
+    ['GET', '#^/sitemap\.xml$#', [Site::class, 'sitemap']],
+    ['GET', '#^/robots\.txt$#', [Site::class, 'robots']],
 
     ['GET', '#^/api/slots$#', [Api::class, 'slots']],
     ['POST', '#^/api/drafts$#', [Api::class, 'createDraft']],
@@ -132,5 +137,5 @@ try {
         View::send('admin/forbidden', ['title' => 'Không có quyền', 'user' => App\Auth::user(), 'flash' => null], 403, 'admin/layout');
     }
     I18n::detect();
-    View::send('error', ['title' => t('err.not_found_title'), 'status' => $e->status], $e->status);
+    View::send('error', ['title' => t('err.not_found_title'), 'status' => $e->status, 'noindex' => true], $e->status);
 }

@@ -59,6 +59,7 @@ $k = 34 / 297;
   <div class="cols">
     <section class="section prices" id="bang-gia">
       <div class="section-head"><h2><?= h(t('home.prices')) ?></h2><span class="label"><?= h(t('home.per_print')) ?></span></div>
+      <?php if ($printDesc !== ''): ?><p class="home-desc"><?= h($printDesc) ?></p><?php endif; ?>
       <?php foreach ($sizes as $s): $nm = Catalog::name($s); ?>
         <div class="row">
           <span class="glyph-box"><i class="glyph" style="width:<?= max(5, round($s['w_mm'] * $k)) ?>px;height:<?= max(7, round($s['h_mm'] * $k)) ?>px"></i></span>
