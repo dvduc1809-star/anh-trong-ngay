@@ -9,8 +9,8 @@ Mỗi phiên chat làm một giai đoạn (xem mục 5 của chỉ dẫn project
 | 3 | Ghép khổ A4, PDF in, vạch cắt, trang canh chỉnh | **Xong** (11/12/2026) — PR #3 vào nhánh giai đoạn 2 (xem lưu ý) |
 | 4 | Chất lượng ảnh: màu, cắt thông minh, chỉnh ảnh, xem trước bản in | **Xong** (11/12/2026) — PR #4 vào nhánh giai đoạn 3 (xem lưu ý) |
 | 5 | 5 ngôn ngữ, font, khách nước ngoài, trả tiền mặt | **Xong** (11/12/2026) — PR #7 vào nhánh giai đoạn 4 (xem lưu ý) |
-| 6 | Ảnh thẻ | Chưa làm — **làm tiếp theo** |
-| 7 | Polaroid, collage, sticker | Chưa làm |
+| 6 | Ảnh thẻ | **Xong** (11/12/2026) — PR #8 vào nhánh giai đoạn 5 (xem lưu ý) |
+| 7 | Polaroid, collage, sticker | Chưa làm — **làm tiếp theo** |
 | 8 | Thông báo khách + Telegram + admin tự làm mới | Chưa làm |
 | 9 | Agent in tự động + API agent | Chưa làm |
 | 10 | Admin: nhân viên, 2FA, nhật ký, đơn, hàng chờ in, khách, sản phẩm, khuyến mãi, kho, báo cáo, cài đặt | Chưa làm |
@@ -18,6 +18,39 @@ Mỗi phiên chat làm một giai đoạn (xem mục 5 của chỉ dẫn project
 | 12 | Vận hành: gói phát hành, cài/cập nhật AZDIGI, cron, sao lưu mã hoá, RUNBOOK | Chưa làm |
 | 13 | QA độc lập (không sửa code) | Chưa làm |
 | 14 | Sửa lỗi theo QA, hoàn thiện HANDOFF/ADMIN-GUIDE, báo cáo cuối | Chưa làm |
+
+---
+
+## Giai đoạn 6 · Ảnh thẻ (xong)
+
+### Đã làm (SPEC 4)
+- Migration 0011: `sizes.spec` (thông số mẫu), `order_photos.kind / src_id / meta`, `order_items.pieces`, 9 mẫu mặc định (`Seed::ID_PRESETS`, nhãn "cần kiểm tra"), cài đặt `id_keep_days` = 3, bật loại "Ảnh thẻ" một lần. Đúng trên dữ liệu mẫu v1, chạy lại được.
+- `App\IdPhoto`: thông số mẫu, hình học đặt đầu (`autoLayout`, `toOutput/fromOutput`, `measure`, `geometryChecks`, `dpi`) ↔ `idgeo.js` (ca mẫu chung `geometry.json` khoá `id_photo`); kiểm tham số khách gửi; chỉnh lại trong admin.
+- Công cụ `idphoto.js` (dùng chung khách + admin): chọn mẫu, chụp (`capture="user"`) hoặc chọn ảnh (HEIC), MediaPipe Face Landmarker + Selfie Segmenter tự host (tải khi mở, có %), tự xoay / co / đặt đầu, vạch hướng dẫn, thay nền + độ mềm mép, kéo / phóng / xoay bằng chuột, ngón tay, bàn phím, 8 cảnh báo tự động, chế độ chỉnh tay khi thiếu model / máy không chạy được. Ảnh ra đúng điểm ảnh 300 DPI.
+- API: `POST /api/drafts/{t}/id-photos` (ảnh gốc + ảnh đã xử lý + tham số, `replace` khi chỉnh lại), `GET /api/drafts/{t}/photos/{id}/file` (ảnh gốc, cần khoá bản nháp). Giỏ / giá theo bộ, ép plastic, mã giảm giá, số tờ theo số tấm (`Cart::pieces`, `Orders::pieceCount`), `orders.qty_total` = tổng số tấm.
+- Trang đặt in: khối "Ảnh thẻ" (thẻ ảnh, số bộ, ép plastic, chỉnh lại, xoá), giỏ bước 2, khôi phục sau tải lại trang, `/dat-in#anh-the` mở thẳng công cụ; trang chủ có bảng giá ảnh thẻ; trang theo dõi ghi "ẢNH THẺ · N TẤM/BỘ"; đơn chỉ có ảnh thẻ đặt được.
+- In: tấm ảnh thẻ đặt khít không phóng, phần tràn kéo dài mép (`Images::idImage`); ghép A4 có vạch cắt, in lại theo tấm, zip / PHIEU-IN ghi "N bộ × M tấm".
+- Admin: Sản phẩm & giá › **Mẫu ảnh thẻ** (thêm / sửa / kiểm tra thông số, lưu ý 5 ngôn ngữ); chi tiết đơn có ô ảnh thẻ (gốc + đã xử lý, cảnh báo); `/admin/dong/{id}/anh-the` xem cạnh nhau + mở lại công cụ (chủ tiệm, nhân viên; trước khi in, chưa có tờ in) → thay ảnh, ghi lịch sử, tạo lại file in; "Sửa đơn" không đổi mẫu của dòng ảnh thẻ; Cài đặt › số ngày giữ ảnh thẻ; Kiểm tra hệ thống báo model ảnh thẻ.
+- Dọn ảnh: ảnh thẻ xoá `id_keep_days` ngày sau khi đơn xong / huỷ (kèm file in); trang quyền riêng tư ghi rõ (5 ngôn ngữ).
+- Model: `scripts/vendor-mediapipe.sh` tải thêm `face_landmarker.task`, `selfie_segmenter.tflite`; CI Playwright và gói phát hành bắt buộc có.
+- Tài liệu: DECISIONS D-043…D-051, CHANGELOG, HANDOFF, I18N, CLAUDE.md.
+
+### Kết quả test (sandbox, PHP 8.3 + MariaDB 10.11 + Imagick)
+- `php tests/run.php`: **257 test đạt, 0 lỗi** (56.027 phép kiểm) — mới: IdPhotoTest (ca mẫu chung với JS, tự căn đúng giữa khoảng mẫu, mẫu mặc định, kiểm tham số, giỏ / giá theo bộ, chốt đơn giữ ảnh gốc, SPEC 19.6 bộ 3×4 nền trắng ghép A4 có vạch cắt + tấm không phóng + phần tràn màu nền, in lại theo tấm, xoá ảnh thẻ sớm, "In lại đơn này", admin chỉnh lại), IdPhotoHttpTest (sai khoá / sai mẫu / sai kích thước / tệp giả / tham số sai, IDOR ảnh gốc, chỉnh lại + xoá cặp + đặt đơn, tắt loại ảnh thẻ, tiếng Trung, admin chưa đăng nhập / nhân viên / chủ tiệm / CSRF / đã in, Mẫu ảnh thẻ nhân viên 403 + lỗi nhập, số ngày giữ ảnh, trang quyền riêng tư). MigratorTest kiểm thêm mẫu ảnh thẻ, loại bật, cột mới.
+- `php scripts/check-i18n.php`: OK, 5 ngôn ngữ × 381 khoá (MiscTest quét cả `idphoto.js`).
+- `npx playwright test`: **141 đạt**, 58 bỏ qua ở 5 cỡ màn hình — mới `e2e/idphoto.spec.js` (tạo bộ 3×4 + ép plastic + giỏ ở 5 cỡ; chỉnh lại sau tải lại trang + đặt đơn chỉ ảnh thẻ; tiếng Trung / Nga / Hàn ở 320 px; admin xem cạnh nhau + chỉnh lại + lưu; tự căn + tách nền trắng **bỏ qua trong sandbox vì không tải được model**, chạy ở CI), `unit.spec.js` thêm idgeo.js ↔ IdPhoto.
+- PHPStan 2.1.17 tại chỗ: không lỗi mới (2 cảnh báo "ignore không dùng" có sẵn, do khác bản với CI).
+- CI GitHub Actions (PR #8): xem mục "Kết quả CI" ngay dưới.
+
+### Kết quả CI
+- Commit 9898319 (cuối giai đoạn): **xanh toàn bộ** (PHP 8.1/8.4/8.5 + MariaDB/MySQL 8, PHPStan, khoá dịch, audit, gói phát hành, Playwright).
+- Commit e310ed4 (giữa giai đoạn): **xanh toàn bộ** — PHP 8.1/8.4/8.5 + MariaDB/MySQL 8, PHPStan, khoá dịch, audit, gói phát hành (có đủ 3 model), Playwright **146 đạt** / 54 bỏ qua, gồm **tự căn theo khuôn mặt + tách nền trắng với model thật** (ảnh mẫu Astronaut: không cảnh báo cỡ đầu / vị trí / nền, góc ảnh ra màu trắng).
+
+### Lưu ý cho phiên sau
+- **PR #2, #3, #4, #7 và #8 (giai đoạn 6) chưa merge** (bước merge tự động bị kiểm tra an toàn chặn). PR #8 mở vào `feat/stage-5-i18n`. Chủ dự án merge lần lượt #2 → #3 → #4 → #7 → #8 (Squash and merge, đổi đích sang `main` nếu GitHub không tự đổi), đóng #5, #6. Phiên sau: nếu `main` chưa có giai đoạn 6 thì tạo nhánh giai đoạn 7 từ `feat/stage-6-id-photo` và mở PR vào nhánh đó.
+- Migration tiếp theo: **0012**.
+- Giai đoạn 7 (polaroid, collage, sticker): làm theo mẫu ảnh thẻ — mỗi kiểu là dòng `sizes` của loại tương ứng + `sizes.spec` (JSON) nếu cần thông số riêng; số tấm mỗi đơn vị qua `order_items.pieces`; dựng ảnh trong `Images::lineImage` theo `product_type` (như `idImage`); chữ chú thích polaroid dùng `TextRender` (phông tự host, tự đổi phông CJK). Sticker in trên decal (`media_id` = 2). Thêm loại vào `Catalog::IMPLEMENTED`. Khối giao diện riêng trên trang đặt như `#idPanel`.
+- Mẫu ảnh thẻ có `checked: false` → HANDOFF "Anh cần điền".
 
 ---
 

@@ -21,7 +21,7 @@ php scripts/gen-fixtures.php                # sinh lại ca mẫu dùng chung PH
 npx playwright test unit                    # so công thức JS (geometry.js, pricing.js) với ca mẫu
 UPDATE_GOLDEN=1 php tests/run.php Golden     # dựng lại ảnh mẫu vàng (docs/imposition/*.png, tests/fixtures/golden/) khi CỐ Ý đổi tờ in
 python3 scripts/render-calibration-text.py  # dựng lại khối chữ 5 ngôn ngữ của trang canh chỉnh (sau khi sửa resources/calibration/instructions.json)
-bash scripts/vendor-mediapipe.sh            # chép MediaPipe (npm) + tải model khuôn mặt vào public/assets/vendor/mediapipe (không commit)
+bash scripts/vendor-mediapipe.sh            # chép MediaPipe (npm) + tải model (khuôn mặt, điểm mốc, tách nền) vào public/assets/vendor/mediapipe (không commit)
 python3 scripts/dev/make-color-fixtures.py  # dựng lại hồ sơ sRGB, ảnh mẫu P3, ảnh mẫu khuôn mặt, phông ghi ngày (xem đầu file)
 python3 scripts/dev/build-fonts.py          # dựng lại phông tự host (web: public/assets/fonts + css/fonts.css; máy chủ: resources/fonts/text-*) khi CỐ Ý đổi phông
 php tests/e2e-i18n.php set cash_enabled=1   # test trình duyệt: đổi cài đặt; "paid" tạo đơn đã trả tiền
@@ -39,9 +39,11 @@ src/                  App\…: I18n (5 ngôn ngữ, tiền, ngày), Seo, Contact
                       In (giai đoạn 3, docs/IMPOSITION.md): Imposition (ghép khổ) → SheetLayout (toạ độ tờ, phần tràn, vạch cắt, dải nhãn)
                       → PrintFiles (tờ in CSDL, ảnh từng tấm, PDF, xem trước, in lại) → Pdf (bộ ghi PDF); Jobs (hàng đợi cron);
                       Printers (thông số + canh chỉnh mỗi máy); Calibration (trang canh chỉnh, hệ số)
-src/Controllers/      Site (trang khách), Api (JSON), Admin, AdminCatalog (sản phẩm & giá, mã giảm giá), AdminPrint (tờ in, máy in)
+                      Ảnh thẻ (giai đoạn 6): IdPhoto (thông số mẫu, hình học đặt đầu, kiểm tham số, chỉnh lại)
+src/Controllers/      Site (trang khách), Api (JSON), Admin, AdminCatalog (sản phẩm & giá, mã giảm giá, mẫu ảnh thẻ), AdminPrint (tờ in, máy in), AdminIdPhoto (xem / chỉnh lại ảnh thẻ)
 resources/            tài nguyên không public dùng khi chạy: khối chữ trang canh chỉnh, icc/sRGB.icc, fonts/date-stamp.ttf
 public/assets/js/     order.js (ES module) + geometry.js, pricing.js, exif.js, phash.js, icc.js, faces.js (nạp qua import map, D-019); track.js, home.js, pwa.js
+                      idgeo.js (hình học ảnh thẻ ↔ App\IdPhoto), idphoto.js (công cụ ảnh thẻ dùng chung khách + admin), admin-idphoto.js
 public/manifest.webmanifest, public/sw.js   PWA + Web Share Target (POST /chia-se)
 src/lang/<mã>.php     từ điển giao diện (khoá "js.*" được gửi sang JavaScript)
 views/, views/admin/  giao diện PHP (biến truyền qua View::send)
@@ -72,6 +74,7 @@ docs/                 SPEC, PROGRESS, DECISIONS, V1-AUDIT, HANDOFF…
 - **Mọi chuỗi giao diện** qua `t('khoa')` / `src/lang/*.php` (vi, en, zh, ru, ko — docs/I18N.md). Thêm khoá thì thêm cho mọi file ngôn ngữ (`php scripts/check-i18n.php` phải xanh; script cũng báo khoá dùng trong code mà thiếu ở từ điển).
 - Tiền hiển thị: `vnd()` / `I18n::vnd()` ↔ `vnd` trong order.js — luôn `1.500.000 ₫` (NBSP). Ngày giờ: `I18n::date($d, 'daymonth'|'date')`, `I18n::time()` (kèm "giờ Việt Nam" cho ngôn ngữ khác vi) ↔ `fmtDate` trong order.js; mẫu nằm ở khoá `js.fmt_*`. Tên trong CSDL theo ngôn ngữ: `Catalog::name($row)` (cột `names` JSON, thiếu thì en rồi vi).
 - Vẽ chữ lên ảnh (biên nhận, sau này polaroid/sticker): `TextRender::draw/wrap/width` — tự đổi phông cho chữ Trung/Hàn; ảnh GD → xám cho PDF: `TextRender::grayBytes`.
+- Ảnh thẻ (D-043…D-051): mẫu = dòng `sizes` có `product_type = 'id_photo'` + `sizes.spec` (JSON, `IdPhoto::spec`); giá theo **bộ**, `order_items.pieces` = tấm/bộ, số tấm in = `Orders::pieceCount()`, `orders.qty_total` = tổng số tấm. Ảnh: cặp `order_photos` `kind = id_src` (gốc) / `id_out` (đã xử lý, `src_id`, `meta`); dòng giỏ trỏ `id_out` và đúng mẫu. Trình duyệt dựng ảnh đã xử lý; server `IdPhoto::sanitizeMeta` + tính lại cảnh báo hình học. In khít không phóng: `Images::idImage`. Đổi hình học thì sửa `IdPhoto` + `idgeo.js` + `gen-fixtures.php` (khoá `id_photo`). Chuỗi công cụ: khoá `js.id_*`.
 - Trả tiền mặt (D-039): `Cash` (check thuần, printAfter, releaseDue trong cron, collect, noShow). Đơn `pending_cash` được dựng file in.
 - Trang khách mới gọi `View::send` với `'noindex' => true` nếu là trang riêng của khách (đơn, biên nhận); trang công khai thêm vào `Seo::PAGES` để có trong sitemap.
 - Bí mật chỉ trong `config.php` (không commit) hoặc settings đã mã hoá. Không log mật khẩu, token, số điện thoại đầy đủ (`Phone::mask`).
@@ -94,6 +97,7 @@ docs/                 SPEC, PROGRESS, DECISIONS, V1-AUDIT, HANDOFF…
 - `make_order(['lines' => fn ($photos) => [...]])`, `lines_for($orderId, $sizeId, $qty, $addons)`, `laminate_id()` trong `tests/lib.php`. Test trình duyệt tạo mã giảm giá bằng `php tests/e2e-coupon.php MA kieu gia_tri`.
 - Test HTTP: `require_once __DIR__ . '/../http_lib.php'`; `req()`, `http_order()`, `admin_jar($user, $role)` (`'owner'` | `'staff'`), `csrf_of()`.
 - Ảnh mẫu vàng: `tests/Unit/GoldenTest.php` (so điểm ảnh có sai số; PDF dựng lại bằng `pdftoppm` nếu có). Test PDF dùng `qpdf --check`, `pdfinfo` khi có (CI cài `poppler-utils qpdf`).
+- Test ảnh thẻ: `tests/Unit/IdPhotoTest.php` (`id_preset()`, `id_processed_jpeg()`, `add_id_photo()`, `id_order()`), `tests/Http/IdPhotoHttpTest.php`; trình duyệt `e2e/idphoto.spec.js` (không có model → chế độ chỉnh tay; test tự căn chỉ chạy khi có model, CI có), `php tests/e2e-id-order.php` (đơn ảnh thẻ đã trả tiền), `php tests/e2e-pixel.php <id ảnh> x y`.
 - Test file in: `fresh_db()` xoá thư mục `storage/print/*` (mã số đơn bắt đầu lại từ 1). `Jobs::$handlers['loai']` để giả bộ xử lý. Test trình duyệt tạo đơn đã trả tiền: `php tests/e2e-paid-order.php`.
 - Test migration dùng CSDL riêng `<CSDL test>_mig` (hàm `mig_pdo()` trong `tests/Unit/MigratorTest.php`).
 - Giao diện kiểm ở 5 cỡ màn hình, không tràn ngang (cả tiếng Nga, Trung, Hàn), có trạng thái tải/rỗng/lỗi, dùng được bằng bàn phím, tương phản WCAG AA, không lỗi console.

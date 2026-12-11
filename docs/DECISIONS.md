@@ -260,3 +260,50 @@ Mỗi mục ghi: ngày, vấn đề, lựa chọn, lý do, cách đổi lại. Q
 ## D-042 · 2026-12-11 · SEO và trang quyền riêng tư
 
 - **Lựa chọn:** mọi trang công khai có `canonical` (kèm `?lang=`), `hreflang` 5 ngôn ngữ + `x-default`, Open Graph theo ngôn ngữ (`og:locale` + `alternate`); trang chủ có JSON-LD `LocalBusiness` lấy từ Cài đặt (tên, địa chỉ, điện thoại, giờ mở cửa, link bản đồ, link đánh giá). `/sitemap.xml` và `/robots.txt` sinh động theo `base_url` (chặn `/admin`, `/api/`, `/don/`). Trang theo dõi đơn, biên nhận, lỗi: `noindex`. Trang `/chinh-sach-rieng-tu` 5 ngôn ngữ (bản nháp, số ngày giữ ảnh lấy từ code dọn ảnh) — **chủ tiệm cần người có chuyên môn rà soát** trước khi chạy thật.
+
+## D-043 · 2026-12-11 · Mẫu ảnh thẻ là một "khổ" (bảng sizes), giá tính theo bộ
+
+- **Vấn đề:** SPEC 4 cần mẫu ảnh thẻ (tên 5 ngôn ngữ, kích thước, tỉ lệ đầu, khoảng đỉnh đầu, màu nền, số tấm mỗi bộ, giá mỗi bộ, lưu ý) và phải đi qua cùng giỏ, mã giảm giá, tuỳ chọn thêm (ép plastic), ghép khổ như ảnh thường.
+- **Lựa chọn:** mỗi mẫu là một dòng `sizes` với `product_type = 'id_photo'`; `price` = giá **mỗi bộ**; thông số riêng nằm trong cột mới `sizes.spec` (JSON: `head` [min, max] tỉ lệ, `top` [min, max] mm, `bgs` màu nền, `per_set`, `notes` 5 ngôn ngữ, `checked`). Dòng đơn ảnh thẻ: `qty` = số bộ, cột mới `order_items.pieces` = số tấm mỗi bộ (ảnh thường = 1); ghép khổ / in lại / zip dùng `Orders::pieceCount()` = bộ × tấm. `orders.qty_total` từ nay là **tổng số tấm in** (ảnh thẻ tính theo tấm) cho đúng nghĩa "N tấm" ở admin, Telegram, phiếu in. Admin có mục riêng "Mẫu ảnh thẻ" (bảng "Khổ & giá" chỉ còn khổ thường). 9 mẫu mặc định (`Seed::ID_PRESETS`) gắn `checked: false` → admin hiện "CẦN CHỦ TIỆM KIỂM TRA THÔNG SỐ".
+- **Lý do:** dùng lại toàn bộ Pricing / Coupons / Imposition / PrintFiles không phải viết nhánh riêng; giá bậc, mã giảm giá giới hạn theo loại "id_photo" chạy luôn.
+- **Cách đổi lại:** muốn bảng riêng thì tạo `id_presets` và giữ `size_id` của dòng đơn trỏ sang (đơn cũ giữ ảnh chụp tên/giá ở `order_items`).
+
+## D-044 · 2026-12-11 · Ảnh thẻ: trình duyệt dựng ảnh đã xử lý, server mã hoá lại và kiểm
+
+- **Vấn đề:** tách nền và tìm điểm mốc khuôn mặt chỉ làm được trong trình duyệt (MediaPipe, không có Python/Node trên hosting); nhưng quy ước là "server luôn tính lại".
+- **Lựa chọn:** khách gửi **ảnh gốc** (đã mã hoá lại trong trình duyệt, như ảnh thường) + **ảnh đã xử lý** đúng điểm ảnh 300 DPI của mẫu + tham số (`POST /api/drafts/{t}/id-photos`). Server: mã hoá lại cả hai (`Images::store`), từ chối ảnh ra sai kích thước quá ±2 px, chuẩn hoá tham số (`IdPhoto::sanitizeMeta`: phép đặt trong giới hạn, màu nền phải thuộc mẫu, chỉ nhận các cảnh báo "cần nhìn ảnh" từ khách) và **tự tính lại** cảnh báo hình học (thiếu độ phân giải, cỡ đầu, vị trí đỉnh đầu) bằng `App\IdPhoto` (nguồn chuẩn, khớp `idgeo.js` qua `geometry.json` khoá `id_photo`). Lưu hai dòng `order_photos`: `kind = 'id_src'` và `kind = 'id_out'` (`src_id` trỏ ảnh gốc, `meta` = tham số). Dòng giỏ trỏ ảnh đã xử lý và phải đúng mẫu đã dùng để xử lý (đổi mẫu = làm lại ảnh). Xoá một trong hai thì xoá cả cặp. Ảnh gốc luôn được giữ khi chốt đơn để chủ tiệm đối chiếu / chỉnh lại.
+- **Lý do:** SPEC 4 bước 5 ghi rõ tải lên cả hai; server không cần thư viện AI; ảnh khách gửi vẫn không bao giờ được lưu nguyên.
+- **Cách đổi lại:** nếu sau này server dựng được (gửi thêm mặt nạ tách nền), thêm bước dựng lại từ ảnh gốc + `meta` + mặt nạ và bỏ ảnh do trình duyệt dựng.
+
+## D-045 · 2026-12-11 · Hình học đặt đầu và ước lượng đỉnh đầu
+
+- **Lựa chọn:** phép đặt `{cx, cy, s, a}` tính theo **tỉ lệ** ảnh gốc (không phụ thuộc ảnh đã thu nhỏ bao nhiêu): tâm khung, chiều cao khung / chiều cao ảnh, góc nghiêng khung = góc đường nối hai mắt (để mắt nằm ngang). Tự căn (`autoLayout`): chiều cao đầu (đỉnh đầu → cằm) = **giữa** khoảng tỉ lệ cho phép, đỉnh đầu cách mép trên = **giữa** khoảng cho phép, trục giữa qua điểm giữa hai mắt. Điểm mốc: mắt = trung bình góc mắt (33/133, 362/263), cằm = 152, trán = 10 của Face Landmarker. Đỉnh đầu (gồm tóc): đi từ trán theo hướng cằm → trán trên **mặt nạ tách nền** tới khi ra khỏi vùng người; không có mặt nạ thì lấy 0,28 × (cằm → trán) phía trên trán. Phần ước lượng này chỉ ở JavaScript (cần ảnh); hàm thuần dùng chung chỉ nhận các điểm đã có.
+- Kiểm tra tự động (chỉ cảnh báo): `no_face`, `multi_face`, `tilted` (nghiêng > 12° hoặc mũi lệch > 18 % khoảng hai mắt), `dark` (độ sáng trung bình vùng mặt < 75/255), `low_res` (< 150 DPI tính theo ảnh gốc), `head_size` (lệch khoảng > 1 điểm %), `head_position` (lệch > 0,5 mm), `no_bg` (không tách được nền).
+- **Cách đổi lại:** sửa `App\IdPhoto` + `idgeo.js`, chạy `php scripts/gen-fixtures.php`; ngưỡng cảnh báo trình duyệt ở đầu `idphoto.js`.
+
+## D-046 · 2026-12-11 · In tấm ảnh thẻ: đặt khít, không phóng; phần tràn kéo dài mép
+
+- **Vấn đề:** cách in tràn của ảnh thường phóng nhẹ ảnh (~1–5 %) để lấy phần tràn → làm sai tỉ lệ đầu của ảnh thẻ.
+- **Lựa chọn:** `Images::idImage()`: ảnh đã xử lý đặt đúng ô (pw × ph mm ở 300 DPI), phần tràn mỗi cạnh lấy bằng cách kéo dài hàng / cột điểm ảnh ở mép (mép ảnh thẻ là màu nền) → cắt lệch dao vẫn ra màu nền, kích thước đầu giữ đúng.
+
+## D-047 · 2026-12-11 · Model ảnh thẻ tự host, thiếu model thì chỉnh tay
+
+- **Lựa chọn:** `face_landmarker.task` (float16 v1) và `selfie_segmenter.tflite` (float16 v1) do `scripts/vendor-mediapipe.sh` tải vào `public/assets/vendor/mediapipe/` (không commit, Apache-2.0). Chỉ tải khi khách mở công cụ ảnh thẻ, có thanh tiến trình (% byte model). CI Playwright (`REQUIRE_ID_MODELS=1`) và gói phát hành (`REQUIRE_FACE_MODEL=1`) bắt buộc có model. Thiếu model / máy không chạy được / quá 90 giây → chế độ **chỉnh tay**: khung đặt giữa, vạch hướng dẫn, kéo / phóng / xoay, giữ nền gốc (cảnh báo `no_bg`). Kiểm tra hệ thống báo thiếu model.
+- **Cách đổi lại:** đổi phiên bản model trong `scripts/vendor-mediapipe.sh` (URL có số phiên bản).
+
+## D-048 · 2026-12-11 · Xoá ảnh thẻ sớm
+
+- **Lựa chọn:** cài đặt `id_keep_days` (mặc định 3, 0–7, Cài đặt › Chất lượng ảnh). Cron xoá ảnh gốc + ảnh đã xử lý của đơn **xong** hoặc **huỷ** sau số ngày đó, tính từ lúc đơn chuyển sang trạng thái hiện tại (`order_events`); xoá luôn thư mục file in của đơn (tờ in chứa ảnh thẻ). Ảnh thường cùng đơn vẫn theo hạn 7 ngày. Đơn chưa xong theo hạn 7 ngày chung. Trang chính sách quyền riêng tư ghi số ngày này (đọc từ cài đặt, 5 ngôn ngữ).
+
+## D-049 · 2026-12-11 · Admin chỉnh lại ảnh thẻ trước khi in
+
+- **Lựa chọn:** `/admin/dong/{id}/anh-the`: ảnh gốc và ảnh đã xử lý cạnh nhau, chế độ (tự căn / chỉnh tay), DPI, cảnh báo; mở lại **cùng** `idphoto.js` (gắn trong trang, không có nút "Đổi ảnh") với ảnh gốc + tham số đã lưu. Chủ tiệm và nhân viên đều làm được (việc xử lý đơn, như in lại — D-029). Chỉ khi đơn còn trước khi in (`pending`, `pending_cash`, `expired`, `review`, `paid`) và chưa có tờ nào đang / đã in. Lưu: thay ảnh đã xử lý, ghi lịch sử (người sửa, nền, cảnh báo), bỏ tờ in cũ, xếp tạo lại file in nếu đơn đã trả tiền. Lỗi trả JSON để công cụ báo đúng lý do. "Sửa đơn" không cho đổi mẫu của dòng ảnh thẻ (chỉ số bộ, tuỳ chọn).
+
+## D-050 · 2026-12-11 · Bật loại "Ảnh thẻ" mặc định; giá mẫu là giá tạm
+
+- **Lựa chọn:** migration 0011 bật loại "Ảnh thẻ" **một lần** (cài đặt `id_type_enabled_once`), chủ tiệm tắt lại được. Giá mỗi bộ mặc định (30.000–60.000 ₫) và thông số mẫu chỉ là giá trị khởi đầu — HANDOFF "Anh cần điền". Khách luôn thấy câu lưu ý 5 ngôn ngữ: tiệm làm đúng thông số mẫu, cơ quan nhận hay không do cơ quan quyết định.
+- **Lý do:** web chưa chạy thật; bật sẵn để thử và QA được toàn bộ luồng; trước khi mở bán chủ tiệm kiểm thông số theo HANDOFF.
+
+## D-051 · 2026-12-11 · Chụp ảnh bằng ô chọn tệp `capture="user"`
+
+- **Lựa chọn:** nút "Chụp ảnh" là `<input type="file" accept="image/*" capture="user">` (mở ứng dụng máy ảnh của điện thoại), không dùng `getUserMedia`. Giữ nguyên `Permissions-Policy: camera=()`; ảnh chụp đi qua cùng bước đọc ảnh (HEIC, hồ sơ màu) như ảnh thường.

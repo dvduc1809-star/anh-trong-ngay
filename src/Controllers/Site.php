@@ -43,6 +43,7 @@ final class Site
             'schema' => true,
             'printDesc' => $printType ? Catalog::desc($printType, $lang) : '',
             'sizes' => Catalog::sizes('print'),
+            'idPresets' => \App\IdPhoto::presets($lang),
             'laminate' => $lam,
             'lookupError' => $_GET['tra-cuu'] ?? null,
             'notice' => Schedule::todayNotice(),
@@ -55,6 +56,14 @@ final class Site
     {
         $lang = I18n::detect();
         $cat = Catalog::forClient($lang);
+        // Ảnh thẻ (SPEC 4): mẫu đang bật, tuỳ chọn thêm áp dụng cho mẫu, model AI có sẵn chưa
+        $idPresets = \App\IdPhoto::forClient($lang);
+        $idType = null;
+        foreach (Catalog::productTypes() as $t) {
+            if ($t['code'] === \App\IdPhoto::TYPE) {
+                $idType = $t;
+            }
+        }
         $zones = array_map(fn ($z) => ['id' => (int) $z['id'], 'name' => Catalog::name($z, $lang), 'fee' => (int) $z['fee']], Settings::zones());
         View::send('order', [
             'title' => t('order.title') . ' · ' . Settings::get('shop_name'),
@@ -67,7 +76,11 @@ final class Site
                 'zones' => $zones,
                 'freeShipFrom' => Settings::int('free_ship_from'),
                 'maxPhotos' => Settings::int('max_photos'),
-                'accepting' => Settings::get('accepting') === '1' && $cat['sizes'] !== [],
+                'accepting' => Settings::get('accepting') === '1' && ($cat['sizes'] !== [] || $idPresets !== []),
+                'idPresets' => $idPresets,
+                'idAddons' => $idPresets !== [] ? Catalog::forClient($lang, \App\IdPhoto::TYPE)['addons'] : [],
+                'idAi' => \App\IdPhoto::aiReady(),
+                'idDesc' => $idType ? Catalog::desc($idType, $lang) : '',
                 'cutoff' => Settings::get('cutoff_time'),
                 'open' => Settings::get('open_time'),
                 'close' => Settings::get('close_time'),
@@ -222,6 +235,7 @@ final class Site
             'title' => t('legal.privacy') . ' · ' . Settings::get('shop_name'),
             'description' => t('legal.privacy_lede'),
             'keepDays' => 7,
+            'idKeepDays' => Settings::int('id_keep_days'),
         ]);
     }
 

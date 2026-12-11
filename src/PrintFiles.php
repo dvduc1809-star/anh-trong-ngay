@@ -143,7 +143,7 @@ final class PrintFiles
     }
 
     /**
-     * Ghép các tấm của những dòng cho trước. $copies: số tấm mỗi dòng (mặc định = qty của dòng).
+     * Ghép các tấm của những dòng cho trước. $copies: số tấm mỗi dòng (mặc định = số tấm của dòng, Orders::pieceCount).
      * @param array<int,int> $copies
      * @return list<array> tờ theo SheetLayout, khoá tấm "dòng:bản"
      */
@@ -153,7 +153,7 @@ final class PrintFiles
         $fill = [];
         foreach ($items as $it) {
             $id = (int) $it['id'];
-            $n = $copies[$id] ?? (int) $it['qty'];
+            $n = $copies[$id] ?? Orders::pieceCount($it);
             $fill[$id] = $it['fit_mode'] !== 'fit';
             for ($c = 1; $c <= $n; $c++) {
                 $pieces[] = ['key' => $id . ':' . $c, 'w' => (int) $it['w_mm'], 'h' => (int) $it['h_mm'], 'media' => (int) $it['media_id']];
@@ -482,7 +482,7 @@ final class PrintFiles
         if ($item === null) {
             throw new HttpException(404, 'not_found');
         }
-        if ($qty < 1 || $qty > max(1, (int) $item['qty'])) {
+        if ($qty < 1 || $qty > max(1, Orders::pieceCount($item))) {
             throw new HttpException(422, 'bad_qty');
         }
         $layout = self::layoutFor([$item], Imposition::spec(), [$itemId => $qty]);

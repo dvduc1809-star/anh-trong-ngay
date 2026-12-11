@@ -2,7 +2,7 @@
 use App\Catalog;
 use App\Settings;
 
-$accepting = Settings::get('accepting') === '1' && $sizes !== [];
+$accepting = Settings::get('accepting') === '1' && ($sizes !== [] || $idPresets !== []);
 $min = $sizes ? Catalog::name($sizes[0]) : '';
 $max = $sizes ? Catalog::name($sizes[count($sizes) - 1]) : '';
 $k = 34 / 297;
@@ -70,6 +70,20 @@ $k = 34 / 297;
         </div>
       <?php endforeach; ?>
       <?php if ($laminate): ?><div class="lam"><span><?= h(Catalog::name($laminate)) ?></span><b>+<?= num($laminate['price']) ?></b></div><?php endif; ?>
+      <?php if ($idPresets): ?>
+        <div class="section-head" id="anh-the" style="margin-top:28px"><h2><?= h(t('home.id_prices')) ?></h2><span class="label"><?= h(t('home.per_set')) ?></span></div>
+        <div class="id-preset-rows" data-testid="home-id">
+          <?php foreach ($idPresets as $p): ?>
+            <div class="row">
+              <span class="glyph-box"><i class="glyph" style="width:<?= max(5, round($p['w'] * $k * 2)) ?>px;height:<?= max(7, round($p['h'] * $k * 2)) ?>px"></i></span>
+              <span class="sz"><?= h($p['name']) ?></span>
+              <span class="note"><?= h(t('home.id_set_info', ['w' => $p['w'], 'h' => $p['h'], 'n' => $p['per_set']])) ?></span>
+              <span class="pr"><?= num($p['price']) ?></span>
+            </div>
+          <?php endforeach; ?>
+        </div>
+        <?php if ($accepting): ?><p style="margin:14px 0 0"><a class="btn ghost" href="/dat-in#anh-the" data-testid="home-id-cta"><?= h(t('home.id_cta')) ?></a></p><?php endif; ?>
+      <?php endif; ?>
     </section>
 
     <div>

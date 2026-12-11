@@ -17,6 +17,7 @@ require $appRoot . '/src/bootstrap.php';
 use App\Controllers\Admin;
 use App\Controllers\AdminCatalog;
 use App\Controllers\AdminPrint;
+use App\Controllers\AdminIdPhoto;
 use App\Controllers\Api;
 use App\Controllers\Site;
 use App\Http;
@@ -44,6 +45,8 @@ $routes = [
     ['GET', '#^/api/drafts/([0-9a-f]{32})$#', [Api::class, 'getDraft']],
     ['POST', '#^/api/drafts/([0-9a-f]{32})/photos$#', [Api::class, 'upload']],
     ['DELETE', '#^/api/drafts/([0-9a-f]{32})/photos/(\d+)$#', [Api::class, 'deletePhoto']],
+    ['GET', '#^/api/drafts/([0-9a-f]{32})/photos/(\d+)/file$#', [Api::class, 'photoFile']],
+    ['POST', '#^/api/drafts/([0-9a-f]{32})/id-photos$#', [Api::class, 'uploadId']],
     ['POST', '#^/api/drafts/([0-9a-f]{32})/quote$#', [Api::class, 'quote']],
 
     ['POST', '#^/api/drafts/([0-9a-f]{32})/preview$#', [Api::class, 'preview']],
@@ -77,6 +80,8 @@ $routes = [
     ['POST', '#^/admin/khuyen-mai$#', [AdminCatalog::class, 'saveCoupon']],
     ['GET', '#^/admin/anh/(\d+)$#', [Admin::class, 'photo']],
     ['GET', '#^/admin/dong/(\d+)/xem-truoc$#', [Admin::class, 'linePreview']],
+    ['GET', '#^/admin/dong/(\d+)/anh-the$#', [AdminIdPhoto::class, 'tool']],
+    ['POST', '#^/admin/dong/(\d+)/anh-the$#', [AdminIdPhoto::class, 'save']],
     ['GET', '#^/admin/cai-dat$#', [Admin::class, 'settings']],
     ['POST', '#^/admin/cai-dat$#', [Admin::class, 'saveSettings']],
     ['POST', '#^/admin/telegram-test$#', [Admin::class, 'telegramTest']],

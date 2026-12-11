@@ -140,6 +140,7 @@ use App\Csrf;
         <label class="check"><input type="checkbox" name="smart_crop" value="1"<?= ($s['smart_crop'] ?? '1') === '1' ? ' checked' : '' ?>> Cắt thông minh: khung cắt mặc định giữ trọn khuôn mặt (phát hiện trong trình duyệt khách)</label>
         <label class="check"><input type="checkbox" name="sharpen" value="1"<?= ($s['sharpen'] ?? '1') === '1' ? ' checked' : '' ?>> Làm nét nhẹ khi dựng file in</label>
         <p class="muted" style="margin:0;font-size:12.5px">Ảnh có hồ sơ màu Display P3 / Adobe RGB luôn được chuyển sang sRGB trước khi in. Mọi file in đều đánh dấu sRGB.</p>
+        <label class="field" style="max-width:360px"><span class="label">XOÁ ẢNH THẺ SAU KHI ĐƠN XONG / HUỶ (NGÀY, 0–7)</span><input class="input sm mono" name="id_keep_days" value="<?= h($s['id_keep_days'] ?? '3') ?>" inputmode="numeric" data-testid="id-keep-days"><span class="hint">Ảnh thẻ là dữ liệu cá nhân nên xoá sớm hơn ảnh thường (ảnh thường xoá sau 7 ngày). 0 = xoá ở lượt cron đầu tiên sau khi đơn xong.</span></label>
         <div><button class="btn sm" type="submit">Lưu</button></div>
       </div>
     </form>

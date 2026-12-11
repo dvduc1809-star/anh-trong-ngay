@@ -62,10 +62,12 @@ test('CSDL trống: chạy hết migration, có giá mặc định và cột vai
     ok($r['ok']);
     eq(array_column($all, 'file'), $r['ran']);
     eq([], $m->pending());
-    eq(6, mig_count($pdo, 'SELECT COUNT(*) FROM sizes'));
+    eq(6, mig_count($pdo, "SELECT COUNT(*) FROM sizes WHERE product_type = 'print'"));
+    eq(count(App\Seed::ID_PRESETS), mig_count($pdo, "SELECT COUNT(*) FROM sizes WHERE product_type = 'id_photo'"), 'mẫu ảnh thẻ mặc định (giai đoạn 6)');
     ok(Schema::hasColumn($pdo, 'admins', 'role'));
     eq(5, mig_count($pdo, 'SELECT COUNT(*) FROM product_types'));
-    eq(1, mig_count($pdo, "SELECT COUNT(*) FROM product_types WHERE enabled = 1"));
+    eq(['id_photo', 'print'], array_column($pdo->query('SELECT code FROM product_types WHERE enabled = 1 ORDER BY code')->fetchAll(), 'code'));
+    eq('3', $pdo->query("SELECT v FROM settings WHERE k = 'id_keep_days'")->fetchColumn());
     eq(2, mig_count($pdo, 'SELECT COUNT(*) FROM media'));
     eq(2, mig_count($pdo, 'SELECT COUNT(*) FROM price_tiers'));
     eq('3', $pdo->query("SELECT v FROM settings WHERE k = 'default_size_id'")->fetchColumn());
@@ -82,7 +84,7 @@ test('mọi migration chạy lại được (idempotent), không nhân đôi d�
     $pdo->exec('DELETE FROM schema_migrations');
     $r = $m->run();
     ok($r['ok'], 'chạy lại toàn bộ: ' . ($r['error'] ?? ''));
-    eq(6, mig_count($pdo, 'SELECT COUNT(*) FROM sizes'));
+    eq(6 + count(App\Seed::ID_PRESETS), mig_count($pdo, 'SELECT COUNT(*) FROM sizes'), 'không nạp lại mẫu ảnh thẻ');
     eq(1, mig_count($pdo, 'SELECT COUNT(*) FROM counters'));
     eq(3, mig_count($pdo, 'SELECT COUNT(*) FROM zones'), 'không nạp lại khu vực giao');
     eq(1, mig_count($pdo, 'SELECT COUNT(*) FROM addons'));
@@ -113,6 +115,7 @@ test('nâng cấp CSDL v1 có dữ liệu: giữ nguyên đơn, ảnh, tiền, g
         'events' => $pdo->query('SELECT * FROM order_events ORDER BY id')->fetchAll(),
         'sizes' => cols($pdo->query('SELECT * FROM sizes ORDER BY id')->fetchAll(), $sizeCols),
     ];
+    $v1Sizes = count($before['sizes']);
     $m = repo_migrator($pdo);
     eq(count($m->available()), count($m->pending()), 'CSDL v1 chưa có bảng schema_migrations: mọi bước đều đang chờ');
     $r = $m->run();
@@ -121,7 +124,7 @@ test('nâng cấp CSDL v1 có dữ liệu: giữ nguyên đơn, ảnh, tiền, g
     eq($before['photos'], cols($pdo->query('SELECT * FROM order_photos ORDER BY id')->fetchAll(), $photoCols));
     eq($before['payments'], $pdo->query('SELECT * FROM payments ORDER BY id')->fetchAll());
     eq($before['events'], $pdo->query('SELECT * FROM order_events ORDER BY id')->fetchAll());
-    eq($before['sizes'], cols($pdo->query('SELECT * FROM sizes ORDER BY id')->fetchAll(), $sizeCols), 'không nạp đè giá mặc định');
+    eq($before['sizes'], cols($pdo->query('SELECT * FROM sizes WHERE id <= ' . $v1Sizes . ' ORDER BY id')->fetchAll(), $sizeCols), 'không nạp đè giá mặc định');
     eq('owner', $pdo->query("SELECT role FROM admins WHERE username = 'chutiem'")->fetchColumn(), 'tài khoản v1 là chủ tiệm');
     eq(3, mig_count($pdo, "SELECT v FROM counters WHERE k = 'order_no'"));
 
@@ -144,7 +147,11 @@ test('nâng cấp CSDL v1 có dữ liệu: giữ nguyên đơn, ảnh, tiền, g
     eq(0, mig_count($pdo, "SELECT COUNT(*) FROM settings WHERE k IN ('laminate_price', 'daily_cap')"));
     eq(200, mig_count($pdo, "SELECT v FROM settings WHERE k = 'max_photos'"), 'giới hạn 100 ảnh của v1 → 200');
     eq([[20, 5000], [50, 4500]], array_map(fn ($r) => [(int) $r['min_qty'], (int) $r['price']], $pdo->query('SELECT * FROM price_tiers WHERE size_id = 3 ORDER BY min_qty')->fetchAll()), 'bậc giá theo giá 5.500 đã sửa');
-    eq(['print'], array_column($pdo->query('SELECT DISTINCT product_type FROM sizes')->fetchAll(), 'product_type'));
+    eq(['print'], array_column($pdo->query('SELECT DISTINCT product_type FROM sizes WHERE id <= ' . $v1Sizes)->fetchAll(), 'product_type'));
+    // giai đoạn 6: mẫu ảnh thẻ thêm SAU các khổ v1 (id lớn hơn), ảnh v1 là ảnh thường, dòng v1 in 1 tấm mỗi đơn vị
+    eq(count(App\Seed::ID_PRESETS), mig_count($pdo, "SELECT COUNT(*) FROM sizes WHERE product_type = 'id_photo' AND id > " . $v1Sizes));
+    eq(0, mig_count($pdo, "SELECT COUNT(*) FROM order_photos WHERE kind <> 'photo'"));
+    eq(0, mig_count($pdo, 'SELECT COUNT(*) FROM order_items WHERE pieces <> 1'));
     // giai đoạn 3: một máy in mặc định lấy thông số ghép khổ cũ; đơn v1 chưa có tờ in (tạo khi cần)
     eq(1, mig_count($pdo, 'SELECT COUNT(*) FROM printers WHERE is_default = 1'));
     eq(3, mig_count($pdo, 'SELECT margin_mm FROM printers'));

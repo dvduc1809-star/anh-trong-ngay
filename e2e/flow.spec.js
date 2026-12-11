@@ -74,7 +74,8 @@ test('trang chủ: đủ nội dung, không lỗi, không tràn ngang', async ({
   const errors = watchErrors(page);
   await page.goto('/');
   await expect(page.locator('h1')).toContainText('In ảnh từ điện thoại');
-  await expect(page.locator('.prices .row')).toHaveCount(6);
+  await expect(page.locator('.prices > .row')).toHaveCount(6);
+  await expect(page.getByTestId('home-id').locator('.row')).toHaveCount(9); // mẫu ảnh thẻ (giai đoạn 6)
   await noHorizontalScroll(page);
   await noWrappedButtons(page);
   await page.getByTestId('cta').click();

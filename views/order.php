@@ -17,7 +17,7 @@
     <?php endif; ?>
 
     <section id="step1">
-      <div class="panel">
+      <div class="panel" id="printOpts">
         <p class="label" id="applyTo" style="margin:0 0 10px"><?= h(t('js.apply_all')) ?></p>
         <div class="sizes" id="sizes" role="group" aria-label="<?= h(t('js.size_title')) ?>"></div>
         <p class="notice info" id="shrinkNote" style="margin:10px 0 0" hidden><?= h(t('js.a4_shrink')) ?></p>
@@ -29,7 +29,7 @@
         <div id="addonsBox"><div class="addons" id="addons"></div></div>
       </div>
 
-      <div class="panel">
+      <div class="panel" id="printPhotos">
         <div class="picker" id="picker">
           <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg>
           <h2><?= h(t('js.pick_title')) ?></h2>
@@ -57,6 +57,14 @@
           <div class="photos" id="photos"></div>
         </div>
         <p class="notice err" id="photoErr" role="alert" hidden></p>
+      </div>
+
+      <div class="panel" id="idPanel" hidden data-testid="id-panel">
+        <h2 id="anh-the"><?= h(t('js.id_title')) ?></h2>
+        <p class="hint" id="idDesc" style="margin:0"></p>
+        <div class="idlist" id="idList"></div>
+        <button type="button" class="btn ghost" id="idOpen" data-testid="id-open"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg><?= h(t('js.id_open')) ?></button>
+        <p class="notice err" id="idErr" role="alert" hidden></p>
       </div>
 
     </section>
@@ -183,5 +191,5 @@
   </div>
 </div>
 <input type="file" id="file" accept="image/*,.heic,.heif" multiple hidden>
-<?= import_map(['geometry.js', 'pricing.js', 'exif.js', 'phash.js', 'icc.js', 'faces.js']) ?>
+<?= import_map(['geometry.js', 'pricing.js', 'exif.js', 'phash.js', 'icc.js', 'faces.js', 'idgeo.js', 'idphoto.js']) ?>
 <script type="module" src="<?= asset('js/order.js') ?>"></script>

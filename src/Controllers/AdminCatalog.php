@@ -12,6 +12,7 @@ use App\Db;
 use App\Http;
 use App\HttpException;
 use App\I18n;
+use App\IdPhoto;
 use App\Settings;
 
 /** Admin: sản phẩm & giá (SPEC 1, 13.4) và mã giảm giá (SPEC 1.6, 13.5). Chỉ chủ tiệm. */
@@ -181,6 +182,9 @@ final class AdminCatalog
                     $errors[] = 'Cảnh báo: không còn khổ in ảnh nào đang bật — khách sẽ không đặt được.';
                 }
                 break;
+            case 'id_presets':
+                $errors = self::saveIdPresets((array) ($_POST['idp'] ?? []));
+                break;
             case 'media':
                 $rows = (array) ($_POST['media'] ?? []);
                 if (is_array($_POST['new'] ?? null) && trim((string) ($_POST['new']['name'] ?? '')) !== '') {
@@ -243,6 +247,92 @@ final class AdminCatalog
         Catalog::flush();
         Admin::flash($errors ? implode(' ', $errors) : 'Đã lưu.', $errors ? 'err' : 'ok');
         Http::redirect('/admin/san-pham#' . $section);
+    }
+
+    /** Số thập phân admin nhập ("62,5" hoặc "62.5"); null nếu sai. */
+    private static function dec(mixed $v): ?float
+    {
+        $v = str_replace(',', '.', trim((string) $v));
+        return is_numeric($v) ? (float) $v : null;
+    }
+
+    /**
+     * Mẫu ảnh thẻ (SPEC 4): khổ có product_type = id_photo, giá mỗi bộ, thông số trong cột spec (JSON).
+     * Dòng "new" có tên thì thêm mẫu mới. Trả về danh sách lỗi (không lưu dòng lỗi).
+     * @return list<string>
+     */
+    public static function saveIdPresets(array $rows): array
+    {
+        $errors = [];
+        $save = [];
+        foreach ($rows as $sid => $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $name = mb_substr(trim((string) ($row['name'] ?? '')), 0, 40);
+            if ($sid === 'new' && $name === '') {
+                continue;
+            }
+            $label = $name !== '' ? $name : ('mẫu #' . $sid);
+            $w = (int) ($row['w'] ?? 0);
+            $h = (int) ($row['h'] ?? 0);
+            $price = self::money((string) ($row['price'] ?? ''));
+            $perSet = (int) ($row['per_set'] ?? 0);
+            $h0 = self::dec($row['head0'] ?? '');
+            $h1 = self::dec($row['head1'] ?? '');
+            $t0 = self::dec($row['top0'] ?? '');
+            $t1 = self::dec($row['top1'] ?? '');
+            $bgs = [];
+            foreach (preg_split('/[\s,;]+/', (string) ($row['bgs'] ?? '')) ?: [] as $c) {
+                if (trim($c) === '') {
+                    continue;
+                }
+                $c = IdPhoto::color(str_starts_with(trim($c), '#') ? $c : '#' . $c);
+                if ($c === null) {
+                    $bgs = null;
+                    break;
+                }
+                $bgs[] = $c;
+            }
+            $why = match (true) {
+                $name === '' => 'tên không được trống',
+                $w < 20 || $h < 20 || $w > 100 || $h > 100 => 'kích thước ảnh thẻ từ 20 đến 100 mm',
+                $price === null || $price < 1 => 'giá mỗi bộ không hợp lệ',
+                $perSet < 1 || $perSet > 48 => 'số tấm mỗi bộ từ 1 đến 48',
+                $h0 === null || $h1 === null || $h0 < 30 || $h1 > 95 || $h0 > $h1 => 'tỉ lệ đầu phải từ 30% đến 95%, số đầu không lớn hơn số sau',
+                $t0 === null || $t1 === null || $t0 < 0 || $t1 > 30 || $t0 > $t1 => 'khoảng đỉnh đầu từ 0 đến 30 mm, số đầu không lớn hơn số sau',
+                $t1 + $h1 / 100 * $h > $h => 'đầu lớn nhất cộng khoảng đỉnh đầu vượt quá chiều cao ảnh',
+                $bgs === null || $bgs === [] => 'màu nền viết dạng #ffffff, cách nhau dấu phẩy',
+                default => null,
+            };
+            if ($why !== null) {
+                $errors[] = $label . ': ' . $why . '.';
+                continue;
+            }
+            $notes = [];
+            foreach ((array) ($row['notes'] ?? []) as $l => $n) {
+                if (in_array($l, I18n::LANGS, true) && trim((string) $n) !== '') {
+                    $notes[(string) $l] = mb_substr(trim((string) $n), 0, 300);
+                }
+            }
+            $spec = ['head' => [round($h0 / 100, 4), round($h1 / 100, 4)], 'top' => [$t0, $t1], 'bgs' => array_values(array_unique((array) $bgs)),
+                'per_set' => $perSet, 'notes' => $notes, 'checked' => !empty($row['checked'])];
+            $save[$sid] = ['name' => $name, 'names' => self::names($row['names'] ?? []), 'w' => $w, 'h' => $h, 'price' => $price,
+                'spec' => (string) json_encode($spec, JSON_UNESCAPED_UNICODE), 'enabled' => $sid === 'new' || !empty($row['enabled']) ? 1 : 0, 'sort' => (int) ($row['sort'] ?? 0)];
+        }
+        foreach ($save as $sid => $r) {
+            $names = $r['names'] ? json_encode($r['names'], JSON_UNESCAPED_UNICODE) : null;
+            if ($sid === 'new') {
+                Db::insert('sizes', [
+                    'product_type' => IdPhoto::TYPE, 'name' => $r['name'], 'names' => $names, 'w_mm' => $r['w'], 'h_mm' => $r['h'], 'media_id' => 1,
+                    'spec' => $r['spec'], 'price' => $r['price'], 'enabled' => 1, 'sort' => (int) Db::value('SELECT COALESCE(MAX(sort),0)+1 FROM sizes'),
+                ]);
+            } else {
+                Db::run("UPDATE sizes SET name = ?, names = ?, w_mm = ?, h_mm = ?, spec = ?, price = ?, enabled = ?, sort = ? WHERE id = ? AND product_type = 'id_photo'",
+                    [$r['name'], $names, $r['w'], $r['h'], $r['spec'], $r['price'], $r['enabled'], $r['sort'], (int) $sid]);
+            }
+        }
+        return $errors;
     }
 
     public static function coupons(): never
