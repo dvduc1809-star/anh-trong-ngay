@@ -64,6 +64,11 @@ test('CSDL trống: chạy hết migration, có giá mặc định và cột vai
     eq([], $m->pending());
     eq(6, mig_count($pdo, 'SELECT COUNT(*) FROM sizes'));
     ok(Schema::hasColumn($pdo, 'admins', 'role'));
+    eq(5, mig_count($pdo, 'SELECT COUNT(*) FROM product_types'));
+    eq(1, mig_count($pdo, "SELECT COUNT(*) FROM product_types WHERE enabled = 1"));
+    eq(2, mig_count($pdo, 'SELECT COUNT(*) FROM media'));
+    eq(2, mig_count($pdo, 'SELECT COUNT(*) FROM price_tiers'));
+    eq('3', $pdo->query("SELECT v FROM settings WHERE k = 'default_size_id'")->fetchColumn());
     eq(count($all), mig_count($pdo, 'SELECT COUNT(*) FROM schema_migrations'));
     $again = $m->run();
     ok($again['ok']);
@@ -79,31 +84,71 @@ test('mọi migration chạy lại được (idempotent), không nhân đôi d�
     ok($r['ok'], 'chạy lại toàn bộ: ' . ($r['error'] ?? ''));
     eq(6, mig_count($pdo, 'SELECT COUNT(*) FROM sizes'));
     eq(1, mig_count($pdo, 'SELECT COUNT(*) FROM counters'));
+    eq(3, mig_count($pdo, 'SELECT COUNT(*) FROM zones'), 'không nạp lại khu vực giao');
+    eq(1, mig_count($pdo, 'SELECT COUNT(*) FROM addons'));
+    eq(2, mig_count($pdo, 'SELECT COUNT(*) FROM price_tiers'));
 });
 
-test('nâng cấp CSDL v1 có dữ liệu: giữ nguyên đơn, ảnh, tiền, giá đã sửa', function () {
+/** Lấy các cột chung của hai bản (bỏ cột đã chuyển đi). */
+function cols(array $rows, array $keep): array
+{
+    return array_map(fn ($r) => array_intersect_key($r, array_flip($keep)), $rows);
+}
+
+test('nâng cấp CSDL v1 có dữ liệu: giữ nguyên đơn, ảnh, tiền, giá đã sửa; chuyển sang đơn nhiều dòng', function () {
     $pdo = mig_pdo();
     foreach (['schema.sql', 'sample-data.sql'] as $f) {
         foreach (Migrator::splitSql((string) file_get_contents(APP_ROOT . '/tests/fixtures/v1/' . $f)) as $stmt) {
             $pdo->exec($stmt);
         }
     }
+    $orderCols = ['id', 'code', 'track_token', 'draft_token', 'status', 'lang', 'name', 'phone', 'note', 'method', 'zone_id', 'zone_name', 'address',
+        'slot_at', 'qty_total', 'subtotal', 'ship_fee', 'total', 'paid_amount', 'review_note', 'expires_at', 'paid_at', 'submitted_at', 'created_at', 'updated_at'];
+    $photoCols = ['id', 'order_id', 'file', 'orig_name', 'w_px', 'h_px', 'sort', 'created_at'];
+    $sizeCols = ['id', 'name', 'w_mm', 'h_mm', 'price', 'enabled', 'sort'];
     $before = [
-        'orders' => $pdo->query('SELECT * FROM orders ORDER BY id')->fetchAll(),
-        'photos' => $pdo->query('SELECT * FROM order_photos ORDER BY id')->fetchAll(),
+        'orders' => cols($pdo->query('SELECT * FROM orders ORDER BY id')->fetchAll(), $orderCols),
+        'photos' => cols($pdo->query('SELECT * FROM order_photos ORDER BY id')->fetchAll(), $photoCols),
         'payments' => $pdo->query('SELECT * FROM payments ORDER BY id')->fetchAll(),
-        'sizes' => $pdo->query('SELECT * FROM sizes ORDER BY id')->fetchAll(),
+        'events' => $pdo->query('SELECT * FROM order_events ORDER BY id')->fetchAll(),
+        'sizes' => cols($pdo->query('SELECT * FROM sizes ORDER BY id')->fetchAll(), $sizeCols),
     ];
     $m = repo_migrator($pdo);
     eq(count($m->available()), count($m->pending()), 'CSDL v1 chưa có bảng schema_migrations: mọi bước đều đang chờ');
     $r = $m->run();
     ok($r['ok'], (string) $r['error']);
-    eq($before['orders'], $pdo->query('SELECT * FROM orders ORDER BY id')->fetchAll());
-    eq($before['photos'], $pdo->query('SELECT * FROM order_photos ORDER BY id')->fetchAll());
+    eq($before['orders'], cols($pdo->query('SELECT * FROM orders ORDER BY id')->fetchAll(), $orderCols));
+    eq($before['photos'], cols($pdo->query('SELECT * FROM order_photos ORDER BY id')->fetchAll(), $photoCols));
     eq($before['payments'], $pdo->query('SELECT * FROM payments ORDER BY id')->fetchAll());
-    eq($before['sizes'], $pdo->query('SELECT * FROM sizes ORDER BY id')->fetchAll(), 'không nạp đè giá mặc định');
+    eq($before['events'], $pdo->query('SELECT * FROM order_events ORDER BY id')->fetchAll());
+    eq($before['sizes'], cols($pdo->query('SELECT * FROM sizes ORDER BY id')->fetchAll(), $sizeCols), 'không nạp đè giá mặc định');
     eq('owner', $pdo->query("SELECT role FROM admins WHERE username = 'chutiem'")->fetchColumn(), 'tài khoản v1 là chủ tiệm');
     eq(3, mig_count($pdo, "SELECT v FROM counters WHERE k = 'order_no'"));
+
+    // Mỗi ảnh có số tấm > 0 thành một dòng, giữ khổ, chế độ, khung cắt, ép plastic, giá lúc đặt
+    $items = $pdo->query('SELECT order_id, photo_id, size_id, size_name, w_mm, h_mm, qty, unit_price, addons_price, line_total, fit_mode, crop_x, crop_w, low_res FROM order_items ORDER BY order_id, photo_id')->fetchAll();
+    eq([
+        [1, 1, 3, '10×15', 100, 150, 4, 5500, 0, 22000, 'fill', 0.0, 100.0, 0],
+        [2, 2, 4, '13×18', 130, 180, 2, 10000, 2000, 24000, 'fit', 0.0, 100.0, 0],
+        [3, 3, 3, '10×15', 100, 150, 3, 5500, 0, 16500, 'fill', 0.0, 100.0, 0],
+        [3, 4, 3, '10×15', 100, 150, 2, 5500, 0, 11000, 'fill', 5.0, 90.0, 1],
+    ], array_map(fn ($i) => [(int) $i['order_id'], (int) $i['photo_id'], (int) $i['size_id'], $i['size_name'], (int) $i['w_mm'], (int) $i['h_mm'], (int) $i['qty'],
+        (int) $i['unit_price'], (int) $i['addons_price'], (int) $i['line_total'], $i['fit_mode'], (float) $i['crop_x'], (float) $i['crop_w'], (int) $i['low_res']], $items));
+    eq('Ép plastic', json_decode((string) $pdo->query('SELECT addons FROM order_items WHERE order_id = 2')->fetchColumn(), true)[0]['name']);
+    eq(['4×10×15', '2×13×18', '5×10×15'], array_column($pdo->query('SELECT summary FROM orders ORDER BY id')->fetchAll(), 'summary'));
+    eq([2, 1, 3], array_map('intval', array_column($pdo->query('SELECT sheets FROM orders ORDER BY id')->fetchAll(), 'sheets')));
+    // cột cũ đã bỏ, giá ép plastic chuyển sang tuỳ chọn thêm, công suất đổi sang tờ A4
+    ok(!Schema::hasColumn($pdo, 'orders', 'size_id') && !Schema::hasColumn($pdo, 'order_photos', 'qty'));
+    eq(2000, mig_count($pdo, "SELECT price FROM addons WHERE code = 'laminate'"));
+    eq(100, mig_count($pdo, "SELECT v FROM settings WHERE k = 'daily_cap_sheets'"));
+    eq(0, mig_count($pdo, "SELECT COUNT(*) FROM settings WHERE k IN ('laminate_price', 'daily_cap')"));
+    eq(200, mig_count($pdo, "SELECT v FROM settings WHERE k = 'max_photos'"), 'giới hạn 100 ảnh của v1 → 200');
+    eq([[20, 5000], [50, 4500]], array_map(fn ($r) => [(int) $r['min_qty'], (int) $r['price']], $pdo->query('SELECT * FROM price_tiers WHERE size_id = 3 ORDER BY min_qty')->fetchAll()), 'bậc giá theo giá 5.500 đã sửa');
+    eq(['print'], array_column($pdo->query('SELECT DISTINCT product_type FROM sizes')->fetchAll(), 'product_type'));
+    // chạy lại toàn bộ lần nữa: không nhân đôi dòng
+    $pdo->exec('DELETE FROM schema_migrations');
+    ok($m->run()['ok']);
+    eq(4, mig_count($pdo, 'SELECT COUNT(*) FROM order_items'));
 });
 
 test('migration lỗi: dừng lại, không ghi nhận, bước sau không chạy; sửa xong chạy tiếp được', function () {

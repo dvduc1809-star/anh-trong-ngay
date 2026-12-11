@@ -12,15 +12,20 @@
     </div>
 
     <noscript><p class="notice">Vui lòng bật JavaScript để đặt in. · Please enable JavaScript to place an order.</p></noscript>
+    <?php if (!empty($notice)): ?>
+      <p class="notice<?= $notice['closed'] ? ' err' : '' ?>" role="status" style="margin-bottom:12px"><?= h($notice['closed'] ? t('home.closed_today') : t('home.hours_today', ['open' => $notice['open'], 'close' => $notice['close']])) ?><?= $notice['note'] ? ' · ' . h($notice['note']) : '' ?></p>
+    <?php endif; ?>
 
     <section id="step1">
       <div class="panel">
+        <p class="label" id="applyTo" style="margin:0 0 10px"><?= h(t('js.apply_all')) ?></p>
         <div class="sizes" id="sizes" role="group" aria-label="<?= h(t('js.size_title')) ?>"></div>
         <div class="seg" role="group">
           <button type="button" id="modeFill" aria-pressed="true"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="1" width="12" height="14" rx="1" fill="currentColor"/></svg><?= h(t('js.fill')) ?></button>
           <button type="button" id="modeFit" aria-pressed="false"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="2" y="1" width="12" height="14" rx="1" stroke="currentColor" stroke-width="1.3"/><rect x="4" y="5" width="8" height="6" fill="currentColor"/></svg><?= h(t('js.fit')) ?></button>
         </div>
         <p class="hint" id="modeHint"><?= h(t('js.fill_hint')) ?></p>
+        <div id="addonsBox"><div class="addons" id="addons"></div></div>
       </div>
 
       <div class="panel">
@@ -34,22 +39,40 @@
         <div id="photosWrap" hidden>
           <div class="panel-head" style="margin-bottom:12px">
             <h2 id="photoCount"></h2>
-            <span class="label" id="cropLabel"><?= h(t('js.tap_to_crop')) ?></span>
+            <button type="button" class="btn ghost sm" id="selectBtn" aria-pressed="false" data-testid="select"><?= h(t('js.select_many')) ?></button>
           </div>
+          <div class="selbar" id="selBar" hidden>
+            <span class="label" id="selCount"></span>
+            <button type="button" class="btn ghost sm" id="selAll"><?= h(t('js.select_all')) ?></button>
+            <button type="button" class="btn ghost sm" id="selNone"><?= h(t('js.select_none')) ?></button>
+            <span class="stepper sm" role="group" aria-label="<?= h(t('js.qty_selected')) ?>"><button type="button" id="selDec" aria-label="<?= h(t('js.less')) ?>"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12h14"/></svg></button><span><?= h(t('js.qty_short')) ?></span><button type="button" id="selInc" aria-label="<?= h(t('js.more')) ?>"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button></span>
+            <button type="button" class="btn ghost sm danger-t" id="selDel"><?= h(t('js.delete_selected')) ?></button>
+          </div>
+          <div class="notice" id="dupNote" role="alert" hidden>
+            <span id="dupText"></span>
+            <span class="dup-acts"><button type="button" class="btn sm" id="dupRemove" data-testid="dup-remove"><?= h(t('js.dup_remove')) ?></button><button type="button" class="btn ghost sm" id="dupKeep"><?= h(t('js.dup_keep')) ?></button></span>
+          </div>
+          <p class="hint" style="margin:0 0 10px"><?= h(t('js.photos_hint')) ?></p>
           <div class="photos" id="photos"></div>
         </div>
         <p class="notice err" id="photoErr" role="alert" hidden></p>
       </div>
 
-      <div class="panel">
-        <button type="button" class="switch-row" id="lam" role="switch" aria-checked="false">
-          <span><b><?= h(t('js.laminate')) ?></b><small id="lamPrice"></small></span>
-          <span class="track-sw"><i></i></span>
-        </button>
-      </div>
     </section>
 
     <section id="step2" hidden>
+      <div class="panel">
+        <h2><?= h(t('js.cart_title')) ?></h2>
+        <div class="cart" id="cart" data-testid="cart"></div>
+        <div class="coupon">
+          <label class="sr" for="coupon"><?= h(t('js.coupon')) ?></label>
+          <input class="input mono" id="coupon" maxlength="30" autocomplete="off" autocapitalize="characters" placeholder="<?= h(t('js.coupon_ph')) ?>">
+          <button type="button" class="btn ghost" id="couponBtn" data-testid="coupon-apply"><?= h(t('js.coupon_apply')) ?></button>
+          <button type="button" class="icon-btn" id="couponDel" aria-label="<?= h(t('js.coupon_remove')) ?>" hidden><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        </div>
+        <p class="hint" id="couponMsg" role="status" data-testid="coupon-msg" hidden></p>
+      </div>
+
       <div class="panel">
         <div class="methods" role="group">
           <button type="button" class="method" id="mPickup" aria-pressed="false" data-testid="pickup">
@@ -117,6 +140,7 @@
           <div class="lines" id="barLines" hidden></div>
           <div class="sum" id="barSum">
             <span class="label" id="barCount"></span>
+            <span class="hint tier" id="barHint" data-testid="tier-hint" hidden></span>
             <b id="barTotal"><?= vnd(0) ?></b>
           </div>
           <button type="button" class="btn" id="next" data-testid="next" disabled><span id="nextLabel"><?= h(t('js.continue')) ?></span>
@@ -128,4 +152,5 @@
   </div>
 </div>
 <input type="file" id="file" accept="image/*,.heic,.heif" multiple hidden>
-<script src="<?= asset('js/order.js') ?>" defer></script>
+<?= import_map(['geometry.js', 'pricing.js', 'exif.js', 'phash.js']) ?>
+<script type="module" src="<?= asset('js/order.js') ?>"></script>

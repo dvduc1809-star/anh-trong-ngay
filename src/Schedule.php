@@ -5,11 +5,19 @@ namespace App;
 
 use DateTimeImmutable;
 
-/** Tính các khung giờ trả ảnh còn nhận được. Hàm thuần. */
+/**
+ * Khung giờ trả ảnh còn nhận được (SPEC 3.6). slots() là hàm thuần.
+ * Công suất tính theo TỜ A4 (daily_cap_sheets); thời gian chuẩn bị = phút cơ bản + phút mỗi tờ.
+ * Ngày nghỉ / giờ đặc biệt (bảng special_days) đè lên giờ thường của ngày đó.
+ */
 final class Schedule
 {
+    /** Trạng thái đơn đang chiếm công suất của ngày hẹn. */
+    public const USING = ['paid', 'printing', 'printed', 'ready', 'review', 'pending_cash'];
+
     /**
-     * @param array<string,int> $usedByDate số tấm đã nhận cho mỗi ngày 'Y-m-d'
+     * @param array<string,int> $usedByDate số tờ đã nhận cho mỗi ngày 'Y-m-d'
+     * @param array<string, array{closed:bool, open:?string, close:?string, cutoff:?string}> $special ngày đặc biệt theo 'Y-m-d'
      * @return list<array{value:string, date:string, time:string, day:int}>
      */
     public static function slots(
@@ -21,22 +29,27 @@ final class Schedule
         int $daysAhead,
         int $dailyCap,
         array $usedByDate,
-        int $qtyNeeded
+        int $sheetsNeeded,
+        array $special = []
     ): array {
         $out = [];
         $leadMinutes = max(0, $leadMinutes);
         for ($d = 0; $d <= max(0, $daysAhead); $d++) {
             $day = $now->setTime(0, 0)->modify("+$d day");
             $date = $day->format('Y-m-d');
-            $openAt = self::at($day, $open);
-            $closeAt = self::at($day, $close);
+            $sp = $special[$date] ?? null;
+            if ($sp !== null && $sp['closed']) {
+                continue;
+            }
+            $openAt = self::at($day, $sp['open'] ?? null ?: $open);
+            $closeAt = self::at($day, $sp['close'] ?? null ?: $close);
             if ($closeAt <= $openAt) {
                 continue;
             }
-            if ($d === 0 && $now >= self::at($day, $cutoff)) {
+            if ($d === 0 && $now >= self::at($day, $sp['cutoff'] ?? null ?: $cutoff)) {
                 continue;
             }
-            if ($dailyCap > 0 && ($usedByDate[$date] ?? 0) + $qtyNeeded > $dailyCap) {
+            if ($dailyCap > 0 && ($usedByDate[$date] ?? 0) + $sheetsNeeded > $dailyCap) {
                 continue;
             }
             // Giờ sớm nhất: in được từ giờ mở cửa (hoặc từ bây giờ nếu là hôm nay), cộng thời gian chuẩn bị
@@ -49,6 +62,12 @@ final class Schedule
             }
         }
         return $out;
+    }
+
+    /** Thời gian chuẩn bị (phút) cho đơn cần $sheets tờ. */
+    public static function leadFor(int $base, int $perSheet, int $sheets): int
+    {
+        return max(0, $base) + max(0, $perSheet) * max(0, $sheets);
     }
 
     public static function isValid(string $value, array $slots): bool
@@ -75,14 +94,15 @@ final class Schedule
         return $floor < $t ? $floor->modify('+1 hour') : $floor;
     }
 
-    /** Số tấm đã giữ chỗ theo ngày (đơn chờ tiền còn hạn + đơn đã trả tiền chưa xong). */
-    public static function usage(): array
+    /** Số tờ đã giữ chỗ theo ngày (đơn chờ tiền còn hạn + đơn đã trả tiền chưa giao xong). */
+    public static function usage(?int $excludeOrderId = null): array
     {
+        $in = "'" . implode("','", self::USING) . "'";
         $rows = Db::all(
-            "SELECT DATE(slot_at) d, SUM(qty_total) q FROM orders
-             WHERE slot_at >= ? AND (status IN ('paid','printing','ready','review') OR (status = 'pending' AND expires_at > ?))
+            "SELECT DATE(slot_at) d, SUM(sheets) q FROM orders
+             WHERE slot_at >= ? AND id <> ? AND (status IN ($in) OR (status = 'pending' AND expires_at > ?))
              GROUP BY DATE(slot_at)",
-            [Clock::now()->format('Y-m-d 00:00:00'), Clock::sql()]
+            [Clock::now()->format('Y-m-d 00:00:00'), $excludeOrderId ?? 0, Clock::sql()]
         );
         $out = [];
         foreach ($rows as $r) {
@@ -91,21 +111,52 @@ final class Schedule
         return $out;
     }
 
-    public static function current(int $qtyNeeded): array
+    /** @return array<string, array{closed:bool, open:?string, close:?string, cutoff:?string, note:?string}> */
+    public static function specialDays(): array
+    {
+        $out = [];
+        foreach (Db::all('SELECT * FROM special_days WHERE day >= ? ORDER BY day', [Clock::now()->format('Y-m-d')]) as $r) {
+            $out[$r['day']] = [
+                'closed' => (int) $r['closed'] === 1, 'open' => $r['open_time'] ?: null, 'close' => $r['close_time'] ?: null,
+                'cutoff' => $r['cutoff_time'] ?: null, 'note' => $r['note'],
+            ];
+        }
+        return $out;
+    }
+
+    public static function current(int $sheetsNeeded, ?int $excludeOrderId = null): array
     {
         if (Settings::get('accepting') !== '1') {
             return [];
         }
+        $sheetsNeeded = max(1, $sheetsNeeded);
         return self::slots(
             Clock::now(),
             Settings::get('open_time'),
             Settings::get('close_time'),
             Settings::get('cutoff_time'),
-            Settings::int('lead_minutes'),
+            self::leadFor(Settings::int('lead_minutes'), Settings::int('lead_per_sheet'), $sheetsNeeded),
             Settings::int('days_ahead'),
-            Settings::int('daily_cap'),
-            self::usage(),
-            $qtyNeeded
+            Settings::int('daily_cap_sheets'),
+            self::usage($excludeOrderId),
+            $sheetsNeeded,
+            self::specialDays()
         );
+    }
+
+    /**
+     * Thông báo cho trang chủ / trang đặt khi hôm nay nghỉ hoặc đổi giờ (SPEC 3.6).
+     * @return null|array{closed:bool, open:string, close:string, note:?string}
+     */
+    public static function todayNotice(): ?array
+    {
+        $sp = self::specialDays()[Clock::now()->format('Y-m-d')] ?? null;
+        if ($sp === null) {
+            return null;
+        }
+        return [
+            'closed' => $sp['closed'], 'open' => $sp['open'] ?? Settings::get('open_time'),
+            'close' => $sp['close'] ?? Settings::get('close_time'), 'note' => $sp['note'],
+        ];
     }
 }

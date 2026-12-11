@@ -16,6 +16,9 @@ npx playwright test --project=phone-375     # một cỡ màn hình
 SHOTS=/tmp/shots npx playwright test shots  # chụp màn hình để rà giao diện
 INANH_CONFIG=$PWD/config.test.php php cron/migrate.php   # chạy migration cho CSDL test
 composer stan                               # PHPStan level 6 (cần vendor/; sandbox không tải được Packagist → chạy ở CI)
+php -d memory_limit=1G /tmp/phpstan.phar analyse -c phpstan.neon   # PHPStan tại chỗ: tải phpstan.phar từ GitHub Releases (sandbox tải được)
+php scripts/gen-fixtures.php                # sinh lại ca mẫu dùng chung PHP↔JS (tests/fixtures/pricing.json, geometry.json) khi CỐ Ý đổi công thức
+npx playwright test unit                    # so công thức JS (geometry.js, pricing.js) với ca mẫu
 bash scripts/build-release.sh               # gói phát hành dist/anh-trong-ngay-<VERSION>.zip
 ```
 
@@ -25,12 +28,15 @@ CI (`.github/workflows/ci.yml`): test PHP trên PHP 8.1 (không Imagick) / 8.4 (
 
 ```
 public/index.php      router (bảng $routes) + chế độ bảo trì khi CSDL chậm hơn code
-src/                  App\…: Orders, Payments, Images, Schedule, Pricing, VietQR, Backup, Migrator, Schema, Auth…
-src/Controllers/      Site (trang khách), Api (JSON), Admin
+src/                  App\…: Orders, Cart, Catalog, Coupons, Pricing, Imposition, Schedule, Payments, Images, Seed, VietQR, Backup, Migrator, Schema, Auth…
+                      Catalog = đọc danh mục (bảng sizes = KHỔ, xem D-010); Cart = chuẩn hoá dòng khách gửi + báo giá; Seed = dữ liệu mặc định (D-011)
+src/Controllers/      Site (trang khách), Api (JSON), Admin, AdminCatalog (sản phẩm & giá, mã giảm giá)
+public/assets/js/     order.js (ES module) + geometry.js, pricing.js, exif.js, phash.js (nạp qua import map, D-019); track.js, home.js, pwa.js
+public/manifest.webmanifest, public/sw.js   PWA + Web Share Target (POST /chia-se)
 src/lang/<mã>.php     từ điển giao diện (khoá "js.*" được gửi sang JavaScript)
 views/, views/admin/  giao diện PHP (biến truyền qua View::send)
 database/migrations/  NNNN_ten.sql | NNNN_ten.php — nguồn DUY NHẤT của cấu trúc CSDL
-database/seed.sql     giá/cài đặt mặc định (0002 nạp khi CSDL trống; test nạp lại mỗi test)
+database/seed.sql     khổ/khu vực/cài đặt kiểu v1 (0002 nạp khi CSDL trống) — CHỈ dùng cột có từ v1; mặc định mới ở App\Seed
 cron/                 cron.php (mỗi lượt), migrate.php, install.php
 tests/                run.php (bộ chạy), lib.php, http_lib.php, Unit/, Http/, fixtures/v1/ (schema + dữ liệu mẫu v1)
 e2e/                  Playwright
@@ -42,7 +48,10 @@ docs/                 SPEC, PROGRESS, DECISIONS, V1-AUDIT, HANDOFF…
 
 - `declare(strict_types=1)`, lớp nhỏ; phần tính toán viết thành **hàm thuần có test** (Pricing, Schedule, Imposition, Geometry…). Tiền là **số nguyên VND**.
 - Chạy được trên **PHP 8.1** (không dùng cú pháp 8.2+: readonly class, hằng có kiểu…). Chỉ cần **GD**; Imagick là tuỳ chọn. Không dùng exec/shell_exec trong code chạy trên web.
-- **Mọi chuyển trạng thái đơn** đi qua `Orders::transition()` và ghi `order_events`.
+- **Mọi chuyển trạng thái đơn** đi qua `Orders::transition()` và ghi `order_events` (lượt mã giảm giá đổi theo, `Coupons::onOrderStatus`). Bước kế tiếp: `Orders::nextStatus()`.
+- Đơn nhiều dòng: `order_items` (một ảnh nhiều dòng). Khách gửi `lines: [{photo_id, size_id, qty, addons, fit, crop}]`; server luôn qua `Cart::items()` + `Cart::quote()`.
+- Tính tiền: `Pricing::quote` (PHP) ↔ `pricing.js`; hình học: `Images` ↔ `geometry.js`. Đổi một bên phải đổi bên kia và chạy `scripts/gen-fixtures.php`.
+- Số tờ A4 / công suất: `Imposition::pack()` (hàm thuần, đạt bảng SPEC 8.3).
 - **Server luôn tính lại** giá, khung cắt, công suất; không tin số client gửi.
 - Ảnh tải lên luôn được **giải mã rồi mã hoá lại**; không lưu file gốc khách gửi.
 - Hình học ảnh có nguồn chuẩn ở PHP; JS phải khớp, có test đối chiếu chung `tests/fixtures/geometry.json` (từ giai đoạn 2–4).
@@ -63,7 +72,8 @@ docs/                 SPEC, PROGRESS, DECISIONS, V1-AUDIT, HANDOFF…
 ## Test
 
 - Mỗi thay đổi có test: unit cho logic, HTTP cho route (gồm sai token, sai vai trò, tính năng tắt), Playwright cho luồng người dùng.
-- `fresh_db()` chạy trước **mỗi** test: xoá dữ liệu mọi bảng (trừ `schema_migrations`), nạp `seed.sql`, cố định giờ `2026-12-10 10:00:00`.
+- `fresh_db()` chạy trước **mỗi** test: xoá dữ liệu mọi bảng (trừ `schema_migrations`), nạp `seed.sql` + `Seed::defaults()`, cố định giờ `2026-12-10 10:00:00`.
+- `make_order(['lines' => fn ($photos) => [...]])`, `lines_for($orderId, $sizeId, $qty, $addons)`, `laminate_id()` trong `tests/lib.php`. Test trình duyệt tạo mã giảm giá bằng `php tests/e2e-coupon.php MA kieu gia_tri`.
 - Test HTTP: `require_once __DIR__ . '/../http_lib.php'`; `req()`, `http_order()`, `admin_jar($user, $role)` (`'owner'` | `'staff'`), `csrf_of()`.
 - Test migration dùng CSDL riêng `<CSDL test>_mig` (hàm `mig_pdo()` trong `tests/Unit/MigratorTest.php`).
 - Giao diện kiểm ở 5 cỡ màn hình, không tràn ngang (cả tiếng Nga, Trung, Hàn), có trạng thái tải/rỗng/lỗi, dùng được bằng bàn phím, tương phản WCAG AA, không lỗi console.

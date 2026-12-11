@@ -1,7 +1,5 @@
 <?php
 use App\Csrf;
-
-$k = 34 / 297;
 ?>
 <div class="adm-head">
   <div style="display:grid;gap:6px">
@@ -23,33 +21,7 @@ $k = 34 / 297;
 </form>
 
 <div class="grid2">
-  <form class="box" id="prices" method="post" action="/admin/cai-dat">
-    <?= Csrf::field() ?><input type="hidden" name="section" value="prices">
-    <header><h2>Giá in theo khổ</h2><span class="label">VND / TẤM</span></header>
-    <?php foreach ($sizes as $sz): ?>
-      <div class="line">
-        <label class="check" title="Bật / tắt khổ này"><input type="checkbox" name="size[<?= (int) $sz['id'] ?>][enabled]" value="1"<?= $sz['enabled'] ? ' checked' : '' ?>><span class="sr">Bật khổ <?= h($sz['name']) ?></span></label>
-        <span class="glyph-box"><i class="glyph" style="width:<?= max(5, round($sz['w_mm'] * $k)) ?>px;height:<?= max(7, round($sz['h_mm'] * $k)) ?>px"></i></span>
-        <span class="mono" style="flex-grow:1;font-weight:600;<?= $sz['enabled'] ? '' : 'color:var(--muted);text-decoration:line-through' ?>"><?= h($sz['name']) ?> <span class="sub" style="font-weight:400"><?= (int) $sz['w_mm'] ?>×<?= (int) $sz['h_mm'] ?>mm</span></span>
-        <label class="money"><input name="size[<?= (int) $sz['id'] ?>][price]" value="<?= num($sz['price']) ?>" inputmode="numeric" aria-label="Giá <?= h($sz['name']) ?>"><span class="muted mono">đ</span></label>
-      </div>
-    <?php endforeach; ?>
-    <div class="line" style="background:var(--paper-2)">
-      <span style="flex-grow:1;font-weight:600;font-size:14px">Ép plastic · mỗi tấm</span>
-      <label class="money"><input name="laminate_price" value="<?= num($s['laminate_price']) ?>" inputmode="numeric" aria-label="Giá ép plastic"><span class="muted mono">đ</span></label>
-    </div>
-    <div class="bd">
-      <span class="label">THÊM KHỔ MỚI (KHÔNG LỚN HƠN A4)</span>
-      <div class="grid3c" style="grid-template-columns:2fr 1fr 1fr 1.4fr">
-        <input class="input sm" name="new_name" placeholder="Tên, vd 3×4" maxlength="40">
-        <input class="input sm" name="new_w" placeholder="Rộng mm" inputmode="numeric">
-        <input class="input sm" name="new_h" placeholder="Cao mm" inputmode="numeric">
-        <input class="input sm" name="new_price" placeholder="Giá" inputmode="numeric">
-      </div>
-      <div><button class="btn sm" type="submit">Lưu bảng giá</button></div>
-    </div>
-  </form>
-
+  <p class="muted" style="grid-column:1/-1;margin:0">Giá in, khổ, giá theo bậc và ép plastic nằm ở trang <a href="/admin/san-pham">Sản phẩm &amp; giá</a>.</p>
   <div style="display:grid;gap:20px">
     <form class="box" id="zones" method="post" action="/admin/cai-dat">
       <?= Csrf::field() ?><input type="hidden" name="section" value="zones">
@@ -83,15 +55,45 @@ $k = 34 / 297;
           <label class="field"><span class="label">MỞ CỬA</span><input class="input sm mono" name="open_time" value="<?= h($s['open_time']) ?>"></label>
           <label class="field"><span class="label">ĐÓNG CỬA</span><input class="input sm mono" name="close_time" value="<?= h($s['close_time']) ?>"></label>
           <label class="field"><span class="label">CHỐT TRONG NGÀY</span><input class="input sm mono" name="cutoff_time" value="<?= h($s['cutoff_time']) ?>"></label>
-          <label class="field"><span class="label">TẤM TỐI ĐA / NGÀY</span><input class="input sm mono" name="daily_cap" value="<?= h($s['daily_cap']) ?>" inputmode="numeric"></label>
-          <label class="field"><span class="label">CHUẨN BỊ (PHÚT)</span><input class="input sm mono" name="lead_minutes" value="<?= h($s['lead_minutes']) ?>" inputmode="numeric"></label>
+          <label class="field"><span class="label">TỜ A4 TỐI ĐA / NGÀY</span><input class="input sm mono" name="daily_cap_sheets" value="<?= h($s['daily_cap_sheets']) ?>" inputmode="numeric"></label>
+          <label class="field"><span class="label">CHUẨN BỊ CƠ BẢN (PHÚT)</span><input class="input sm mono" name="lead_minutes" value="<?= h($s['lead_minutes']) ?>" inputmode="numeric"></label>
+          <label class="field"><span class="label">THÊM MỖI TỜ (PHÚT)</span><input class="input sm mono" name="lead_per_sheet" value="<?= h($s['lead_per_sheet']) ?>" inputmode="numeric"></label>
           <label class="field"><span class="label">GIỮ ĐƠN (PHÚT)</span><input class="input sm mono" name="hold_minutes" value="<?= h($s['hold_minutes']) ?>" inputmode="numeric"></label>
           <label class="field"><span class="label">NHẬN TRƯỚC (NGÀY)</span><input class="input sm mono" name="days_ahead" value="<?= h($s['days_ahead']) ?>" inputmode="numeric"></label>
         </div>
-        <p class="muted" style="margin:0;font-size:12.5px">Khung giờ trả ảnh sớm nhất = bây giờ + thời gian chuẩn bị, làm tròn lên giờ chẵn. Ngày đã đủ công suất sẽ không hiện cho khách chọn.</p>
+        <p class="muted" style="margin:0;font-size:12.5px">Công suất tính theo số tờ A4 (ảnh nhỏ được ghép nhiều tấm trên một tờ). Khung giờ trả ảnh sớm nhất = bây giờ + chuẩn bị cơ bản + số phút × số tờ của đơn, làm tròn lên giờ chẵn. Ngày đã đủ công suất không hiện cho khách chọn.</p>
         <div><button class="btn sm" type="submit">Lưu giờ</button></div>
       </div>
     </form>
+
+    <section class="box" id="special">
+      <header><h2>Ngày nghỉ &amp; giờ đặc biệt</h2><span class="label">TẾT, LỄ</span></header>
+      <div class="bd">
+        <?php if ($special): ?>
+        <div class="tbl"><table style="min-width:0"><tbody>
+          <?php foreach ($special as $d): ?>
+            <tr>
+              <td class="mono" style="white-space:nowrap"><?= h(date('d/m/Y', strtotime($d['day']))) ?></td>
+              <td><?= $d['closed'] ? '<b>Nghỉ cả ngày</b>' : h(trim(($d['open_time'] ?: '') . '–' . ($d['close_time'] ?: ''), '–') . ($d['cutoff_time'] ? ' · chốt ' . $d['cutoff_time'] : '')) ?><?= $d['note'] ? '<div class="sub">' . h($d['note']) . '</div>' : '' ?></td>
+              <td style="text-align:right"><form method="post" action="/admin/cai-dat"><?= Csrf::field() ?><input type="hidden" name="section" value="special"><input type="hidden" name="delete" value="<?= h($d['day']) ?>"><button class="btn ghost sm" type="submit">Xoá</button></form></td>
+            </tr>
+          <?php endforeach; ?>
+        </tbody></table></div>
+        <?php else: ?><p class="muted" style="margin:0">Chưa có ngày đặc biệt nào.</p><?php endif; ?>
+        <form method="post" action="/admin/cai-dat" style="display:grid;gap:10px">
+          <?= Csrf::field() ?><input type="hidden" name="section" value="special">
+          <div class="grid3c">
+            <label class="field"><span class="label">NGÀY</span><input class="input sm mono" type="date" name="day" required></label>
+            <label class="field"><span class="label">MỞ</span><input class="input sm mono" name="open_time" placeholder="08:00"></label>
+            <label class="field"><span class="label">ĐÓNG</span><input class="input sm mono" name="close_time" placeholder="12:00"></label>
+            <label class="field"><span class="label">CHỐT</span><input class="input sm mono" name="cutoff_time" placeholder="10:00"></label>
+          </div>
+          <label class="check"><input type="checkbox" name="closed" value="1"> Nghỉ cả ngày</label>
+          <label class="field"><span class="label">GHI CHÚ (HIỆN CHO KHÁCH)</span><input class="input sm" name="note" maxlength="120" placeholder="Nghỉ Tết"></label>
+          <div><button class="btn sm" type="submit">Thêm ngày</button></div>
+        </form>
+      </div>
+    </section>
   </div>
 
   <form class="box" id="bank" method="post" action="/admin/cai-dat">
@@ -119,7 +121,8 @@ $k = 34 / 297;
           <label class="field"><span class="label">SỐ ZALO</span><input class="input sm mono" name="shop_zalo" value="<?= h($s['shop_zalo']) ?>"></label>
           <label class="field"><span class="label">SỐ GỌI</span><input class="input sm mono" name="shop_phone" value="<?= h($s['shop_phone']) ?>"></label>
         </div>
-        <label class="field"><span class="label">LINK GOOGLE MAPS</span><input class="input sm" name="map_url" value="<?= h($s['map_url']) ?>" placeholder="https://maps.app.goo.gl/..."></label>
+        <label class="field"><span class="label">LINK GOOGLE MAPS (NÚT CHỈ ĐƯỜNG)</span><input class="input sm" name="map_url" value="<?= h($s['map_url']) ?>" placeholder="https://maps.app.goo.gl/..."></label>
+        <label class="field"><span class="label">LINK ĐÁNH GIÁ (HIỆN SAU KHI KHÁCH NHẬN ẢNH)</span><input class="input sm" name="review_url" value="<?= h($s['review_url']) ?>" placeholder="https://g.page/r/..."></label>
         <div><button class="btn sm" type="submit">Lưu thông tin</button></div>
       </div>
     </form>

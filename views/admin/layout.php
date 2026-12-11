@@ -17,7 +17,11 @@ use App\Settings;
   <nav class="adm-nav" aria-label="Quản lý">
     <a class="brand" href="/admin"><svg width="24" height="24" viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M1 7V1h6M19 1h6v6M25 19v6h-6M7 25H1v-6"/><rect x="7" y="8" width="12" height="10" rx="1" fill="currentColor" stroke="none"/></svg><span style="font-size:16px">Quản lý tiệm</span></a>
     <a class="it<?= ($nav ?? '') === 'orders' ? ' on' : '' ?>" href="/admin">Đơn hàng</a>
-    <a class="it<?= ($nav ?? '') === 'settings' ? ' on' : '' ?>" href="/admin/cai-dat">Bảng giá & cài đặt</a>
+    <?php if (App\Auth::role() === 'owner'): ?>
+    <a class="it<?= ($nav ?? '') === 'catalog' ? ' on' : '' ?>" href="/admin/san-pham">Sản phẩm &amp; giá</a>
+    <a class="it<?= ($nav ?? '') === 'coupons' ? ' on' : '' ?>" href="/admin/khuyen-mai">Mã giảm giá</a>
+    <?php endif; ?>
+    <a class="it<?= ($nav ?? '') === 'settings' ? ' on' : '' ?>" href="/admin/cai-dat">Cài đặt</a>
     <a class="it" href="/" target="_blank" rel="noopener">Xem trang khách ↗</a>
     <div class="foot2">
       <span class="label"><?= h($user ?? '') ?></span>

@@ -1,0 +1,157 @@
+<?php
+declare(strict_types=1);
+
+namespace App;
+
+/**
+ * Giỏ của một đơn: chuẩn hoá các dòng khách gửi lên (SPEC 2, 3.2, 3.5) và tính giá, mã giảm giá, số tờ A4.
+ * Server luôn tính lại mọi thứ; không tin số liệu client gửi.
+ */
+final class Cart
+{
+    public const MAX_LINES = 400;
+    public const MAX_QTY_TOTAL = 999;
+
+    /**
+     * @param mixed $raw danh sách dòng: [{photo_id, size_id, qty, addons:[id…], fit:'fill'|'fit', crop:{x,y,w,h}}]
+     * @param array<int, array> $photosById ảnh của đơn theo id
+     * @return array{items: list<array{photo:array, size:array, qty:int, addons:list<array>, fit:string, crop:array, low_res:bool}>, errors: array<string,string>}
+     */
+    public static function items(mixed $raw, array $photosById): array
+    {
+        $items = [];
+        $errors = [];
+        $addons = [];
+        foreach (Catalog::addons() as $a) {
+            $addons[(int) $a['id']] = $a;
+        }
+        $enabledSizes = [];
+        foreach (Catalog::sizes() as $s) {
+            $enabledSizes[(int) $s['id']] = $s;
+        }
+        if (!is_array($raw)) {
+            $raw = [];
+        }
+        if (count($raw) > self::MAX_LINES) {
+            return ['items' => [], 'errors' => ['lines' => 'too_many']];
+        }
+        $qtyTotal = 0;
+        foreach ($raw as $line) {
+            if (!is_array($line)) {
+                continue;
+            }
+            $pid = (int) ($line['photo_id'] ?? 0);
+            if (!isset($photosById[$pid])) {
+                continue; // ảnh không thuộc đơn này (hoặc đã xoá): bỏ qua dòng
+            }
+            $q = (int) ($line['qty'] ?? 0);
+            if ($q === 0) {
+                continue;
+            }
+            if ($q < 0 || $q > Pricing::MAX_LINE_QTY) {
+                $errors['lines'] = 'qty';
+                continue;
+            }
+            $sid = (int) ($line['size_id'] ?? 0);
+            if (!isset($enabledSizes[$sid])) {
+                $errors['size'] = 'invalid';
+                continue;
+            }
+            $size = $enabledSizes[$sid];
+            $chosen = [];
+            foreach ((array) ($line['addons'] ?? []) as $aid) {
+                $aid = (int) $aid;
+                if (isset($addons[$aid]) && Catalog::addonApplies($addons[$aid], $size)) {
+                    $chosen[$aid] = $addons[$aid];
+                }
+            }
+            $photo = $photosById[$pid];
+            $fit = ($line['fit'] ?? 'fill') === 'fit' ? 'fit' : 'fill';
+            $crop = Images::sanitizeCrop(is_array($line['crop'] ?? null) ? $line['crop'] : null, (int) $photo['w_px'], (int) $photo['h_px'], (int) $size['w_mm'], (int) $size['h_mm'], $fit);
+            $items[] = [
+                'photo' => $photo, 'size' => $size, 'qty' => $q, 'addons' => array_values($chosen), 'fit' => $fit, 'crop' => $crop,
+                'low_res' => Images::isLowRes((int) $photo['w_px'], (int) $photo['h_px'], $crop, (int) $size['w_mm'], (int) $size['h_mm']),
+            ];
+            $qtyTotal += $q;
+        }
+        if (!$errors) {
+            if ($qtyTotal < 1) {
+                $errors['photos'] = 'empty';
+            } elseif ($qtyTotal > self::MAX_QTY_TOTAL) {
+                $errors['photos'] = 'too_many';
+            }
+        }
+        return ['items' => $items, 'errors' => $errors];
+    }
+
+    /** Dòng cho Pricing::quote. */
+    public static function pricingLines(array $items): array
+    {
+        return array_map(fn ($it) => [
+            'size_id' => (int) $it['size']['id'], 'qty' => (int) $it['qty'], 'addon_ids' => array_map(fn ($a) => (int) $a['id'], $it['addons']),
+        ], $items);
+    }
+
+    /** Số tờ A4 ước tính bằng chính thuật toán ghép khổ. */
+    public static function sheets(array $items): int
+    {
+        $pieces = [];
+        foreach ($items as $i => $it) {
+            $pieces[] = ['key' => $i, 'w' => (int) $it['size']['w_mm'], 'h' => (int) $it['size']['h_mm'], 'qty' => (int) $it['qty'], 'media' => (int) $it['size']['media_id']];
+        }
+        return $pieces ? Imposition::count($pieces, Imposition::spec()) : 0;
+    }
+
+    /** Tóm tắt "2×10×15, 1×13×18" theo thứ tự khổ. */
+    public static function summary(array $items): string
+    {
+        $by = [];
+        $sort = [];
+        foreach ($items as $it) {
+            $k = (int) $it['size']['id'];
+            $by[$k] = ($by[$k] ?? 0) + (int) $it['qty'];
+            $sort[$k] = [(int) $it['size']['sort'], $k, (string) $it['size']['name']];
+        }
+        uasort($sort, fn ($a, $b) => $a <=> $b);
+        $parts = [];
+        foreach ($sort as $k => [, , $name]) {
+            $parts[] = $by[$k] . '×' . $name;
+        }
+        return mb_substr(implode(', ', $parts), 0, 255);
+    }
+
+    /**
+     * Tính giá đầy đủ cho các dòng đã chuẩn hoá, kể cả mã giảm giá (kiểm hạn dùng, lượt dùng nếu $checkLimits).
+     * @return array{pricing:array, coupon:?array{code:string, ok:bool, reason:?string, need:int}, couponRow:?array, sheets:int, hint:?array}
+     */
+    public static function quote(array $items, string $code, ?string $phone, ?int $zoneFee, ?int $excludeOrderId = null, bool $checkLimits = true): array
+    {
+        $catalog = Catalog::pricing();
+        $lines = self::pricingLines($items);
+        $code = Coupons::normalize($code);
+        $row = null;
+        $cres = null;
+        if ($code !== '') {
+            $row = Coupons::find($code);
+            if ($row === null) {
+                $cres = ['code' => $code, 'ok' => false, 'reason' => 'not_found', 'need' => 0];
+            } elseif ($checkLimits && ($why = Coupons::validate($row, Coupons::context($row, $phone, $excludeOrderId))) !== null) {
+                $cres = ['code' => $code, 'ok' => false, 'reason' => $why, 'need' => 0];
+                $row = null;
+            }
+        }
+        $freeFrom = Settings::int('free_ship_from');
+        $pricing = $lines ? Pricing::quote($lines, $catalog, $row && $cres === null ? Coupons::rules($row) : null, $zoneFee, $freeFrom)
+            : ['lines' => [], 'qty' => 0, 'qty_by_size' => [], 'subtotal' => 0, 'discount' => 0, 'ship_fee' => $zoneFee ?? 0, 'ship_discount' => 0, 'total' => $zoneFee ?? 0, 'coupon' => null];
+        if ($cres === null && $row !== null) {
+            $cres = $pricing['coupon'];
+        }
+        if ($cres !== null && !$cres['ok']) {
+            $row = null;
+        }
+        return [
+            'pricing' => $pricing, 'coupon' => $cres, 'couponRow' => $row, 'sheets' => self::sheets($items),
+            'hint' => Pricing::nextTier($pricing['qty_by_size'], $catalog['sizes']),
+        ];
+    }
+}

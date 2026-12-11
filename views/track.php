@@ -1,4 +1,5 @@
 <?php
+use App\Catalog;
 use App\Orders;
 use App\Settings;
 
@@ -14,16 +15,39 @@ $dayWord = function (?DateTimeImmutable $d) use ($now, $today): string {
 };
 $zalo = Settings::get('shop_zalo');
 $phone = Settings::get('shop_phone');
-$sizeLine = t('track.prints', ['n' => $o['qty_total'], 'size' => $o['size_name']]);
+$sizeLine = t('track.prints', ['n' => $o['qty_total'], 'size' => (string) $o['summary']]);
+$sizeName = function (array $it): string {
+    $s = Catalog::size((int) $it['size_id']);
+    return $s ? Catalog::name($s) : (string) $it['size_name'];
+};
+$addonRows = [];
+foreach (Catalog::addons(false) as $a) {
+    $addonRows[(int) $a['id']] = $a;
+}
+$addonNames = fn (array $it): array => array_map(fn ($a) => isset($addonRows[(int) $a['id']]) ? Catalog::name($addonRows[(int) $a['id']]) : (string) $a['name'], Orders::itemAddons($it));
+ob_start(); ?>
+    <div class="items" data-testid="items">
+      <?php foreach ($items as $it): $p = $photos[(int) $it['photo_id']] ?? null; $ad = $addonNames($it); ?>
+        <div class="it">
+          <?php if ($p && $p['file'] !== ''): ?><img src="/api/thumb/<?= h($o['track_token']) ?>/<?= (int) $p['id'] ?>" alt="" loading="lazy"><?php else: ?><span class="noimg" aria-hidden="true"></span><?php endif; ?>
+          <span class="t"><b><?= h($sizeName($it)) ?> × <?= (int) $it['qty'] ?></b><small><?= h(t($it['fit_mode'] === 'fit' ? 'track.fit' : 'track.fill')) ?><?= $ad ? ' · ' . h(implode(', ', $ad)) : '' ?></small></span>
+          <span class="mono"><?= vnd($it['line_total']) ?></span>
+        </div>
+      <?php endforeach; ?>
+    </div>
+<?php
+$itemsHtml = (string) ob_get_clean();
+$mapUrl = Settings::get('map_url');
+$reviewUrl = Settings::get('review_url');
 $hold = $o['expires_at'] ? max(0, strtotime($o['expires_at']) - $now->getTimestamp()) : 0;
 ?>
-<div class="narrow" id="track" data-track="<?= h($o['track_token']) ?>" data-status="<?= h($st) ?>" data-hold="<?= (int) $hold ?>">
+<div class="narrow" id="track" data-track="<?= h($o['track_token']) ?>" data-code="<?= h($code) ?>" data-status="<?= h($st) ?>" data-hold="<?= (int) $hold ?>" data-due="<?= (int) $due ?>" data-updated="<?= h($o['updated_at']) ?>">
   <div class="app-head">
     <a class="icon-btn" href="/" aria-label="<?= h(t('home.back')) ?>"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg></a>
     <span class="mono" style="flex-grow:1;font-weight:600;font-size:15px" data-testid="code"><?= h($code) ?></span>
     <?php if ($st === 'pending'): ?>
       <span class="chip" aria-live="off"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/></svg><span id="countdown"><?= sprintf('%02d:%02d', intdiv($hold, 60), $hold % 60) ?></span></span>
-    <?php elseif (in_array($st, ['paid', 'printing', 'ready', 'done'], true)): ?>
+    <?php elseif (in_array($st, ['paid', 'printing', 'printed', 'ready', 'shipping', 'done'], true) && $due <= 0): ?>
       <span class="chip ok"><?= h(t('track.paid_badge')) ?></span>
     <?php endif; ?>
   </div>
@@ -54,6 +78,7 @@ $hold = $o['expires_at'] ? max(0, strtotime($o['expires_at']) - $now->getTimesta
     <p class="notice info"><?= h(t('pay.keep_content', ['c' => $o['code']])) ?></p>
   </section>
   <?php endif; ?>
+  <section class="panel"><h2><?= h(t('js.cart_title')) ?></h2><?= $itemsHtml ?></section>
   <p class="hint" style="text-align:center;margin-top:20px" role="status"><span class="dot" style="background:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)"></span><?= h(t('pay.waiting')) ?></p>
 
 <?php elseif ($st === 'expired'): ?>
@@ -66,7 +91,7 @@ $hold = $o['expires_at'] ? max(0, strtotime($o['expires_at']) - $now->getTimesta
 
 <?php else: ?>
   <?php
-    $flow = ['pending', 'paid', 'printing', 'ready', 'done'];
+    $flow = $o['method'] === 'ship' ? ['pending', 'paid', 'printing', 'printed', 'ready', 'shipping', 'done'] : ['pending', 'paid', 'printing', 'printed', 'ready', 'done'];
     $pos = array_search($st === 'review' ? 'pending' : $st, $flow, true);
     $headline = $st === 'ready' && $o['method'] === 'ship' ? t('st.ready_ship') : t('st.' . $st);
   ?>
@@ -82,7 +107,16 @@ $hold = $o['expires_at'] ? max(0, strtotime($o['expires_at']) - $now->getTimesta
     <?php if ($st === 'cancelled'): ?><p class="notice err"><?= h(t('track.cancelled_body')) ?></p><?php endif; ?>
   </section>
 
-  <?php if ($slot && in_array($st, ['paid', 'printing', 'ready', 'review'], true)): ?>
+  <?php if ($qr && $due > 0): ?>
+  <section class="qrcard" data-testid="topup">
+    <span class="label"><?= h(t('track.topup_title')) ?></span>
+    <b class="mono" style="font-size:22px"><?= vnd($due) ?></b>
+    <div class="qrframe"><canvas id="qr" width="196" height="196" data-payload="<?= h($qr) ?>" role="img" aria-label="VietQR"></canvas><i class="c c1"></i><i class="c c2"></i><i class="c c3"></i><i class="c c4"></i></div>
+    <p><?= h(t('track.topup_body', ['c' => $o['code']])) ?></p>
+  </section>
+  <?php endif; ?>
+
+  <?php if ($slot && in_array($st, ['paid', 'printing', 'printed', 'ready', 'shipping', 'review'], true)): ?>
   <section class="eta">
     <div style="display:grid;gap:4px">
       <span class="label"><?= h(t($o['method'] === 'ship' ? 'track.deliver_at' : 'track.ready_at')) ?></span>
@@ -99,22 +133,22 @@ $hold = $o['expires_at'] ? max(0, strtotime($o['expires_at']) - $now->getTimesta
     <h2><?= h(t('track.log')) ?></h2>
     <div class="log">
       <?php
-        $items = [];
+        $logItems = [];
         foreach ($events as $e) {
             if ($e['from_status'] === $e['to_status']) continue;
-            $items[] = ['time' => date('H:i', strtotime($e['created_at'])), 'title' => t('ev.' . $e['to_status']), 'sub' => $e['to_status'] === 'pending' ? $sizeLine : ($e['to_status'] === 'paid' ? vnd($o['total']) : ''), 'cls' => ''];
+            $logItems[] = ['time' => date('H:i', strtotime($e['created_at'])), 'title' => t('ev.' . $e['to_status']), 'sub' => $e['to_status'] === 'pending' ? $sizeLine : ($e['to_status'] === 'paid' ? vnd($o['total']) : ''), 'cls' => ''];
         }
-        if ($items && !in_array($st, ['done', 'cancelled'], true)) {
-            $items[count($items) - 1]['cls'] = 'now';
-            if (in_array($st, ['paid', 'printing', 'review'], true)) {
-                $items[] = ['time' => $slot ? '~' . $slot->format('H:i') : '', 'title' => t('ev.next_ready'), 'sub' => '', 'cls' => 'next'];
+        if ($logItems && !in_array($st, ['done', 'cancelled'], true)) {
+            $logItems[count($logItems) - 1]['cls'] = 'now';
+            if (in_array($st, ['paid', 'printing', 'printed', 'review'], true)) {
+                $logItems[] = ['time' => $slot ? '~' . $slot->format('H:i') : '', 'title' => t('ev.next_ready'), 'sub' => '', 'cls' => 'next'];
             }
-            $items[] = ['time' => '—', 'title' => t('ev.next_done'), 'sub' => '', 'cls' => 'next'];
+            $logItems[] = ['time' => '—', 'title' => t('ev.next_done'), 'sub' => '', 'cls' => 'next'];
         }
-        foreach ($items as $i => $it): ?>
+        foreach ($logItems as $i => $it): ?>
         <div class="e <?= $it['cls'] ?>">
           <time><?= h($it['time']) ?></time>
-          <span class="rail"><i></i><?php if ($i < count($items) - 1): ?><u></u><?php endif; ?></span>
+          <span class="rail"><i></i><?php if ($i < count($logItems) - 1): ?><u></u><?php endif; ?></span>
           <span class="t"><b><?= h($it['title']) ?></b><?php if ($it['sub'] !== ''): ?><span><?= h($it['sub']) ?></span><?php endif; ?></span>
         </div>
       <?php endforeach; ?>
@@ -122,12 +156,11 @@ $hold = $o['expires_at'] ? max(0, strtotime($o['expires_at']) - $now->getTimesta
   </section>
 
   <section class="panel" style="border-top:1px solid var(--rule);margin-top:8px">
-    <?php if ($photos): ?>
-    <div class="thumbs"><?php foreach (array_slice($photos, 0, 12) as $p): if ($p['file'] === '') continue; ?><img src="/api/thumb/<?= h($o['track_token']) ?>/<?= (int) $p['id'] ?>" alt="" loading="lazy"><?php endforeach; ?></div>
-    <?php endif; ?>
+    <?= $itemsHtml ?>
     <div class="kv">
-      <div><span><?= h(t('track.photos')) ?></span><span><?= h($sizeLine) ?> · <?= h(t($o['fit_mode'] === 'fit' ? 'track.fit' : 'track.fill')) ?><?= $o['laminate'] ? ' · ' . h(t('track.laminated')) : '' ?></span></div>
+      <div><span><?= h(t('track.photos')) ?></span><span><?= h($sizeLine) ?></span></div>
       <div><span><?= h(t('track.receive')) ?></span><span><?= h($o['method'] === 'ship' ? t('track.ship', ['zone' => $o['zone_name']]) : t('track.pickup')) ?><?= $slot ? ' · ' . h($slot->format('H:i d/m')) : '' ?></span></div>
+      <?php if ((int) $o['discount'] + (int) $o['ship_discount'] > 0): ?><div><span><?= h(t('track.discount')) ?></span><span><?= h((string) $o['coupon_code']) ?> · −<?= vnd((int) $o['discount'] + (int) $o['ship_discount']) ?></span></div><?php endif; ?>
       <div><span><?= h(t('track.total')) ?></span><span style="font-weight:600"><?= vnd($o['total']) ?></span></div>
     </div>
   </section>
@@ -138,8 +171,13 @@ $hold = $o['expires_at'] ? max(0, strtotime($o['expires_at']) - $now->getTimesta
       <?php if ($zalo): ?><a class="btn" href="https://zalo.me/<?= h(preg_replace('/\D/', '', $zalo)) ?>" target="_blank" rel="noopener"><?= h(t('track.msg_zalo')) ?></a><?php endif; ?>
       <?php if ($phone): ?><a class="btn ghost" href="tel:<?= h(preg_replace('/[^\d+]/', '', $phone)) ?>"><?= h(t('track.call')) ?></a><?php endif; ?>
     </div>
+    <?php if ($mapUrl && $o['method'] !== 'ship' && !in_array($st, ['cancelled', 'expired'], true)): ?><a class="btn ghost block" style="margin-top:8px" href="<?= h($mapUrl) ?>" target="_blank" rel="noopener" data-testid="directions"><?= h(t('js.directions')) ?></a><?php endif; ?>
+    <?php if ($st === 'done' && $reviewUrl): ?><a class="btn light block" style="margin-top:8px" href="<?= h($reviewUrl) ?>" target="_blank" rel="noopener" data-testid="review"><?= h(t('track.review')) ?></a><?php endif; ?>
+    <?php if ($canReorder): ?>
+      <form method="post" action="/don/<?= h($o['track_token']) ?>/in-lai" style="margin-top:8px"><button class="btn ghost block" type="submit" data-testid="reorder"><?= h(t('track.reorder')) ?></button></form>
+    <?php endif; ?>
     <p class="hint" style="text-align:center;margin:8px 0 0"><?= h(t('track.link_note')) ?></p>
-    <?php if (in_array($st, ['paid', 'printing', 'ready', 'done'], true)): ?><a href="/dat-in" style="text-align:center;font-weight:600;font-size:14px;min-height:44px;display:flex;align-items:center;justify-content:center"><?= h(t('track.more')) ?></a><?php endif; ?>
+    <?php if (in_array($st, ['paid', 'printing', 'printed', 'ready', 'shipping', 'done'], true)): ?><a href="/dat-in" style="text-align:center;font-weight:600;font-size:14px;min-height:44px;display:flex;align-items:center;justify-content:center"><?= h(t('track.more')) ?></a><?php endif; ?>
   </section>
 </div>
 <script src="<?= asset('vendor/qrcode.js') ?>" defer></script>

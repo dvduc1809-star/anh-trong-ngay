@@ -15,6 +15,8 @@ $accepting = Settings::get('accepting') === '1';
 <title><?= h($title ?? Settings::get('shop_name')) ?></title>
 <meta name="description" content="<?= h(t('home.lede')) ?>">
 <link rel="icon" href="<?= asset('img/icon.svg') ?>" type="image/svg+xml">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="<?= asset('img/icon-192.png') ?>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600&family=Be+Vietnam+Pro:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -45,5 +47,6 @@ $accepting = Settings::get('accepting') === '1';
   <b><?= h(Settings::get('shop_address')) ?></b>
   <span class="label"><?= h(t('footer.hours', ['open' => Settings::get('open_time'), 'close' => Settings::get('close_time')])) ?><?php if (Settings::get('shop_zalo')): ?> · ZALO <?= h(Settings::get('shop_zalo')) ?><?php endif; ?></span>
 </div></footer>
+<script src="<?= asset('js/pwa.js') ?>" defer></script>
 </body>
 </html>

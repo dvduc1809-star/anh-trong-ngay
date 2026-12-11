@@ -56,30 +56,38 @@ final class Payments
     {
         $id = (int) $o['id'];
         $paid = (int) $o['paid_amount'] + $amount;
+        $net = $paid - (int) $o['refunded_amount'];
         $total = (int) $o['total'];
         Db::run('UPDATE orders SET paid_amount = ?, updated_at = ? WHERE id = ?', [$paid, Clock::sql(), $id]);
         $code = Orders::displayCode($o['code']);
 
-        if (in_array($o['status'], ['pending', 'expired', 'review'], true)) {
-            if ($paid === $total) {
+        if (in_array($o['status'], ['pending', 'expired', 'review', 'pending_cash'], true)) {
+            if ($net === $total) {
                 $late = $o['status'] === 'expired';
                 $note = $late ? 'Tiền về sau khi đơn hết hạn — kiểm tra lại giờ hẹn' : null;
                 $after = Orders::transition($id, 'paid', 'ngân hàng', $note, ['review_note' => $note]);
                 Telegram::orderPaid($after, $late ? '⚠ ' . $note : '');
                 return 'paid';
             }
-            $note = sprintf('Đã nhận %s / cần %s', Pricing::vnd($paid), Pricing::vnd($total));
-            if ($o['status'] !== 'review') {
+            $note = sprintf('Đã nhận %s / cần %s', Pricing::vnd($net), Pricing::vnd($total));
+            if (!in_array($o['status'], ['review', 'pending_cash'], true)) {
                 Orders::transition($id, 'review', 'ngân hàng', $note, ['review_note' => $note]);
             } else {
                 Db::run('UPDATE orders SET review_note = ? WHERE id = ?', [$note, $id]);
-                Orders::event($id, 'review', 'review', 'ngân hàng', $note);
+                Orders::event($id, $o['status'], $o['status'], 'ngân hàng', $note);
             }
             Telegram::send("Đơn {$code} cần kiểm: {$note}");
             return 'review';
         }
-        // Đơn đã trả đủ / đã huỷ mà vẫn nhận thêm tiền
-        $note = sprintf('Nhận thêm %s (tổng đã nhận %s / đơn %s)', Pricing::vnd($amount), Pricing::vnd($paid), Pricing::vnd($total));
+        // Đơn đã trả rồi mà nhận thêm tiền: hoặc khách trả phần chênh lệch sau khi sửa đơn, hoặc chuyển thừa.
+        if ($net === $total && !in_array($o['status'], ['cancelled'], true)) {
+            $note = sprintf('Đã nhận đủ phần chênh lệch %s (tổng đã nhận %s)', Pricing::vnd($amount), Pricing::vnd($net));
+            Db::run('UPDATE orders SET review_note = NULL WHERE id = ?', [$id]);
+            Orders::event($id, $o['status'], $o['status'], 'ngân hàng', $note);
+            Telegram::send("Đơn {$code}: {$note}");
+            return 'topup';
+        }
+        $note = sprintf('Nhận thêm %s (tổng đã nhận %s / đơn %s)', Pricing::vnd($amount), Pricing::vnd($net), Pricing::vnd($total));
         Db::run('UPDATE orders SET review_note = ? WHERE id = ?', [$note, $id]);
         Orders::event($id, $o['status'], $o['status'], 'ngân hàng', $note);
         Telegram::send("Đơn {$code} ({$o['status']}) nhận thêm tiền: {$note}");

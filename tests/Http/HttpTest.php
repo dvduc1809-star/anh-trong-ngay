@@ -89,10 +89,12 @@ test('khôi phục bản nháp: lấy lại danh sách ảnh', function () {
 
 test('lỗi dữ liệu trả về đúng trường', function () {
     [$tr, $tk] = http_draft();
-    http_upload($tr, $tk, make_jpeg(800, 600));
-    $r = req('POST', "/api/drafts/$tr/submit", ['headers' => ["X-Draft-Token: $tk"], 'json' => ['size_id' => 3, 'method' => 'ship', 'zone_id' => 1, 'address' => '', 'slot' => 'x', 'name' => '', 'phone' => '12']]);
+    $pid = http_upload($tr, $tk, make_jpeg(800, 600))['json']['photo']['id'];
+    $r = req('POST', "/api/drafts/$tr/submit", ['headers' => ["X-Draft-Token: $tk"], 'json' => ['lines' => [['photo_id' => $pid, 'size_id' => 3, 'qty' => 1]], 'method' => 'ship', 'zone_id' => 1, 'address' => '', 'slot' => 'x', 'name' => '', 'phone' => '12']]);
     eq(422, $r['status']);
     eq(['address', 'slot', 'name', 'phone'], array_keys($r['json']['fields']));
+    $r = req('POST', "/api/drafts/$tr/submit", ['headers' => ["X-Draft-Token: $tk"], 'json' => ['method' => 'pickup']]);
+    eq('empty', $r['json']['fields']['photos'] ?? null, 'không có dòng nào');
     eq(400, req('POST', "/api/drafts/$tr/submit", ['headers' => ["X-Draft-Token: $tk", 'Content-Type: application/json'], 'form' => ['a' => '{bad']])['status']);
 });
 
@@ -116,7 +118,7 @@ test('T11 · tạm ngưng nhận đơn: trang chủ báo, API từ chối', func
     Settings::set('accepting', '0');
     ok(str_contains(req('GET', '/')['body'], 'tạm ngưng nhận đơn'));
     eq(503, req('POST', '/api/drafts', ['json' => []])['status']);
-    eq([], req('GET', '/api/slots?qty=1')['json']['slots']);
+    eq([], req('GET', '/api/slots?sheets=1')['json']['slots']);
 });
 
 test('tra cứu đơn bằng số điện thoại + mã đơn', function () {
@@ -164,7 +166,7 @@ test('admin: xem đơn, xác nhận tiền, in, tải zip, giao', function () {
     // trạng thái cũ (bấm từ tab khác) → không đổi
     req('POST', "/admin/don/$id/trang-thai", ['jar' => $jar, 'form' => ['_csrf' => $csrf, 'action' => 'next', 'from' => 'paid']]);
     eq('pending', Orders::find($id)['status']);
-    foreach (['pending' => 'paid', 'paid' => 'printing', 'printing' => 'ready'] as $from => $to) {
+    foreach (['pending' => 'paid', 'paid' => 'printing', 'printing' => 'printed', 'printed' => 'ready'] as $from => $to) {
         $r = req('POST', "/admin/don/$id/trang-thai", ['jar' => $jar, 'form' => ['_csrf' => $csrf, 'action' => 'next', 'from' => $from]]);
         eq(303, $r['status']);
         eq($to, Orders::find($id)['status']);
@@ -192,28 +194,27 @@ test('admin: huỷ đơn bắt buộc có lý do', function () {
     ok(str_contains(req('GET', "/don/$tr")['body'], 'Đơn đã huỷ'));
 });
 
-test('admin: sửa giá, thêm khổ, khu vực, giờ, tạm ngưng', function () {
+test('admin: khu vực, giờ, ngày nghỉ, tạm ngưng', function () {
     $jar = admin_jar();
     $csrf = csrf_of(req('GET', '/admin/cai-dat', ['jar' => $jar])['body']);
-    $sizes = [];
-    foreach (Settings::sizes(false) as $s) {
-        $sizes[$s['id']] = ['price' => $s['id'] == 3 ? '6.000' : (string) $s['price'], 'enabled' => $s['id'] == 1 ? '' : '1'];
-    }
-    req('POST', '/admin/cai-dat', ['jar' => $jar, 'form' => ['_csrf' => $csrf, 'section' => 'prices', 'size' => $sizes, 'laminate_price' => '3.000', 'new_name' => '3×4', 'new_w' => '30', 'new_h' => '40', 'new_price' => '2000']]);
-    eq(6000, (int) Db::value('SELECT price FROM sizes WHERE id = 3'));
-    eq(0, (int) Db::value('SELECT enabled FROM sizes WHERE id = 1'));
-    eq('3000', Settings::get('laminate_price'));
-    eq(1, (int) Db::value("SELECT COUNT(*) FROM sizes WHERE name = '3×4' AND w_mm = 30 AND h_mm = 40"));
-    ok(!str_contains(req('GET', '/')['body'], '>6×9<'), 'khổ đã tắt không hiện cho khách');
-
-    req('POST', '/admin/cai-dat', ['jar' => $jar, 'form' => ['_csrf' => $csrf, 'section' => 'hours', 'open_time' => '7:30', 'close_time' => '22:00', 'cutoff_time' => '18:00', 'daily_cap' => '500', 'lead_minutes' => '45', 'hold_minutes' => '20', 'days_ahead' => '3']]);
+    req('POST', '/admin/cai-dat', ['jar' => $jar, 'form' => ['_csrf' => $csrf, 'section' => 'hours', 'open_time' => '7:30', 'close_time' => '22:00', 'cutoff_time' => '18:00', 'daily_cap_sheets' => '150', 'lead_minutes' => '45', 'lead_per_sheet' => '3', 'hold_minutes' => '20', 'days_ahead' => '3']]);
     Settings::flush();
     eq('07:30', Settings::get('open_time'));
     eq('18:00', Settings::get('cutoff_time'));
     // giờ sai không được lưu
-    req('POST', '/admin/cai-dat', ['jar' => $jar, 'form' => ['_csrf' => $csrf, 'section' => 'hours', 'open_time' => '25:00', 'close_time' => '22:00', 'cutoff_time' => '18:00', 'daily_cap' => '1', 'lead_minutes' => '0', 'hold_minutes' => '20', 'days_ahead' => '1']]);
+    req('POST', '/admin/cai-dat', ['jar' => $jar, 'form' => ['_csrf' => $csrf, 'section' => 'hours', 'open_time' => '25:00', 'close_time' => '22:00', 'cutoff_time' => '18:00', 'daily_cap_sheets' => '1', 'lead_minutes' => '0', 'lead_per_sheet' => '0', 'hold_minutes' => '20', 'days_ahead' => '1']]);
     Settings::flush();
-    eq('500', Settings::get('daily_cap'));
+    eq('150', Settings::get('daily_cap_sheets'));
+    eq('3', Settings::get('lead_per_sheet'));
+
+    req('POST', '/admin/cai-dat', ['jar' => $jar, 'form' => ['_csrf' => $csrf, 'section' => 'special', 'day' => '2026-12-10', 'closed' => '1', 'note' => 'Nghỉ lễ']]);
+    req('POST', '/admin/cai-dat', ['jar' => $jar, 'form' => ['_csrf' => $csrf, 'section' => 'special', 'day' => '2026-12-11', 'open_time' => '9:00', 'close_time' => '12:00']]);
+    req('POST', '/admin/cai-dat', ['jar' => $jar, 'form' => ['_csrf' => $csrf, 'section' => 'special', 'day' => '2026-13-40', 'closed' => '1']]);
+    eq(['2026-12-10', '2026-12-11'], array_column(Db::all('SELECT day FROM special_days ORDER BY day'), 'day'));
+    eq('09:00', Db::value("SELECT open_time FROM special_days WHERE day = '2026-12-11'"));
+    ok(str_contains(req('GET', '/')['body'], 'Hôm nay tiệm nghỉ'), 'trang chủ báo hôm nay nghỉ');
+    req('POST', '/admin/cai-dat', ['jar' => $jar, 'form' => ['_csrf' => $csrf, 'section' => 'special', 'delete' => '2026-12-10']]);
+    eq(1, (int) Db::value('SELECT COUNT(*) FROM special_days'));
 
     req('POST', '/admin/cai-dat', ['jar' => $jar, 'form' => ['_csrf' => $csrf, 'section' => 'zones', 'zone' => [1 => ['name' => 'Nội thành', 'fee' => '10.000', 'enabled' => '1']], 'free_ship_from' => '200.000', 'new_zone' => 'Cam Ranh', 'new_fee' => '60000']]);
     eq('Nội thành', Db::value('SELECT name FROM zones WHERE id = 1'));

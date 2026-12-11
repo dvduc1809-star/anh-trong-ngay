@@ -28,15 +28,16 @@ final class Api
             'name' => $p['orig_name'],
             'w' => (int) $p['w_px'],
             'h' => (int) $p['h_px'],
-            'qty' => (int) $p['qty'],
+            'taken' => $p['taken_at'],
             'thumb' => '/api/thumb/' . $track . '/' . (int) $p['id'],
         ];
     }
 
+    /** Khung giờ còn trống cho đơn cần ?sheets=N tờ A4 (số tờ do /quote trả về; server kiểm lại khi chốt đơn). */
     public static function slots(): never
     {
-        $qty = max(1, min(999, (int) ($_GET['qty'] ?? 1)));
-        Http::json(['ok' => true, 'accepting' => Settings::get('accepting') === '1', 'slots' => Schedule::current($qty)]);
+        $sheets = max(1, min(2000, (int) ($_GET['sheets'] ?? 1)));
+        Http::json(['ok' => true, 'accepting' => Settings::get('accepting') === '1', 'slots' => Schedule::current($sheets)]);
     }
 
     public static function createDraft(): never
@@ -57,7 +58,7 @@ final class Api
             Http::json(['ok' => true, 'submitted' => true, 'track' => $track]);
         }
         $photos = array_map(fn ($p) => self::photoJson($p, $track), Orders::photos((int) $o['id']));
-        Http::json(['ok' => true, 'submitted' => false, 'photos' => $photos]);
+        Http::json(['ok' => true, 'submitted' => false, 'photos' => $photos, 'lines' => Orders::draftLines((int) $o['id'])]);
     }
 
     public static function upload(string $track): never
@@ -79,7 +80,9 @@ final class Api
             throw new HttpException(400, 'upload_error');
         }
         $stored = Images::store($f['tmp_name']);
-        $p = Orders::addPhoto($o, $stored, (string) ($f['name'] ?? ''));
+        // Ngày chụp đọc trong trình duyệt (ảnh HEIC / ảnh đã thu nhỏ mất EXIF); server kiểm định dạng.
+        $taken = Images::normalizeTakenAt((string) ($_POST['taken_at'] ?? '')) ?? $stored['taken_at'];
+        $p = Orders::addPhoto($o, $stored, (string) ($f['name'] ?? ''), $taken);
         Http::json(['ok' => true, 'photo' => self::photoJson($p, $track)], 201);
     }
 
@@ -90,6 +93,34 @@ final class Api
         Http::json(['ok' => true]);
     }
 
+    /**
+     * Báo giá cho giỏ hiện tại: giá từng dòng, mã giảm giá, phí giao, số tờ A4, gợi ý bậc giá.
+     * Thử mã sai bị giới hạn 15 lần / 10 phút mỗi IP (chống dò mã).
+     */
+    public static function quote(string $track): never
+    {
+        RateLimit::guard('quote:' . Http::ip(), 600, 600);
+        $o = self::draft($track);
+        if ($o['status'] !== 'draft') {
+            throw new HttpException(409, 'already_submitted');
+        }
+        $in = Http::jsonBody();
+        $code = \App\Coupons::normalize((string) ($in['coupon'] ?? ''));
+        if ($code !== '' && \App\Coupons::find($code) === null && !RateLimit::hit('coupon:' . Http::ip(), 15, 600)) {
+            throw new HttpException(429, 'rate_limited');
+        }
+        $r = Orders::quoteDraft($o, $in);
+        $q = $r['quote'];
+        $p = $q['pricing'];
+        Http::json([
+            'ok' => true,
+            'errors' => $r['errors'],
+            'lines' => array_map(fn ($l) => ['unit' => $l['unit'], 'addon_unit' => $l['addon_unit'], 'total' => $l['line_total']], $p['lines']),
+            'qty' => $p['qty'], 'subtotal' => $p['subtotal'], 'discount' => $p['discount'], 'ship_fee' => $p['ship_fee'],
+            'ship_discount' => $p['ship_discount'], 'total' => $p['total'], 'coupon' => $q['coupon'], 'sheets' => $q['sheets'], 'hint' => $q['hint'],
+        ]);
+    }
+
     public static function submit(string $track): never
     {
         RateLimit::guard('submit:' . Http::ip(), 30, 3600);
@@ -97,7 +128,12 @@ final class Api
         if ($o['status'] !== 'draft') {
             Http::json(['ok' => true, 'track' => $track]);
         }
-        $r = Orders::submit($o, Http::jsonBody());
+        $in = Http::jsonBody();
+        $code = \App\Coupons::normalize((string) ($in['coupon'] ?? ''));
+        if ($code !== '' && \App\Coupons::find($code) === null && !RateLimit::hit('coupon:' . Http::ip(), 15, 600)) {
+            throw new HttpException(429, 'rate_limited');
+        }
+        $r = Orders::submit($o, $in);
         if ($r['errors']) {
             Http::json(['ok' => false, 'error' => 'validation', 'fields' => $r['errors']], 422);
         }
@@ -113,7 +149,7 @@ final class Api
         if ($o['status'] === 'pending' && $o['expires_at'] < Clock::sql()) {
             $o = Orders::transition((int) $o['id'], 'expired', 'hệ thống');
         }
-        Http::json(['ok' => true, 'status' => $o['status'], 'updated' => $o['updated_at']]);
+        Http::json(['ok' => true, 'status' => $o['status'], 'code' => Orders::displayCode($o['code']), 'updated' => $o['updated_at']]);
     }
 
     public static function thumb(string $track, string $id): never

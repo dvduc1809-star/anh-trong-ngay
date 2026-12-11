@@ -67,3 +67,75 @@ Mỗi mục ghi: ngày, vấn đề, lựa chọn, lý do, cách đổi lại. Q
 
 - **Lựa chọn:** `Backup::tables()` lấy mọi bảng trong CSDL trừ `rate_limits`, **gồm cả `schema_migrations`**. Khôi phục một bản sao lưu cũ vào code mới sẽ đưa `schema_migrations` về trạng thái cũ; các bước cập nhật sau đó hiện là "đang chờ", và vì mọi migration chạy lại được (D-002) nên bấm "Cập nhật CSDL" là đồng bộ lại.
 - **Lý do:** bảng mới do các giai đoạn sau thêm vào tự được sao lưu, không ai phải nhớ sửa danh sách.
+
+## D-010 · 2026-12-11 · Bảng "sizes" của v1 trở thành bảng KHỔ (variant) của mọi loại sản phẩm
+
+- **Vấn đề:** SPEC 1.2 cần bảng khổ có loại sản phẩm, tên 5 ngôn ngữ, chất liệu mặc định. Migration 0002 (đã merge, không được sửa) kiểm bảng `sizes` để biết CSDL còn trống.
+- **Lựa chọn:** giữ tên bảng `sizes`, thêm cột `product_type`, `names` (JSON các ngôn ngữ khác; tiếng Việt ở `name`), `media_id` (0005). Bảng mới: `product_types`, `media`, `price_tiers`, `addons`, `coupons`, `coupon_uses`, `order_items`, `special_days`, `refunds` (0004). Đơn v1 được chuyển sang `order_items` (0006) rồi bỏ các cột cũ của `orders` (size_*, fit_mode, laminate, unit_price, laminate_price) và `order_photos` (qty, crop_*, landscape, low_res).
+- **Lý do:** 0002 vẫn đúng mãi mãi; ít đổi tên nhất; khổ có id cố định nên đơn cũ trỏ đúng khổ.
+- **Cách đổi lại:** đổi tên bảng bằng migration mới (`RENAME TABLE sizes TO variants`) và sửa `Catalog`.
+
+## D-011 · 2026-12-11 · Dữ liệu mặc định mới nằm ở `App\Seed`, không ở `seed.sql`
+
+- **Vấn đề:** 0002 nạp `database/seed.sql` ngay sau 0001, nên file này chỉ được dùng cột có từ v1.
+- **Lựa chọn:** `seed.sql` chỉ còn khổ / khu vực / cài đặt kiểu v1. Danh mục mới (loại sản phẩm, chất liệu, ép plastic, giá bậc 10×15, cài đặt mới) ở `App\Seed::defaults()` — chỉ thêm thứ còn thiếu, không ghi đè. 0005 gọi hàm này; test (`fresh_db`) cũng gọi. Giai đoạn sau thêm dữ liệu mặc định thì thêm hàm mới vào `Seed` và gọi trong một migration mới.
+- **Cách đổi lại:** chuyển dữ liệu mặc định thành file `.sql` riêng do một migration mới nạp.
+
+## D-012 · 2026-12-11 · Quy tắc tính tiền chi tiết (SPEC 1.7)
+
+- Đơn giá bậc theo **tổng số tấm cùng khổ trong cả đơn**; tuỳ chọn thêm cộng theo tấm.
+- Mã %: `floor(giá trị dòng được áp dụng × % / 100)`, giới hạn bởi "giảm tối đa" (chỉ dùng cho kiểu %). Mã số tiền: không vượt giá trị các dòng được áp dụng. Mã giới hạn loại/khổ chỉ giảm trên các dòng đó. "Đơn tối thiểu" so với **tạm tính cả đơn**. Mã miễn phí giao chỉ nhận khi chọn giao tận nơi (báo `needs_ship`), không tốn lượt khi lấy tại tiệm.
+- Ngưỡng miễn phí giao so với số tiền **sau** giảm giá (đúng SPEC).
+- Hàm thuần `Pricing::quote` có bản JavaScript `pricing.js` (không gồm mã giảm giá — mã luôn do server tính); bộ ca mẫu chung `tests/fixtures/pricing.json`, sinh lại bằng `php scripts/gen-fixtures.php`.
+- **Cách đổi lại:** sửa `Pricing::quote` + `pricing.js`, chạy lại `scripts/gen-fixtures.php`, test hai bên phải xanh.
+
+## D-013 · 2026-12-11 · Lượt dùng mã giảm giá và chống dò mã
+
+- Mỗi đơn có tối đa một dòng `coupon_uses`: `held` khi chốt đơn (tính là đã dùng), `used` khi trả tiền, `released` khi hết hạn / huỷ (trả lượt). Đơn hết hạn mà tiền về muộn thì thành `used` lại.
+- Khi chốt đơn, dòng mã bị khoá `SELECT … FOR UPDATE` rồi kiểm lại, nên hai đơn cùng lúc không vượt tổng lượt.
+- "Chỉ đơn đầu tiên": số điện thoại chưa có đơn nào đang chờ / đã trả / đã xong.
+- Thử mã **không tồn tại** bị giới hạn 15 lần / 10 phút mỗi IP (cả ở báo giá lẫn chốt đơn); thử lại mã đúng không bị tính.
+- **Cách đổi lại:** sửa số trong `Api::quote` / `Api::submit`.
+
+## D-014 · 2026-12-11 · Ghép khổ (Imposition) làm ngay ở giai đoạn 2 để tính công suất theo tờ
+
+- **Vấn đề:** SPEC 3.6 cần ước lượng số tờ A4 "bằng chính thuật toán ghép khổ" (SPEC 8), vốn thuộc giai đoạn 3.
+- **Lựa chọn:** viết `App\Imposition` (hàm thuần) ngay: cộng khe cắt vào mỗi tấm để các tấm "chạm nhau"; ba ứng viên — (1) mỗi khổ dùng mẫu xếp tối ưu bằng quy hoạch động trên các vị trí cắt chuẩn (đạt bảng 8.3: 3×4 được 42, 4×6 được 19, 10×15 được 3…), phần lẻ của các khổ ghép chung bằng thuật toán vùng trống guillotine; (2) xếp lưới đơn giản (mốc so sánh); (3) vùng trống cho toàn bộ (đơn ≤ 400 tấm). Chọn ít tờ nhất rồi ít đường cắt nhất, nên không bao giờ tệ hơn lưới. Giai đoạn 3 dùng lại kết quả này để dựng PDF, vạch cắt, phần tràn.
+- Công suất v1 `daily_cap` (tấm) đổi sang `daily_cap_sheets` = ⌈daily_cap / 3⌉ (≈ 3 tấm 10×15 mỗi tờ). Thời gian chuẩn bị = `lead_minutes` + `lead_per_sheet` × số tờ (mặc định 2 phút/tờ).
+- **Cách đổi lại:** thông số ở trang Cài đặt (giờ & công suất) và `imp_*_mm` trong bảng settings.
+
+## D-015 · 2026-12-11 · Dòng đơn lưu "ảnh chụp" khổ, giá, tuỳ chọn
+
+- `order_items` lưu tên khổ, kích thước, chất liệu, đơn giá, giá tuỳ chọn, thành tiền tại lúc đặt; tuỳ chọn thêm lưu JSON `[{id, code, name, price}]` (kho vật tư ở giai đoạn 10 đọc `code`/`consumable`). Đổi bảng giá không làm sai đơn cũ.
+- Một ảnh dùng được cho nhiều dòng; ảnh không còn dòng nào thì bị xoá khỏi đơn khi chốt (như v1 với ảnh 0 tấm).
+
+## D-016 · 2026-12-11 · Sửa đơn, thu thêm, hoàn tiền
+
+- Chỉ chủ tiệm, chỉ khi đơn ở `pending`, `pending_cash`, `review`, `paid` (trước khi in). Giá tính lại theo bảng giá hiện tại; mã giảm giá đã gắn được giữ (không kiểm lại hạn), chỉ tính lại số tiền giảm. Lịch sử ghi lý do, tóm tắt trước → sau và chênh lệch.
+- "Khoản cần thu thêm" không cần bảng riêng: `còn thiếu = total − (paid_amount − refunded_amount)`. Trang theo dõi đơn hiện VietQR phần còn thiếu với **cùng nội dung mã đơn**; webhook khớp như thường (kết quả `topup`). Hoàn tiền ghi ở bảng `refunds` và cột `orders.refunded_amount`; không cho hoàn quá số đã nhận.
+- **Cách đổi lại:** nếu cần nhiều khoản thu riêng, thêm bảng `order_charges` và mã nội dung riêng (vd `IA0001T1`).
+
+## D-017 · 2026-12-11 · Trạng thái mới
+
+- Thêm `printed` (`printing → printed → ready`), `shipping` (chỉ đơn giao: `ready → shipping → done`), `pending_cash` (chuyển được sang `paid` / `cancelled`; luồng đặt trả tiền mặt làm ở giai đoạn 5). Nút "việc tiếp theo" của admin tính theo `Orders::nextStatus()` (đơn giao đi qua "Đang giao").
+
+## D-018 · 2026-12-11 · Áp dụng hàng loạt trên trang đặt in
+
+- Khổ và số tấm ở thanh chọn khổ / thanh "Chọn nhiều" áp cho **dòng đầu** của mỗi ảnh được chọn (không chọn ảnh nào = mọi ảnh), giữ nguyên các dòng khổ thêm. Chế độ in (tràn / giữ trọn) và tuỳ chọn thêm áp cho **mọi dòng** của ảnh được chọn.
+- Gợi ý bậc giá chỉ hiện khi đã gần bậc (thiếu ≤ 5 tấm hoặc ≤ 25% số tấm của bậc) để đơn nhỏ không bị làm phiền.
+- Cảnh báo ảnh trùng: dHash 64 bit + tỉ lệ khung + màu trung bình (ảnh ít chi tiết có dHash gần giống nhau nên phải khớp cả ba). Chỉ so ảnh tải lên trong phiên này.
+
+## D-019 · 2026-12-11 · JavaScript dạng ES module + import map
+
+- Trang đặt in tách thành module (`order.js`, `geometry.js`, `pricing.js`, `exif.js`, `phash.js`). Tệp `.js` được lưu đệm 1 năm (`.htaccess`), nên trang in một import map gắn `?v=` theo thời gian sửa cho từng module (`import_map()` trong `helpers.php`). Giai đoạn 12 gộp/thu nhỏ bằng esbuild khi đóng gói.
+
+## D-020 · 2026-12-11 · Chia sẻ ảnh (PWA) và "In lại đơn này"
+
+- `POST /chia-se` (Web Share Target) không cần CSRF: chỉ tạo bản nháp mới, có giới hạn số lần theo IP. Ảnh HEIC chia sẻ vào bị bỏ qua (server không đọc được HEIC; Android hiếm khi chia sẻ HEIC). Bản nháp mở trang đặt in qua `#nhap=<track>.<khoá>` (phần sau `#` không gửi lên server, không lưu log).
+- "In lại đơn này" chép tệp ảnh sang tên mới (hạn xoá độc lập) và chép các dòng còn khổ đang bật vào bản nháp; chỉ khi đơn đã trả tiền và ảnh còn lưu.
+- Service worker tối giản, không lưu đệm trang (tránh lộ / hiện đơn cũ).
+
+## D-021 · 2026-12-11 · Trang "Sản phẩm & giá", "Mã giảm giá" chỉ cho chủ tiệm ngay từ giai đoạn 2
+
+- SPEC 13.1: nhân viên không vào được giá. Phân quyền chi tiết làm ở giai đoạn 10; tạm thời `Auth::requireOwner()` cho các trang này, sửa đơn và hoàn tiền. Loại sản phẩm chưa có luồng đặt (`Catalog::IMPLEMENTED`) không bật được.
+- Giá bậc mặc định chỉ nạp cho 10×15 (đúng ví dụ SPEC 1.5); khổ khác chủ tiệm tự thêm.

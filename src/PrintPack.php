@@ -5,19 +5,20 @@ namespace App;
 
 use ZipArchive;
 
-/** Đóng gói tệp in của một đơn thành file zip, tên tệp ghi rõ khổ và số tấm. */
+/** Đóng gói tệp in của một đơn thành file zip, tên tệp ghi rõ khổ và số tấm; kèm PHIEU-IN.txt. */
 final class PrintPack
 {
     /** @return array{path:string, name:string, files:int} */
     public static function build(array $order, bool $copies = true): array
     {
         @set_time_limit(0);
-        $photos = array_values(array_filter(Orders::photos((int) $order['id']), fn ($p) => (int) $p['qty'] > 0));
-        if (!$photos) {
+        $items = array_values(array_filter(Orders::items((int) $order['id']), fn ($it) => (int) $it['qty'] > 0));
+        if (!$items) {
             throw new HttpException(404, 'no_photos');
         }
+        $photos = Orders::photosById((int) $order['id']);
         $code = (string) $order['code'];
-        $size = self::slug((string) $order['size_name']);
+        $sizes = array_values(array_unique(array_map(fn ($it) => self::slug((string) $it['size_name']), $items)));
         $tmp = tempnam(sys_get_temp_dir(), 'pack');
         $zip = new ZipArchive();
         if ($zip->open($tmp, ZipArchive::OVERWRITE) !== true) {
@@ -25,16 +26,21 @@ final class PrintPack
         }
         $files = 0;
         $lines = [];
-        foreach ($photos as $i => $p) {
-            if ($p['file'] === '' || Images::path('uploads', $p['file']) === null) {
+        $photoNo = [];
+        foreach ($items as $i => $it) {
+            $p = $photos[(int) $it['photo_id']] ?? null;
+            if ($p === null || $p['file'] === '' || Images::path('uploads', $p['file']) === null) {
                 throw new HttpException(410, 'photos_deleted');
             }
-            $print = Config::storage('print') . '/' . (int) $order['id'] . '/' . (int) $p['id'] . '.jpg';
+            $photoNo[(int) $p['id']] ??= count($photoNo) + 1;
+            $print = Config::storage('print') . '/' . (int) $order['id'] . '/' . (int) $it['id'] . '.jpg';
             if (!is_file($print)) {
-                $print = Images::renderPrint($p, $order);
+                $print = Images::renderPrint($p, $it);
             }
-            $n = str_pad((string) ($i + 1), 2, '0', STR_PAD_LEFT);
-            $qty = (int) $p['qty'];
+            $n = str_pad((string) $photoNo[(int) $p['id']], 2, '0', STR_PAD_LEFT);
+            $size = self::slug((string) $it['size_name']);
+            $qty = (int) $it['qty'];
+            $addons = array_map(fn ($a) => (string) $a['name'], Orders::itemAddons($it));
             if ($copies) {
                 for ($k = 1; $k <= $qty; $k++) {
                     $name = sprintf('%s_%s_anh%s_tam%d-%d.jpg', $code, $size, $n, $k, $qty);
@@ -48,21 +54,24 @@ final class PrintPack
                 $zip->setCompressionName($name, ZipArchive::CM_STORE);
                 $files++;
             }
-            $lines[] = sprintf('Ảnh %s: %d tấm — %s%s', $n, $qty, $p['orig_name'], $p['low_res'] ? '  (ẢNH NHỎ, CÓ THỂ MỜ)' : '');
+            $lines[] = sprintf(
+                'Ảnh %s · %s · %d tấm · %s%s — %s%s',
+                $n, $it['size_name'], $qty, $it['fit_mode'] === 'fit' ? 'giữ trọn (viền trắng)' : 'in tràn',
+                $addons ? ' · ' . mb_strtoupper(implode(', ', $addons)) : '', $p['orig_name'], $it['low_res'] ? '  (ẢNH NHỎ, CÓ THỂ MỜ)' : ''
+            );
         }
         $summary = implode("\r\n", array_merge([
             'Đơn ' . Orders::displayCode($code),
             'Khách: ' . $order['name'] . ' · ' . $order['phone'],
-            'Khổ: ' . $order['size_name'] . ' · ' . ($order['fit_mode'] === 'fit' ? 'giữ trọn ảnh (viền trắng)' : 'in tràn'),
-            'Ép plastic: ' . ($order['laminate'] ? 'CÓ' : 'không'),
-            'Tổng số tấm: ' . $order['qty_total'],
+            'Các khổ: ' . $order['summary'],
+            'Tổng số tấm: ' . $order['qty_total'] . ' · ước tính ' . $order['sheets'] . ' tờ A4',
             'Nhận: ' . ($order['method'] === 'ship' ? 'giao tới ' . $order['address'] . ' (' . $order['zone_name'] . ')' : 'tại tiệm') . ' · ' . date('H:i d/m/Y', strtotime((string) $order['slot_at'])),
             'Ghi chú: ' . ($order['note'] ?: '—'),
             '',
         ], $lines)) . "\r\n";
         $zip->addFromString('PHIEU-IN.txt', "\xEF\xBB\xBF" . $summary);
         $zip->close();
-        return ['path' => $tmp, 'name' => $code . '_' . $size . '.zip', 'files' => $files];
+        return ['path' => $tmp, 'name' => $code . (count($sizes) === 1 ? '_' . $sizes[0] : '') . '.zip', 'files' => $files];
     }
 
     public static function slug(string $s): string

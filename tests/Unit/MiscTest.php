@@ -85,10 +85,9 @@ test('H4 · sao lưu rồi khôi phục được', function () {
 });
 
 test('T16 · file zip: đủ số tấm, tên ghi khổ, có phiếu in', function () {
-    $o = make_order([], [[3000, 2000], [2000, 3000]]);
-    $ph = Orders::photos((int) $o['id']);
-    Db::run('UPDATE order_photos SET qty = 3 WHERE id = ?', [$ph[1]['id']]);
+    $o = make_order(['lines' => fn ($ph) => [['photo_id' => $ph[0]['id'], 'size_id' => 3, 'qty' => 1], ['photo_id' => $ph[1]['id'], 'size_id' => 3, 'qty' => 3]]], [[3000, 2000], [2000, 3000]]);
     $pack = PrintPack::build(Orders::find((int) $o['id']));
+    eq('IA0001_10x15.zip', $pack['name']);
     $z = new ZipArchive();
     $z->open($pack['path']);
     $names = [];
@@ -98,7 +97,7 @@ test('T16 · file zip: đủ số tấm, tên ghi khổ, có phiếu in', functi
     sort($names);
     eq(['IA0001_10x15_anh01_tam1-1.jpg', 'IA0001_10x15_anh02_tam1-3.jpg', 'IA0001_10x15_anh02_tam2-3.jpg', 'IA0001_10x15_anh02_tam3-3.jpg', 'PHIEU-IN.txt'], $names);
     $txt = (string) $z->getFromName('PHIEU-IN.txt');
-    ok(str_contains($txt, 'IA-0001') && str_contains($txt, 'Ảnh 02: 3 tấm'));
+    ok(str_contains($txt, 'IA-0001') && str_contains($txt, 'Ảnh 02 · 10×15 · 3 tấm'), $txt);
     $z->close();
     $one = PrintPack::build(Orders::find((int) $o['id']), false);
     $z->open($one['path']);
@@ -106,6 +105,27 @@ test('T16 · file zip: đủ số tấm, tên ghi khổ, có phiếu in', functi
     $z->close();
     @unlink($pack['path']);
     @unlink($one['path']);
+    Orders::removePrintDir((int) $o['id']);
+});
+
+test('zip đơn nhiều khổ: tên tệp theo từng dòng, phiếu in liệt kê từng dòng', function () {
+    $lam = laminate_id();
+    $o = make_order(['lines' => fn ($ph) => [['photo_id' => $ph[0]['id'], 'size_id' => 3, 'qty' => 2], ['photo_id' => $ph[0]['id'], 'size_id' => 4, 'qty' => 1, 'addons' => [$lam]]]]);
+    $pack = PrintPack::build(Orders::find((int) $o['id']));
+    eq('IA0001.zip', $pack['name']);
+    $z = new ZipArchive();
+    $z->open($pack['path']);
+    $names = [];
+    for ($i = 0; $i < $z->numFiles; $i++) {
+        $names[] = $z->getNameIndex($i);
+    }
+    sort($names);
+    eq(['IA0001_10x15_anh01_tam1-2.jpg', 'IA0001_10x15_anh01_tam2-2.jpg', 'IA0001_13x18_anh01_tam1-1.jpg', 'PHIEU-IN.txt'], $names);
+    $txt = (string) $z->getFromName('PHIEU-IN.txt');
+    ok(str_contains($txt, 'Ảnh 01 · 13×18 · 1 tấm · in tràn · ÉP PLASTIC'), $txt);
+    ok(str_contains($txt, '2×10×15, 1×13×18'));
+    $z->close();
+    @unlink($pack['path']);
     Orders::removePrintDir((int) $o['id']);
 });
 

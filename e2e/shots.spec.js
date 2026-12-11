@@ -15,6 +15,13 @@ test('shots', async ({ page, request }, info) => {
   await expect(page.locator('.ph .overlay')).toHaveCount(0, { timeout: 30000 });
   await page.locator('.ph').first().locator('[data-inc]').click();
   await page.locator('#lam').click();
+  await page.locator('.ph').nth(2).locator('[data-addline]').click();
+  await page.screenshot({ path: `${OUT}/${p}-03b-lines.png` });
+  await page.keyboard.press('Escape');
+  await page.getByTestId('select').click();
+  await page.locator('.ph').nth(0).locator('[data-pick]').click();
+  await snap('03c-select');
+  await page.getByTestId('select').click();
   await snap('03-order-photos');
   await page.locator('.ph').nth(1).locator('[data-crop]').click();
   await page.locator('[data-zoom]').fill('1.6');
@@ -27,7 +34,10 @@ test('shots', async ({ page, request }, info) => {
   await page.locator('[data-zone]').first().click();
   await page.locator('.slot').nth(2).click();
   await page.fill('#name', 'Nguyễn Thu Hà'); await page.fill('#phone', '0905 123 456'); await page.fill('#address', 'Khách sạn Biển Xanh, phòng 1203');
+  await page.fill('#coupon', 'SAIMA'); await page.getByTestId('coupon-apply').click();
+  await expect(page.getByTestId('coupon-msg')).toBeVisible();
   await snap('06-step2');
+  await page.locator('#couponDel').click();
   await page.getByTestId('next').click();
   await expect(page).toHaveURL(/\/don\//);
   await page.waitForTimeout(500);
@@ -41,4 +51,7 @@ test('shots', async ({ page, request }, info) => {
   await snap('10-admin-orders');
   await page.goto('/admin/don/1'); await snap('11-admin-order');
   await page.goto('/admin/cai-dat'); await snap('12-admin-settings');
+  await page.goto('/admin/san-pham'); await snap('13-admin-catalog');
+  await page.goto('/admin/khuyen-mai'); await snap('14-admin-coupons');
+  await page.goto('/'); await snap('15-home-myorders');
 });

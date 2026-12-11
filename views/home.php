@@ -1,9 +1,10 @@
 <?php
+use App\Catalog;
 use App\Settings;
 
-$accepting = Settings::get('accepting') === '1';
-$min = $sizes ? $sizes[0]['name'] : '';
-$max = $sizes ? $sizes[count($sizes) - 1]['name'] : '';
+$accepting = Settings::get('accepting') === '1' && $sizes !== [];
+$min = $sizes ? Catalog::name($sizes[0]) : '';
+$max = $sizes ? Catalog::name($sizes[count($sizes) - 1]) : '';
 $k = 34 / 297;
 ?>
 <div class="wrap">
@@ -11,6 +12,9 @@ $k = 34 / 297;
     <section class="hero">
       <h1><?= h(t('home.title')) ?></h1>
       <p><?= h(t('home.lede')) ?></p>
+      <?php if ($notice): ?>
+        <p class="notice<?= $notice['closed'] ? ' err' : '' ?>" role="status" data-testid="day-notice"><?= h($notice['closed'] ? t('home.closed_today') : t('home.hours_today', ['open' => $notice['open'], 'close' => $notice['close']])) ?><?= $notice['note'] ? ' · ' . h($notice['note']) : '' ?></p>
+      <?php endif; ?>
       <div class="cta">
         <?php if ($accepting): ?>
           <a class="btn block split" href="/dat-in" data-testid="cta"><?= h(t('home.cta')) ?>
@@ -55,16 +59,16 @@ $k = 34 / 297;
   <div class="cols">
     <section class="section prices" id="bang-gia">
       <div class="section-head"><h2><?= h(t('home.prices')) ?></h2><span class="label"><?= h(t('home.per_print')) ?></span></div>
-      <?php foreach ($sizes as $s): ?>
+      <?php foreach ($sizes as $s): $nm = Catalog::name($s); ?>
         <div class="row">
           <span class="glyph-box"><i class="glyph" style="width:<?= max(5, round($s['w_mm'] * $k)) ?>px;height:<?= max(7, round($s['h_mm'] * $k)) ?>px"></i></span>
-          <span class="sz"><?= h($s['name']) ?></span>
+          <span class="sz"><?= h($nm) ?></span>
           <?php $cm = rtrim(rtrim(number_format($s['w_mm'] / 10, 1, '.', ''), '0'), '.') . '×' . rtrim(rtrim(number_format($s['h_mm'] / 10, 1, '.', ''), '0'), '.'); ?>
-          <span class="note"><?= $cm === $s['name'] ? '' : h($cm . ' cm') ?></span>
+          <span class="note"><?= $cm === $nm ? '' : h($cm . ' cm') ?><?php foreach ($s['tiers'] as [$tq, $tp]): ?><br><?= h(t('home.tier', ['n' => $tq, 'p' => num($tp)])) ?><?php endforeach; ?></span>
           <span class="pr"><?= num($s['price']) ?></span>
         </div>
       <?php endforeach; ?>
-      <div class="lam"><span><?= h(t('home.laminate')) ?></span><b>+<?= num(Settings::int('laminate_price')) ?></b></div>
+      <?php if ($laminate): ?><div class="lam"><span><?= h(Catalog::name($laminate)) ?></span><b>+<?= num($laminate['price']) ?></b></div><?php endif; ?>
     </section>
 
     <div>
@@ -75,6 +79,11 @@ $k = 34 / 297;
           <div><i></i><b>16:08</b><span><?= h(t('home.flow2')) ?></span></div>
           <div><i></i><b>18:00</b><span><?= h(t('home.flow3')) ?></span></div>
         </div>
+      </section>
+
+      <section class="section" id="don-cua-toi" hidden data-labels="<?= json_attr($statusLabels) ?>">
+        <span class="label"><?= h(t('home.my_orders')) ?></span>
+        <div class="myorders" id="myOrders"></div>
       </section>
 
       <section class="section" id="tra-cuu">
@@ -92,3 +101,4 @@ $k = 34 / 297;
     </div>
   </div>
 </div>
+<script src="<?= asset('js/home.js') ?>" defer></script>

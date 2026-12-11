@@ -1,4 +1,5 @@
--- Giá trị mặc định. Anh sửa lại trong trang admin › Bảng giá & phí ship.
+-- Giá trị mặc định (khổ in, khu vực giao, cài đặt). Anh sửa lại trong trang admin.
+-- Chỉ dùng các cột có từ v1 (migration 0002 nạp file này ngay sau 0001). Dữ liệu mặc định mới hơn nằm ở src/Seed.php.
 INSERT INTO sizes (name, w_mm, h_mm, price, enabled, sort) VALUES
  ('6×9',   60,  90,  3000, 1, 1),
  ('9×12',  90, 120,  4000, 1, 2),
@@ -23,12 +24,10 @@ INSERT INTO settings (k, v) VALUES
  ('cutoff_time', '17:00'),
  ('lead_minutes', '60'),
  ('days_ahead', '2'),
- ('daily_cap', '300'),
  ('accepting', '1'),
- ('laminate_price', '2000'),
  ('free_ship_from', '0'),
  ('hold_minutes', '15'),
- ('max_photos', '100'),
+ ('max_photos', '200'),
  ('bank_bin', ''),
  ('bank_name', ''),
  ('bank_account', ''),
