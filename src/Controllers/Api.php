@@ -29,6 +29,7 @@ final class Api
             'w' => (int) $p['w_px'],
             'h' => (int) $p['h_px'],
             'taken' => $p['taken_at'],
+            'faces' => Images::faces($p),
             'thumb' => '/api/thumb/' . $track . '/' . (int) $p['id'],
         ];
     }
@@ -82,7 +83,9 @@ final class Api
         $stored = Images::store($f['tmp_name']);
         // Ngày chụp đọc trong trình duyệt (ảnh HEIC / ảnh đã thu nhỏ mất EXIF); server kiểm định dạng.
         $taken = Images::normalizeTakenAt((string) ($_POST['taken_at'] ?? '')) ?? $stored['taken_at'];
-        $p = Orders::addPhoto($o, $stored, (string) ($f['name'] ?? ''), $taken);
+        // Khuôn mặt phát hiện trong trình duyệt (cắt thông minh, SPEC 3.3); server kiểm và chuẩn hoá
+        $faces = Settings::get('smart_crop') === '1' ? Images::sanitizeFaces((string) ($_POST['faces'] ?? '')) : null;
+        $p = Orders::addPhoto($o, $stored, (string) ($f['name'] ?? ''), $taken, $faces);
         Http::json(['ok' => true, 'photo' => self::photoJson($p, $track)], 201);
     }
 
@@ -97,6 +100,30 @@ final class Api
      * Báo giá cho giỏ hiện tại: giá từng dòng, mã giảm giá, phí giao, số tờ A4, gợi ý bậc giá.
      * Thử mã sai bị giới hạn 15 lần / 10 phút mỗi IP (chống dò mã).
      */
+    /**
+     * Xem bản in (SPEC 3.4): dựng ảnh một dòng ở độ phân giải thấp bằng chính code dựng file in (Images::lineImage).
+     * Có cache theo ảnh + tham số; cache bị xoá cùng ảnh (Images::delete).
+     */
+    public static function preview(string $track): never
+    {
+        RateLimit::guard('preview:' . Http::ip(), 240, 3600);
+        $o = self::draft($track);
+        $in = Http::jsonBody();
+        $line = is_array($in['line'] ?? null) ? $in['line'] : [];
+        $line['qty'] = 1;
+        $cart = \App\Cart::items([$line], Orders::photosById((int) $o['id']));
+        $it = $cart['items'][0] ?? null;
+        if ($it === null) {
+            throw new HttpException(422, 'invalid_line');
+        }
+        $path = Images::preview($it);
+        header('Content-Type: image/jpeg');
+        header('Content-Length: ' . filesize($path));
+        header('Cache-Control: private, max-age=600');
+        readfile($path);
+        exit;
+    }
+
     public static function quote(string $track): never
     {
         RateLimit::guard('quote:' . Http::ip(), 600, 600);

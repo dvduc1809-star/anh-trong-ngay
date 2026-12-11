@@ -97,16 +97,16 @@ $langs = ['vi' => 'Tiếng Việt', 'en' => 'English', 'zh' => '中文', 'ru' =>
         <div class="cell" data-testid="item">
           <?php if ($p['file'] !== ''): ?>
           <a class="proofbox" href="/admin/anh/<?= (int) $p['id'] ?>?full=1" target="_blank" rel="noopener" style="height:170px">
-            <span class="sheet<?= $fit ? ' fit' : '' ?>" style="aspect-ratio:<?= $pw ?>/<?= $ph ?>;height:130px"><span class="in">
-              <?php if ($fit): ?><img src="/admin/anh/<?= (int) $p['id'] ?>" alt=""><?php else: ?>
-              <img src="/admin/anh/<?= (int) $p['id'] ?>" alt="" style="width:<?= 10000 / (float) $it['crop_w'] ?>%;height:<?= 10000 / (float) $it['crop_h'] ?>%;left:<?= -(float) $it['crop_x'] / (float) $it['crop_w'] * 100 ?>%;top:<?= -(float) $it['crop_y'] / (float) $it['crop_h'] * 100 ?>%">
-              <?php endif; ?>
-            </span><i class="cm tl"></i><i class="cm tr"></i><i class="cm bl"></i><i class="cm br"></i></span>
+            <img class="line-proof" src="/admin/dong/<?= (int) $it['id'] ?>/xem-truoc" alt="Bản xem trước dòng <?= (int) $it['id'] ?>" loading="lazy">
             <?php if ($it['low_res']): ?><span class="badge-warn">ẢNH NHỎ · CÓ THỂ MỜ</span><?php endif; ?>
           </a>
           <?php endif; ?>
           <span><b>Ảnh <?= str_pad((string) $no[(int) $p['id']], 2, '0', STR_PAD_LEFT) ?> · <?= h($it['size_name']) ?> · <?= (int) $it['qty'] ?> tấm</b></span>
-          <span class="sub"><?= $fit ? 'giữ trọn' : 'in tràn' ?><?= $addons ? ' · ' . h(implode(', ', $addons)) : '' ?> · <?= num((int) $it['unit_price'] + (int) $it['addons_price']) ?>/tấm = <?= num($it['line_total']) ?></span>
+          <?php $pp = Images::params($it['params'] ?? null); $edits = array_filter([
+              $pp['rotate'] ? 'xoay ' . $pp['rotate'] . '°' : '', $pp['landscape'] !== null ? ($pp['landscape'] ? 'giấy ngang' : 'giấy dọc') : '',
+              ['bw' => 'đen trắng', 'sepia' => 'nâu cổ điển', 'none' => ''][$pp['filter']], $pp['border'] ? 'viền ' . $pp['border'] . ' mm' : '', $pp['date'] ? 'ghi ngày chụp' : '']); ?>
+          <?php if (($p['color'] ?? 'srgb') === 'unconverted'): ?><span class="badge-warn" style="position:static">Hồ sơ màu <?= h((string) $p['icc']) ?> chưa chuyển sang sRGB — màu in có thể lệch</span><?php endif; ?>
+          <span class="sub"><?= $fit ? 'giữ trọn' : 'in tràn' ?><?= $edits ? ' · ' . h(implode(', ', $edits)) : '' ?><?= $addons ? ' · ' . h(implode(', ', $addons)) : '' ?> · <?= num((int) $it['unit_price'] + (int) $it['addons_price']) ?>/tấm = <?= num($it['line_total']) ?></span>
           <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" class="sub"><?= h($p['orig_name']) ?> · <?= (int) $p['w_px'] ?>×<?= (int) $p['h_px'] ?></span>
         </div>
       <?php endforeach; ?>

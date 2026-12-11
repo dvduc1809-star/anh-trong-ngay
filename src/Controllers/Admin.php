@@ -278,6 +278,8 @@ final class Admin
             $lines[] = [
                 'photo_id' => $prev ? (int) $prev['photo_id'] : (int) ($row['photo_id'] ?? 0), 'size_id' => $sizeId,
                 'qty' => (int) $row['qty'], 'addons' => array_map('intval', (array) ($row['addons'] ?? [])), 'fit' => $fit, 'crop' => $crop,
+                // giữ chỉnh ảnh của khách (xoay, hướng giấy, lọc, viền, ngày chụp)
+                'params' => $prev ? \App\Images::params($prev['params'] ?? null) : [],
             ];
         }
         try {
@@ -312,6 +314,26 @@ final class Admin
             self::flash($e->errorCode === 'more_than_paid' ? 'Số tiền hoàn lớn hơn số khách đã trả.' : 'Nhập số tiền và lý do hoàn.', 'err');
         }
         Http::redirect('/admin/don/' . (int) $id);
+    }
+
+    /** Ảnh xem trước một dòng đơn (dựng bằng chính code file in, có xoay / lọc / viền / ngày chụp). */
+    public static function linePreview(string $id): never
+    {
+        Auth::require();
+        $it = Db::one('SELECT * FROM order_items WHERE id = ?', [(int) $id]);
+        $p = $it ? Db::one('SELECT * FROM order_photos WHERE id = ?', [(int) $it['photo_id']]) : null;
+        if ($it === null || $p === null || Images::path('uploads', (string) $p['file']) === null) {
+            throw new HttpException(404, 'not_found');
+        }
+        $path = Images::preview([
+            'photo' => $p, 'fit' => $it['fit_mode'], 'size' => ['w_mm' => $it['w_mm'], 'h_mm' => $it['h_mm']], 'params' => Images::params($it['params']),
+            'crop' => ['x' => (float) $it['crop_x'], 'y' => (float) $it['crop_y'], 'w' => (float) $it['crop_w'], 'h' => (float) $it['crop_h']],
+        ]);
+        header('Content-Type: image/jpeg');
+        header('Content-Length: ' . filesize($path));
+        header('Cache-Control: private, max-age=600');
+        readfile($path);
+        exit;
     }
 
     public static function photo(string $id): never
@@ -499,6 +521,10 @@ final class Admin
                         [$day, $closed ? 1 : 0, $times['open_time'], $times['close_time'], $times['cutoff_time'], $str('note', 120) ?: null]
                     );
                 }
+                break;
+            case 'quality':
+                Settings::set('smart_crop', ($_POST['smart_crop'] ?? '') === '1' ? '1' : '0');
+                Settings::set('sharpen', ($_POST['sharpen'] ?? '') === '1' ? '1' : '0');
                 break;
             case 'notify':
                 Settings::set('telegram_token', $str('telegram_token', 100));

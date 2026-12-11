@@ -42,21 +42,32 @@ final class Images
             throw new HttpException(422, 'image_too_many_pixels');
         }
         @ini_set('memory_limit', '384M');
-        $img = match ($info[2]) {
-            IMAGETYPE_JPEG => @imagecreatefromjpeg($tmpPath),
-            IMAGETYPE_PNG => @imagecreatefrompng($tmpPath),
-            IMAGETYPE_WEBP => @imagecreatefromwebp($tmpPath),
+        // Hồ sơ màu (SPEC 9): ảnh khác sRGB được chuyển sang sRGB nếu máy chủ có Imagick
+        $icc = Color::iccFromFile($tmpPath);
+        $converted = Color::toSrgb($tmpPath, $icc);
+        $color = Color::isSrgb($icc) ? 'srgb' : ($converted !== null ? 'converted' : 'unconverted');
+        $orientation = 1;
+        $takenAt = null;
+        if ($info[2] === IMAGETYPE_JPEG) {
+            $orientation = self::exifOrientation($tmpPath);
+            $takenAt = self::exifDate($tmpPath);
+        }
+        $src = $converted ?? $tmpPath;
+        $type = $converted !== null ? IMAGETYPE_PNG : $info[2];
+        $img = match ($type) {
+            IMAGETYPE_JPEG => @imagecreatefromjpeg($src),
+            IMAGETYPE_PNG => @imagecreatefrompng($src),
+            IMAGETYPE_WEBP => @imagecreatefromwebp($src),
         };
+        if ($converted !== null) {
+            @unlink($converted);
+        }
         if (!$img) {
             throw new HttpException(415, 'not_an_image');
         }
-        $takenAt = null;
-        if ($info[2] === IMAGETYPE_JPEG) {
-            $img = self::applyExifOrientation($img, $tmpPath);
-            $takenAt = self::exifDate($tmpPath);
-        }
+        $img = self::orient($img, $orientation);
         $img = self::flatten($img);
-        $img = self::fitWithin($img, self::MAX_EDGE);
+        $img = self::fitWithin($img, self::maxEdge());
         $w = imagesx($img);
         $h = imagesy($img);
 
@@ -71,7 +82,27 @@ final class Images
             imagedestroy($thumb);
         }
         imagedestroy($img);
-        return ['file' => $name, 'w' => $w, 'h' => $h, 'taken_at' => $takenAt];
+        return ['file' => $name, 'w' => $w, 'h' => $h, 'taken_at' => $takenAt,
+            'icc' => $icc !== null ? Color::describe($icc)['name'] : null, 'color' => $color];
+    }
+
+    /**
+     * Cạnh dài tối đa khi lưu ảnh (SPEC 9): đủ điểm ảnh cho khổ lớn nhất đang bật ở 300 DPI (cộng phần tràn 2 mm),
+     * không dưới 3600 px như v1 và không quá 4800 px để giữ trong giới hạn bộ nhớ 384 MB.
+     */
+    public static function maxEdge(): int
+    {
+        static $cache = null;
+        if ($cache !== null) {
+            return $cache;
+        }
+        $long = 0;
+        try {
+            $long = (int) Db::value('SELECT COALESCE(MAX(GREATEST(w_mm, h_mm)), 0) FROM sizes WHERE enabled = 1');
+        } catch (\Throwable) {
+            $long = 0;
+        }
+        return $cache = max(self::MAX_EDGE, min(4800, self::px($long + 2)));
     }
 
     /** Ngày chụp (EXIF DateTimeOriginal) dạng 'Y-m-d H:i:s', null nếu không có. */
@@ -119,6 +150,9 @@ final class Images
     {
         if (!preg_match('/^[0-9a-f]{32}\.jpg$/', $file)) {
             return;
+        }
+        foreach (glob(Config::storage('preview') . '/' . substr($file, 0, 32) . '-*.jpg') ?: [] as $pv) {
+            @unlink($pv);
         }
         foreach (['uploads', 'thumbs'] as $d) {
             $p = Config::storage($d) . '/' . $file;
@@ -212,47 +246,415 @@ final class Images
     }
 
     /**
-     * Tạo tệp in của một dòng (một ảnh, một khổ) đúng kích thước pixel ở 300 DPI. Trả về đường dẫn.
-     * $item: dòng order_items (w_mm, h_mm, fit_mode, crop_*, id, order_id); $photo: dòng order_photos.
+     * Tạo tệp in rời của một dòng (một ảnh, một khổ) đúng kích thước pixel ở 300 DPI, có nhúng hồ sơ sRGB. Trả về đường dẫn.
+     * $item: dòng order_items (w_mm, h_mm, fit_mode, crop_*, params, id, order_id); $photo: dòng order_photos.
      */
     public static function renderPrint(array $photo, array $item): string
     {
-        $src = self::path('uploads', $photo['file']);
-        if ($src === null) {
-            throw new \RuntimeException('missing upload ' . $photo['file']);
-        }
-        @ini_set('memory_limit', '384M');
-        [$pwMm, $phMm] = self::orientPaper((int) $photo['w_px'], (int) $photo['h_px'], (int) $item['w_mm'], (int) $item['h_mm']);
-        $W = self::px($pwMm);
-        $H = self::px($phMm);
-        $img = imagecreatefromjpeg($src);
-        $iw = imagesx($img);
-        $ih = imagesy($img);
-        $out = imagecreatetruecolor($W, $H);
-        $white = imagecolorallocate($out, 255, 255, 255);
-        imagefill($out, 0, 0, $white);
-        if ($item['fit_mode'] === 'fit') {
-            $scale = min($W / $iw, $H / $ih);
-            $dw = (int) round($iw * $scale);
-            $dh = (int) round($ih * $scale);
-            imagecopyresampled($out, $img, (int) (($W - $dw) / 2), (int) (($H - $dh) / 2), 0, 0, $dw, $dh, $iw, $ih);
-        } else {
-            $sx = (int) round($iw * (float) $item['crop_x'] / 100);
-            $sy = (int) round($ih * (float) $item['crop_y'] / 100);
-            $sw = max(1, min($iw - $sx, (int) round($iw * (float) $item['crop_w'] / 100)));
-            $sh = max(1, min($ih - $sy, (int) round($ih * (float) $item['crop_h'] / 100)));
-            imagecopyresampled($out, $img, 0, 0, $sx, $sy, $W, $H, $sw, $sh);
-        }
+        $p = self::params($item['params'] ?? null);
+        [$rw, $rh] = self::rotatedDims((int) $photo['w_px'], (int) $photo['h_px'], $p['rotate']);
+        [$pw, $ph] = self::linePaper($rw, $rh, (float) $item['w_mm'], (float) $item['h_mm'], $p['landscape']);
+        $out = self::lineImage($photo, $item, $pw, $ph, [0.0, 0.0, 0.0, 0.0], self::PRINT_DPI);
         imageresolution($out, self::PRINT_DPI, self::PRINT_DPI);
         $dir = Config::storage('print') . '/' . (int) $item['order_id'];
         if (!is_dir($dir)) {
             mkdir($dir, 0750, true);
         }
         $path = $dir . '/' . (int) $item['id'] . '.jpg';
-        imagejpeg($out, $path, 95);
-        imagedestroy($img);
+        Color::writeJpeg($out, $path, 95);
         imagedestroy($out);
         return $path;
+    }
+
+    /**
+     * Dựng ảnh của một dòng trên giấy pw×ph mm (đã theo hướng giấy của dòng) cộng phần tràn [trái, trên, phải, dưới] mm,
+     * ở $dpi điểm ảnh/inch: xoay ảnh, cắt (in tràn) hoặc giữ trọn ảnh, viền trắng, lọc màu, ghi ngày chụp, làm nét.
+     * Dùng chung cho tấm in trên tờ ghép, file in rời và ảnh xem trước (SPEC 3.4: khách thấy đúng thứ sẽ in).
+     * @param array{0:float,1:float,2:float,3:float} $pb
+     */
+    public static function lineImage(array $photo, array $item, float $pw, float $ph, array $pb, int $dpi): \GdImage
+    {
+        $src = self::path('uploads', (string) $photo['file']);
+        if ($src === null) {
+            throw new HttpException(410, 'photos_deleted');
+        }
+        @ini_set('memory_limit', '384M');
+        $p = self::params($item['params'] ?? null);
+        $img = @imagecreatefromjpeg($src);
+        if (!$img) {
+            throw new \RuntimeException('cannot read upload');
+        }
+        if ($p['rotate'] !== 0) {
+            $r = imagerotate($img, -$p['rotate'], 0); // GD xoay ngược chiều kim đồng hồ
+            imagedestroy($img);
+            $img = $r;
+        }
+        $iw = imagesx($img);
+        $ih = imagesy($img);
+        [$L, $T, $R, $B] = $pb;
+        $W = self::pxF($pw + $L + $R, $dpi);
+        $H = self::pxF($ph + $T + $B, $dpi);
+        $out = imagecreatetruecolor($W, $H);
+        imagefill($out, 0, 0, imagecolorallocate($out, 255, 255, 255));
+        $b = (float) $p['border'];
+        // vùng ảnh (trong viền trắng), toạ độ điểm ảnh trên ảnh ra
+        $ax = (int) round(($L + $b) / 25.4 * $dpi);
+        $ay = (int) round(($T + $b) / 25.4 * $dpi);
+        $aw = self::pxF($pw - 2 * $b, $dpi);
+        $ah = self::pxF($ph - 2 * $b, $dpi);
+        if ($item['fit_mode'] === 'fit') {
+            $scale = min($aw / $iw, $ah / $ih);
+            $dw = max(1, (int) round($iw * $scale));
+            $dh = max(1, (int) round($ih * $scale));
+            self::resample($out, $img, $ax + intdiv($aw - $dw, 2), $ay + intdiv($ah - $dh, 2), 0, 0, $iw, $ih, $dw, $dh);
+        } else {
+            $crop = ['x' => (float) $item['crop_x'], 'y' => (float) $item['crop_y'], 'w' => (float) $item['crop_w'], 'h' => (float) $item['crop_h']];
+            if ($b > 0) {
+                // có viền: không tràn; khung cắt thu lại quanh tâm cho đúng tỉ lệ phần ảnh bên trong viền
+                $sw = $iw * $crop['w'] / 100;
+                $sh = $ih * $crop['h'] / 100;
+                $cx = $iw * $crop['x'] / 100 + $sw / 2;
+                $cy = $ih * $crop['y'] / 100 + $sh / 2;
+                $want = ($pw - 2 * $b) / ($ph - 2 * $b);
+                if ($sw / $sh > $want) {
+                    $sw = $sh * $want;
+                } else {
+                    $sh = $sw / $want;
+                }
+                self::resample($out, $img, $ax, $ay, (int) round($cx - $sw / 2), (int) round($cy - $sh / 2), max(1, (int) round($sw)), max(1, (int) round($sh)), $aw, $ah);
+            } else {
+                [$x0, $y0, $x1, $y1] = self::bleedSource($iw, $ih, $crop, $pw, $ph, $pb);
+                $sx = max(0, (int) round($x0));
+                $sy = max(0, (int) round($y0));
+                self::resample($out, $img, 0, 0, $sx, $sy, max(1, min($iw - $sx, (int) round($x1 - $x0))), max(1, min($ih - $sy, (int) round($y1 - $y0))), $W, $H);
+            }
+        }
+        imagedestroy($img);
+        if ($p['filter'] === 'bw') {
+            imagefilter($out, IMG_FILTER_GRAYSCALE);
+        } elseif ($p['filter'] === 'sepia') {
+            imagefilter($out, IMG_FILTER_GRAYSCALE);
+            imagefilter($out, IMG_FILTER_COLORIZE, 90, 55, 15);
+        }
+        if ($dpi >= 200 && Settings::get('sharpen') === '1') {
+            $out = self::sharpen($out, min($pw, $ph));
+        }
+        if ($p['date'] && !empty($photo['taken_at'])) {
+            self::dateStamp($out, (string) $photo['taken_at'], $ax + $aw, $ay + $ah, min($pw, $ph) - 2 * $b, $dpi);
+        }
+        return $out;
+    }
+
+    public const PREVIEW_DPI = 80;
+
+    /**
+     * Ảnh xem trước một dòng (khách bấm "Xem bản in"): giấy theo hướng của dòng, 80 DPI, có nhúng hồ sơ sRGB.
+     * $it: một phần tử của Cart::items(). Trả về đường dẫn file cache.
+     */
+    public static function preview(array $it): string
+    {
+        $photo = $it['photo'];
+        $item = [
+            'fit_mode' => $it['fit'], 'w_mm' => $it['size']['w_mm'], 'h_mm' => $it['size']['h_mm'], 'params' => self::params($it['params'] ?? []),
+            'crop_x' => $it['crop']['x'], 'crop_y' => $it['crop']['y'], 'crop_w' => $it['crop']['w'], 'crop_h' => $it['crop']['h'],
+        ];
+        $key = substr((string) $photo['file'], 0, 32) . '-' . substr(sha1((string) json_encode($item)), 0, 16);
+        $dir = Config::storage('preview');
+        $path = $dir . '/' . $key . '.jpg';
+        if (is_file($path)) {
+            return $path;
+        }
+        if (!is_dir($dir)) {
+            mkdir($dir, 0750, true);
+        }
+        $p = self::params($item['params']);
+        [$rw, $rh] = self::rotatedDims((int) $photo['w_px'], (int) $photo['h_px'], $p['rotate']);
+        [$pw, $ph] = self::linePaper($rw, $rh, (float) $item['w_mm'], (float) $item['h_mm'], $p['landscape']);
+        $img = self::lineImage($photo, $item, $pw, $ph, [0.0, 0.0, 0.0, 0.0], self::PREVIEW_DPI);
+        Color::writeJpeg($img, $path . '.tmp', 85);
+        imagedestroy($img);
+        rename($path . '.tmp', $path);
+        return $path;
+    }
+
+    /** Thu nhỏ nhiều bước (mỗi bước một nửa) rồi mới về đúng cỡ, tránh răng cưa khi thu nhỏ mạnh (SPEC 9). */
+    public static function resample(\GdImage $dst, \GdImage $src, int $dx, int $dy, int $sx, int $sy, int $sw, int $sh, int $dw, int $dh): void
+    {
+        $tmp = null;
+        while ($sw >= 2 * $dw && $sh >= 2 * $dh && $dw > 0 && $dh > 0) {
+            $tw = (int) ceil($sw / 2);
+            $th = (int) ceil($sh / 2);
+            $half = imagecreatetruecolor($tw, $th);
+            imagecopyresampled($half, $src, 0, 0, $sx, $sy, $tw, $th, $sw, $sh);
+            if ($tmp !== null) {
+                imagedestroy($tmp);
+            }
+            $tmp = $src = $half;
+            $sx = $sy = 0;
+            $sw = $tw;
+            $sh = $th;
+        }
+        imagecopyresampled($dst, $src, $dx, $dy, $sx, $sy, $dw, $dh, $sw, $sh);
+        if ($tmp !== null) {
+            imagedestroy($tmp);
+        }
+    }
+
+    /**
+     * Làm nét nhẹ cho in (unsharp mask), mạnh hơn chút với khổ lớn. Imagick nếu có, không thì tích chập GD.
+     * $shortMm: cạnh ngắn của giấy.
+     */
+    public static function sharpen(\GdImage $img, float $shortMm): \GdImage
+    {
+        if (extension_loaded('imagick') && Color::$forceNoImagick !== true && function_exists('imagebmp')) {
+            try {
+                ob_start();
+                imagebmp($img, null, false);
+                $bmp = (string) ob_get_clean();
+                $im = new \Imagick();
+                $im->readImageBlob($bmp);
+                $sigma = max(0.5, min(1.5, 0.5 + 0.5 * $shortMm / 100));
+                $im->unsharpMaskImage(0, $sigma, 0.6, 0.02);
+                $im->setImageFormat('bmp');
+                $res = @imagecreatefromstring($im->getImageBlob());
+                $im->clear();
+                if ($res instanceof \GdImage) {
+                    imagedestroy($img);
+                    return $res;
+                }
+            } catch (\Throwable $e) {
+                Log::error('sharpen_imagick_failed', ['msg' => $e->getMessage()]);
+            }
+        }
+        imageconvolution($img, [[0, -1, 0], [-1, 12, -1], [0, -1, 0]], 8, 0);
+        return $img;
+    }
+
+    /** Ghi ngày chụp kiểu máy phim (chữ cam, góc dưới phải vùng ảnh), font tự host resources/fonts/date-stamp.ttf. */
+    public static function dateStamp(\GdImage $img, string $takenAt, int $right, int $bottom, float $shortMm, int $dpi): void
+    {
+        $font = APP_ROOT . '/resources/fonts/date-stamp.ttf';
+        $t = strtotime($takenAt);
+        if (!is_file($font) || $t === false || !function_exists('imagettftext')) {
+            return;
+        }
+        $text = "'" . date('y n j', $t);
+        $hMm = max(2.2, min(6.0, $shortMm * 0.035)); // chiều cao chữ số
+        $hPx = $hMm / 25.4 * $dpi;
+        $pt = $hPx / 0.73 * 72 / 96;               // GD: cỡ chữ theo point ở 96 DPI; chữ số cao ~0,73 em
+        $box = imagettfbbox($pt, 0, $font, $text);
+        if ($box === false) {
+            return;
+        }
+        $tw = $box[2] - $box[0];
+        $pad = (int) round($hPx * 0.9);
+        $x = $right - $pad - $tw;
+        $y = $bottom - $pad;
+        $glow = imagecolorallocatealpha($img, 255, 120, 20, 90);
+        foreach ([[-1, 0], [1, 0], [0, -1], [0, 1]] as [$ox, $oy]) {
+            imagettftext($img, $pt, 0, $x + $ox * max(1, (int) ($hPx / 14)), $y + $oy * max(1, (int) ($hPx / 14)), $glow, $font, $text);
+        }
+        imagettftext($img, $pt, 0, $x, $y, imagecolorallocate($img, 255, 140, 30), $font, $text);
+    }
+
+    public const ROTATIONS = [0, 90, 180, 270];
+    public const FILTERS = ['none', 'bw', 'sepia'];
+    public const BORDERS = [0, 3, 5];
+
+    /**
+     * Tham số chỉnh ảnh của một dòng in (SPEC 3.3), từ JSON trong order_items.params hoặc mảng khách gửi.
+     * landscape null = giấy theo chiều ảnh (sau khi xoay).
+     * @return array{rotate:int, landscape:?bool, filter:string, border:int, date:bool}
+     */
+    public static function params(mixed $raw): array
+    {
+        if (is_string($raw)) {
+            $raw = json_decode($raw, true);
+        }
+        $raw = is_array($raw) ? $raw : [];
+        $rot = (int) ($raw['rotate'] ?? 0);
+        $border = (int) ($raw['border'] ?? 0);
+        $land = $raw['landscape'] ?? null;
+        return [
+            'rotate' => in_array($rot, self::ROTATIONS, true) ? $rot : 0,
+            'landscape' => $land === null || $land === '' ? null : (bool) $land,
+            'filter' => in_array($raw['filter'] ?? 'none', self::FILTERS, true) ? (string) ($raw['filter'] ?? 'none') : 'none',
+            'border' => in_array($border, self::BORDERS, true) ? $border : 0,
+            'date' => !empty($raw['date']),
+        ];
+    }
+
+    /** Tham số mặc định thì không cần lưu. */
+    public static function paramsJson(array $p): ?string
+    {
+        $p = self::params($p);
+        return $p === self::params([]) ? null : (string) json_encode($p);
+    }
+
+    /** @return array{0:int,1:int} kích thước ảnh sau khi xoay (theo chiều kim đồng hồ) */
+    public static function rotatedDims(int $iw, int $ih, int $rotate): array
+    {
+        return $rotate % 180 === 0 ? [$iw, $ih] : [$ih, $iw];
+    }
+
+    /** @return array{0:float,1:float} kích thước giấy (mm) theo hướng: null = theo chiều ảnh đã xoay */
+    public static function linePaper(int $rw, int $rh, float $w, float $h, ?bool $landscape): array
+    {
+        $short = min($w, $h);
+        $long = max($w, $h);
+        $land = $landscape ?? ($rw > $rh);
+        return $land ? [$long, $short] : [$short, $long];
+    }
+
+    /** Khung phủ kín giấy (pw×ph đã theo hướng), đặt giữa ảnh. @return array{x:float,y:float,w:float,h:float} */
+    public static function cropIn(int $rw, int $rh, float $pw, float $ph): array
+    {
+        $paperRatio = $pw / $ph;
+        $imgRatio = $rw / $rh;
+        if ($imgRatio > $paperRatio) {
+            $wPct = $paperRatio / $imgRatio * 100;
+            return ['x' => (100 - $wPct) / 2, 'y' => 0.0, 'w' => $wPct, 'h' => 100.0];
+        }
+        $hPct = $imgRatio / $paperRatio * 100;
+        return ['x' => 0.0, 'y' => (100 - $hPct) / 2, 'w' => 100.0, 'h' => $hPct];
+    }
+
+    /**
+     * Cắt thông minh (SPEC 3.3): khung lớn nhất đúng tỉ lệ giấy, dịch để giữ trọn các khuôn mặt (kèm tóc phía trên),
+     * khuôn mặt nằm hơi cao hơn giữa khung. Không có khuôn mặt thì đặt giữa như v1. Hàm thuần, khớp geometry.js.
+     * @param list<array{0:float,1:float,2:float,3:float}> $faces hộp [x, y, w, h] tỉ lệ 0…1 trên ảnh ĐÃ XOAY
+     * @return array{x:float,y:float,w:float,h:float}
+     */
+    public static function smartCrop(int $rw, int $rh, float $pw, float $ph, array $faces): array
+    {
+        $c = self::cropIn($rw, $rh, $pw, $ph);
+        if (!$faces) {
+            return $c;
+        }
+        $x0 = 100.0;
+        $y0 = 100.0;
+        $x1 = 0.0;
+        $y1 = 0.0;
+        foreach ($faces as [$fx, $fy, $fw, $fh]) {
+            $x0 = min($x0, ($fx - 0.15 * $fw) * 100);
+            $x1 = max($x1, ($fx + 1.15 * $fw) * 100);
+            $y0 = min($y0, ($fy - 0.45 * $fh) * 100);
+            $y1 = max($y1, ($fy + 1.10 * $fh) * 100);
+        }
+        $x0 = max(0.0, $x0);
+        $y0 = max(0.0, $y0);
+        $x1 = min(100.0, $x1);
+        $y1 = min(100.0, $y1);
+        $clamp = fn (float $v, float $lo, float $hi): float => max($lo, min($hi, $v));
+        if ($c['w'] < 100) {
+            $x = ($x0 + $x1) / 2 - $c['w'] / 2;
+            if ($x1 - $x0 <= $c['w']) {
+                $x = $clamp($x, $x1 - $c['w'], $x0);
+            }
+            $c['x'] = $clamp($x, 0.0, 100 - $c['w']);
+        }
+        if ($c['h'] < 100) {
+            $y = ($y0 + $y1) / 2 - 0.45 * $c['h'];
+            if ($y1 - $y0 <= $c['h']) {
+                $y = $clamp($y, $y1 - $c['h'], $y0);
+            }
+            $c['y'] = $clamp($y, 0.0, 100 - $c['h']);
+        }
+        return $c;
+    }
+
+    /**
+     * Đổi hộp khuôn mặt (tỉ lệ trên ảnh đã lưu) sang ảnh đã xoay $rotate° theo chiều kim đồng hồ.
+     * @param list<array{0:float,1:float,2:float,3:float}> $faces
+     * @return list<array{0:float,1:float,2:float,3:float}>
+     */
+    public static function rotateFaces(array $faces, int $rotate): array
+    {
+        return array_map(fn ($f) => match ($rotate) {
+            90 => [1 - ($f[1] + $f[3]), $f[0], $f[3], $f[2]],
+            180 => [1 - ($f[0] + $f[2]), 1 - ($f[1] + $f[3]), $f[2], $f[3]],
+            270 => [$f[1], 1 - ($f[0] + $f[2]), $f[3], $f[2]],
+            default => $f,
+        }, $faces);
+    }
+
+    public const FACE_MODEL = '/public/assets/vendor/mediapipe/blaze_face_short_range.tflite';
+
+    /** Model phát hiện khuôn mặt (MediaPipe, tự host — scripts/vendor-mediapipe.sh) đã có trên máy chủ chưa. */
+    public static function faceModelReady(): bool
+    {
+        return is_file(APP_ROOT . self::FACE_MODEL) && is_file(APP_ROOT . '/public/assets/vendor/mediapipe/vision_bundle.mjs');
+    }
+
+    /** Kiểm và chuẩn hoá danh sách khuôn mặt khách gửi (JSON [[x,y,w,h],…] tỉ lệ 0…1, tối đa 20). Null nếu rỗng/sai. */
+    public static function sanitizeFaces(string $json): ?string
+    {
+        $d = json_decode($json, true);
+        if (!is_array($d)) {
+            return null;
+        }
+        $out = [];
+        foreach (array_slice($d, 0, 20) as $f) {
+            if (!is_array($f) || count($f) !== 4) {
+                continue;
+            }
+            $f = array_map(fn ($v) => is_numeric($v) ? round((float) $v, 4) : -1.0, array_values($f));
+            if ($f[0] < 0 || $f[1] < 0 || $f[2] <= 0.005 || $f[3] <= 0.005 || $f[0] + $f[2] > 1.001 || $f[1] + $f[3] > 1.001) {
+                continue;
+            }
+            $out[] = $f;
+        }
+        return $out ? (string) json_encode($out) : null;
+    }
+
+    /** @return list<array{0:float,1:float,2:float,3:float}> khuôn mặt đã lưu của ảnh */
+    public static function faces(array $photo): array
+    {
+        $d = json_decode((string) ($photo['faces'] ?? ''), true);
+        return is_array($d) ? array_values(array_filter($d, fn ($f) => is_array($f) && count($f) === 4)) : [];
+    }
+
+    /**
+     * Hình học đầy đủ của một dòng in: ảnh đã xoay, giấy theo hướng, khung cắt đã kiểm (khung sai → khung mặc định,
+     * cắt thông minh nếu có khuôn mặt và đang bật), cảnh báo ảnh nhỏ.
+     * @return array{rw:int, rh:int, pw:float, ph:float, crop:array{x:float,y:float,w:float,h:float}, dpi:float, low:bool}
+     */
+    public static function lineGeometry(array $photo, float $wMm, float $hMm, array $params, string $fit, ?array $rawCrop, bool $smart): array
+    {
+        $p = self::params($params);
+        [$rw, $rh] = self::rotatedDims((int) $photo['w_px'], (int) $photo['h_px'], $p['rotate']);
+        [$pw, $ph] = self::linePaper($rw, $rh, $wMm, $hMm, $p['landscape']);
+        if ($fit === 'fit') {
+            $crop = ['x' => 0.0, 'y' => 0.0, 'w' => 100.0, 'h' => 100.0];
+            $dpi = 25.4 / min($pw / $rw, $ph / $rh);
+        } else {
+            $def = $smart ? self::smartCrop($rw, $rh, $pw, $ph, self::rotateFaces(self::faces($photo), $p['rotate'])) : self::cropIn($rw, $rh, $pw, $ph);
+            $crop = self::checkCrop($rawCrop, $rw, $rh, $pw, $ph) ?? $def;
+            $dpi = min($rw * $crop['w'] / 100 / ($pw / 25.4), $rh * $crop['h'] / 100 / ($ph / 25.4));
+        }
+        return ['rw' => $rw, 'rh' => $rh, 'pw' => $pw, 'ph' => $ph, 'crop' => $crop, 'dpi' => $dpi, 'low' => $dpi < self::WARN_DPI];
+    }
+
+    /** Khung khách gửi hợp lệ (trong ảnh, đúng tỉ lệ giấy ±2 %) thì trả lại, sai thì null. */
+    private static function checkCrop(?array $c, int $rw, int $rh, float $pw, float $ph): ?array
+    {
+        if (!is_array($c)) {
+            return null;
+        }
+        $n = [];
+        foreach (['x', 'y', 'w', 'h'] as $k) {
+            if (!isset($c[$k]) || !is_numeric($c[$k])) {
+                return null;
+            }
+            $n[$k] = (float) $c[$k];
+        }
+        if ($n['w'] < 5 || $n['h'] < 5 || $n['x'] < -0.01 || $n['y'] < -0.01 || $n['x'] + $n['w'] > 100.01 || $n['y'] + $n['h'] > 100.01) {
+            return null;
+        }
+        if (abs(($n['w'] * $rw) / ($n['h'] * $rh) / ($pw / $ph) - 1) > 0.02) {
+            return null;
+        }
+        return ['x' => max(0.0, $n['x']), 'y' => max(0.0, $n['y']), 'w' => min(100.0, $n['w']), 'h' => min(100.0, $n['h'])];
     }
 
     /** Số pixel cho một đoạn mm (số thực) ở 300 DPI. */
@@ -301,12 +703,9 @@ final class Images
      */
     public static function renderPiece(array $photo, array $item, float $slotW, float $slotH, array $bleed, string $dest): void
     {
-        $src = self::path('uploads', (string) $photo['file']);
-        if ($src === null) {
-            throw new HttpException(410, 'photos_deleted');
-        }
-        @ini_set('memory_limit', '384M');
-        [$pw, $ph] = self::orientPaper((int) $photo['w_px'], (int) $photo['h_px'], (int) $item['w_mm'], (int) $item['h_mm']);
+        $p = self::params($item['params'] ?? null);
+        [$rw, $rh] = self::rotatedDims((int) $photo['w_px'], (int) $photo['h_px'], $p['rotate']);
+        [$pw, $ph] = self::linePaper($rw, $rh, (float) $item['w_mm'], (float) $item['h_mm'], $p['landscape']);
         $rotate = abs($pw - $ph) > 0.01 && abs($slotW - $slotH) > 0.01 && (($slotW > $slotH) !== ($pw > $ph));
         // kích thước giấy theo ô (ô có thể là tấm A4 thu nhỏ khi tắt in không lề)
         [$pw, $ph] = $rotate ? [$slotH, $slotW] : [$slotW, $slotH];
@@ -314,34 +713,8 @@ final class Images
         // cạnh trái giấy → cạnh trên ô, cạnh trên → phải, cạnh phải → dưới, cạnh dưới → trái.
         [$L, $T, $R, $B] = $bleed;
         $pb = $rotate ? [$T, $R, $B, $L] : [$L, $T, $R, $B];
-        $W = self::pxF($pw + $pb[0] + $pb[2]);
-        $H = self::pxF($ph + $pb[1] + $pb[3]);
-        $img = @imagecreatefromjpeg($src);
-        if (!$img) {
-            throw new \RuntimeException('cannot read upload');
-        }
-        $iw = imagesx($img);
-        $ih = imagesy($img);
-        $out = imagecreatetruecolor($W, $H);
-        imagefill($out, 0, 0, imagecolorallocate($out, 255, 255, 255));
-        if ($item['fit_mode'] === 'fit') {
-            // giữ trọn ảnh trong khung cắt (viền trắng), không có phần tràn
-            $fw = self::pxF($pw);
-            $fh = self::pxF($ph);
-            $scale = min($fw / $iw, $fh / $ih);
-            $dw = (int) round($iw * $scale);
-            $dh = (int) round($ih * $scale);
-            imagecopyresampled($out, $img, self::pxF($pb[0]) + intdiv($fw - $dw, 2), self::pxF($pb[1]) + intdiv($fh - $dh, 2), 0, 0, $dw, $dh, $iw, $ih);
-        } else {
-            $crop = ['x' => $item['crop_x'], 'y' => $item['crop_y'], 'w' => $item['crop_w'], 'h' => $item['crop_h']];
-            [$x0, $y0, $x1, $y1] = self::bleedSource($iw, $ih, $crop, $pw, $ph, $pb);
-            $sx = max(0, (int) round($x0));
-            $sy = max(0, (int) round($y0));
-            $sw = max(1, min($iw - $sx, (int) round($x1 - $x0)));
-            $sh = max(1, min($ih - $sy, (int) round($y1 - $y0)));
-            imagecopyresampled($out, $img, 0, 0, $sx, $sy, $W, $H, $sw, $sh);
-        }
-        imagedestroy($img);
+        // viền trắng / giữ trọn ảnh: lineImage để phần tràn trắng (mép tấm vốn là màu trắng)
+        $out = self::lineImage($photo, $item, $pw, $ph, $pb, self::PRINT_DPI);
         if ($rotate) {
             $rot = imagerotate($out, -90, 0);
             imagedestroy($out);
@@ -353,7 +726,7 @@ final class Images
             mkdir($dir, 0750, true);
         }
         $tmp = $dest . '.tmp';
-        if (!imagejpeg($out, $tmp, 95)) {
+        if (!Color::writeJpeg($out, $tmp, 95)) {
             imagedestroy($out);
             throw new \RuntimeException('cannot write piece');
         }
@@ -361,13 +734,17 @@ final class Images
         rename($tmp, $dest);
     }
 
-    private static function applyExifOrientation(\GdImage $img, string $path): \GdImage
+    private static function exifOrientation(string $path): int
     {
         if (!function_exists('exif_read_data')) {
-            return $img;
+            return 1;
         }
         $exif = @exif_read_data($path);
-        $o = (int) ($exif['Orientation'] ?? 1);
+        return (int) ($exif['Orientation'] ?? 1);
+    }
+
+    private static function orient(\GdImage $img, int $o): \GdImage
+    {
         $r = match ($o) {
             3 => imagerotate($img, 180, 0),
             6 => imagerotate($img, -90, 0),
@@ -412,7 +789,7 @@ final class Images
         $nh = max(1, (int) round($h * $s));
         $out = imagecreatetruecolor($nw, $nh);
         imagecopyresampled($out, $img, 0, 0, 0, 0, $nw, $nh, $w, $h);
-        if ($edge === self::MAX_EDGE) {
+        if ($edge >= self::MAX_EDGE) {
             imagedestroy($img);
         }
         return $out;

@@ -7,8 +7,8 @@ Mỗi phiên chat làm một giai đoạn (xem mục 5 của chỉ dẫn project
 | 1 | Nền tảng: import v1, môi trường, test v1 xanh, CI, migration, CLAUDE.md, V1-AUDIT | **Xong** (11/12/2026) |
 | 2 | Mô hình đơn mới: danh mục, khổ, chất liệu, tuỳ chọn, đơn nhiều dòng, giá bậc, mã giảm giá, công suất theo tờ | **Xong** (11/12/2026) |
 | 3 | Ghép khổ A4, PDF in, vạch cắt, trang canh chỉnh | **Xong** (11/12/2026) — PR #3 vào nhánh giai đoạn 2 (xem lưu ý) |
-| 4 | Chất lượng ảnh: màu, cắt thông minh, chỉnh ảnh, xem trước bản in | Chưa làm — **làm tiếp theo** |
-| 5 | 5 ngôn ngữ, font, khách nước ngoài, trả tiền mặt | Chưa làm |
+| 4 | Chất lượng ảnh: màu, cắt thông minh, chỉnh ảnh, xem trước bản in | **Xong** (11/12/2026) — PR #4 vào nhánh giai đoạn 3 (xem lưu ý) |
+| 5 | 5 ngôn ngữ, font, khách nước ngoài, trả tiền mặt | Chưa làm — **làm tiếp theo** |
 | 6 | Ảnh thẻ | Chưa làm |
 | 7 | Polaroid, collage, sticker | Chưa làm |
 | 8 | Thông báo khách + Telegram + admin tự làm mới | Chưa làm |
@@ -18,6 +18,32 @@ Mỗi phiên chat làm một giai đoạn (xem mục 5 của chỉ dẫn project
 | 12 | Vận hành: gói phát hành, cài/cập nhật AZDIGI, cron, sao lưu mã hoá, RUNBOOK | Chưa làm |
 | 13 | QA độc lập (không sửa code) | Chưa làm |
 | 14 | Sửa lỗi theo QA, hoàn thiện HANDOFF/ADMIN-GUIDE, báo cáo cuối | Chưa làm |
+
+---
+
+## Giai đoạn 4 · Chất lượng ảnh (xong)
+
+### Đã làm (SPEC 3.3, 3.4, 9)
+- Migration 0009: `order_photos.icc`, `color` (`srgb` | `converted` | `unconverted`), `faces`. Tham số chỉnh ảnh nằm trong `order_items.params` (D-032).
+- `Color`: đọc hồ sơ ICC (JPEG/PNG/WebP), chuyển sang sRGB bằng Imagick khi tải lên, nhúng sRGB vào mọi JPEG in; `Pdf` dùng ICCBased (D-031). Trình duyệt: `icc.js` ép mã hoá lại qua canvas khi ảnh có hồ sơ khác sRGB.
+- `Images::lineGeometry / smartCrop / rotateFaces / params` (khớp `geometry.js`, ca mẫu `geometry.json` khoá `lines`); `Images::lineImage` dựng mọi tấm in / file rời / ảnh xem trước: xoay, hướng giấy, in tràn hoặc giữ trọn, viền trắng, lọc màu, ghi ngày (phông tự host), làm nét (Imagick hoặc GD), thu nhỏ nhiều bước; cạnh dài tối đa theo khổ lớn nhất (D-034).
+- Cắt thông minh: `faces.js` (MediaPipe Tasks Vision tự host, tải khi cần) → hộp mặt gửi kèm ảnh → server kiểm, lưu; khung mặc định giữ trọn mặt ở cả trình duyệt và server (D-033). `scripts/vendor-mediapipe.sh`; CI và gói phát hành tự chạy.
+- Trang đặt in: hộp thoại khổ của ảnh có thêm xoay 90°, giấy dọc/ngang, màu (gốc / đen trắng / nâu), viền 0/3/5 mm, ghi ngày chụp, **Xem bản in** (`POST /api/drafts/{t}/preview`, D-035); thẻ ảnh xem trước đúng xoay / lọc / viền / ngày.
+- Admin: Cài đặt › Chất lượng ảnh (bật/tắt cắt thông minh, làm nét); Kiểm tra hệ thống thêm hồ sơ sRGB, phông ghi ngày, model khuôn mặt; chi tiết đơn hiện ảnh xem trước từng dòng do server dựng (`/admin/dong/{id}/xem-truoc`), các chỉnh sửa của khách, cảnh báo ảnh chưa chuyển màu. Sửa đơn giữ chỉnh ảnh của khách.
+- Tài nguyên: `resources/icc/sRGB.icc`, `resources/fonts/date-stamp.ttf` (+ giấy phép), ảnh mẫu `tests/fixtures/color/` (P3 + màu đúng tính bằng Little CMS), `tests/fixtures/faces/` (ảnh Astronaut — NASA, public domain). Dựng lại: `scripts/dev/make-color-fixtures.py`.
+
+### Kết quả test (sandbox, PHP 8.3 + MariaDB 10.11 + Imagick)
+- `php tests/run.php`: **208 test đạt, 0 lỗi** (52.416 phép kiểm) — mới: QualityTest (P3 → sRGB khớp màu mẫu ±4 có Imagick; không Imagick thì đánh dấu; JPEG/PDF đánh dấu sRGB; xoay/lọc/viền/ngày; làm nét; xem trước + cache), QualityHttpTest (khuôn mặt khi tải ảnh, xem bản in: sai khoá/dòng sai/đúng; admin xem trước dòng cần đăng nhập; cài đặt), GeometryTest (ca mẫu dòng + cắt thông minh).
+- `php scripts/check-i18n.php`: OK, 2 ngôn ngữ × 265 khoá.
+- `npx playwright test`: **106 đạt**, 34 bỏ qua ở 5 cỡ màn hình — mới `e2e/quality.spec.js` (chỉnh ảnh + xem bản in + ảnh P3 ở 5 cỡ; cắt thông minh với ảnh có người **bỏ qua trong sandbox vì không tải được model**, chạy ở CI), `e2e/unit.spec.js` (geometry.js dòng + cắt thông minh, icc.js).
+- PHPStan (phar tại chỗ): không lỗi.
+- CI GitHub Actions (PR #4, commit 40dab75): **xanh toàn bộ** — PHP 8.1/8.4/8.5 + MariaDB/MySQL, PHPStan, khoá dịch, audit, gói phát hành (có model khuôn mặt), Playwright **108 đạt** / 32 bỏ qua (gồm cắt thông minh với ảnh có người ở 375 và 1366 px). Lần chạy đầu đỏ vì MediaPipe ghi "INFO … XNNPACK" ra console.error và ảnh mẫu có mặt quá nhỏ so với ô 128 px của model → đã lọc dòng thông tin đó và cho phát hiện trên các ô vuông của ảnh dài.
+
+### Lưu ý cho phiên sau
+- **PR #2, #3 và PR #4 (giai đoạn 4) chưa merge** (bước tự merge bị kiểm tra an toàn chặn). PR giai đoạn 4 mở vào nhánh `feat/stage-3-imposition`. Chủ dự án merge lần lượt #2 → #3 → #4 (Squash and merge; đổi đích PR sang `main` nếu GitHub không tự đổi). Phiên sau: nếu `main` chưa có giai đoạn 4 thì tạo nhánh giai đoạn 5 từ `feat/stage-4-image-quality` và mở PR vào nhánh đó.
+- Migration tiếp theo: **0010**.
+- Sandbox không tải được model khuôn mặt (storage.googleapis.com 403) → test cắt thông minh thật chỉ chạy ở CI. Kết quả test trình duyệt ở CI hiện trong chú thích (annotation) của lần chạy (Playwright reporter `github`), đọc được qua `gh api …/check-runs/<id>/annotations`.
+- Giai đoạn 5: định dạng tiền trong `order.js` vẫn là kiểu v1 (`đ` / `₫`) — chuẩn hoá theo SPEC 11 khi làm 5 ngôn ngữ. Ảnh thẻ (giai đoạn 6) dùng lại `faces.js` (thêm Face Landmarker, Image Segmenter qua cùng script vendor) và `Images::lineImage`.
 
 ---
 

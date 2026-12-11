@@ -35,6 +35,7 @@ INANH_CONFIG="$PWD/config.test.php" php cron/migrate.php
 echo "== Node + Playwright"
 npm ci --no-audit --no-fund
 npx playwright install --with-deps chromium >/dev/null
+bash scripts/vendor-mediapipe.sh || echo "   (MediaPipe: chưa có model — cắt thông minh tắt, xem docs/DECISIONS.md D-033)"
 
 echo "== Composer (công cụ dev: PHPStan) — bỏ qua nếu mạng chặn Packagist; CI vẫn chạy PHPStan"
 if command -v composer >/dev/null; then

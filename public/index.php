@@ -40,6 +40,8 @@ $routes = [
     ['POST', '#^/api/drafts/([0-9a-f]{32})/photos$#', [Api::class, 'upload']],
     ['DELETE', '#^/api/drafts/([0-9a-f]{32})/photos/(\d+)$#', [Api::class, 'deletePhoto']],
     ['POST', '#^/api/drafts/([0-9a-f]{32})/quote$#', [Api::class, 'quote']],
+
+    ['POST', '#^/api/drafts/([0-9a-f]{32})/preview$#', [Api::class, 'preview']],
     ['POST', '#^/api/drafts/([0-9a-f]{32})/submit$#', [Api::class, 'submit']],
     ['GET', '#^/api/orders/([0-9a-f]{32})$#', [Api::class, 'status']],
     ['GET', '#^/api/thumb/([0-9a-f]{32})/(\d+)$#', [Api::class, 'thumb']],
@@ -69,6 +71,7 @@ $routes = [
     ['GET', '#^/admin/khuyen-mai$#', [AdminCatalog::class, 'coupons']],
     ['POST', '#^/admin/khuyen-mai$#', [AdminCatalog::class, 'saveCoupon']],
     ['GET', '#^/admin/anh/(\d+)$#', [Admin::class, 'photo']],
+    ['GET', '#^/admin/dong/(\d+)/xem-truoc$#', [Admin::class, 'linePreview']],
     ['GET', '#^/admin/cai-dat$#', [Admin::class, 'settings']],
     ['POST', '#^/admin/cai-dat$#', [Admin::class, 'saveSettings']],
     ['POST', '#^/admin/telegram-test$#', [Admin::class, 'telegramTest']],

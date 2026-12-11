@@ -21,6 +21,8 @@ php scripts/gen-fixtures.php                # sinh lại ca mẫu dùng chung PH
 npx playwright test unit                    # so công thức JS (geometry.js, pricing.js) với ca mẫu
 UPDATE_GOLDEN=1 php tests/run.php Golden     # dựng lại ảnh mẫu vàng (docs/imposition/*.png, tests/fixtures/golden/) khi CỐ Ý đổi tờ in
 python3 scripts/render-calibration-text.py  # dựng lại khối chữ 5 ngôn ngữ của trang canh chỉnh (sau khi sửa resources/calibration/instructions.json)
+bash scripts/vendor-mediapipe.sh            # chép MediaPipe (npm) + tải model khuôn mặt vào public/assets/vendor/mediapipe (không commit)
+python3 scripts/dev/make-color-fixtures.py  # dựng lại hồ sơ sRGB, ảnh mẫu P3, ảnh mẫu khuôn mặt, phông ghi ngày (xem đầu file)
 bash scripts/build-release.sh               # gói phát hành dist/anh-trong-ngay-<VERSION>.zip
 ```
 
@@ -36,8 +38,8 @@ src/                  App\…: Orders, Cart, Catalog, Coupons, Pricing, Impositi
                       → PrintFiles (tờ in CSDL, ảnh từng tấm, PDF, xem trước, in lại) → Pdf (bộ ghi PDF); Jobs (hàng đợi cron);
                       Printers (thông số + canh chỉnh mỗi máy); Calibration (trang canh chỉnh, hệ số)
 src/Controllers/      Site (trang khách), Api (JSON), Admin, AdminCatalog (sản phẩm & giá, mã giảm giá), AdminPrint (tờ in, máy in)
-resources/            tài nguyên không public dùng khi chạy (khối chữ hướng dẫn trang canh chỉnh dựng sẵn)
-public/assets/js/     order.js (ES module) + geometry.js, pricing.js, exif.js, phash.js (nạp qua import map, D-019); track.js, home.js, pwa.js
+resources/            tài nguyên không public dùng khi chạy: khối chữ trang canh chỉnh, icc/sRGB.icc, fonts/date-stamp.ttf
+public/assets/js/     order.js (ES module) + geometry.js, pricing.js, exif.js, phash.js, icc.js, faces.js (nạp qua import map, D-019); track.js, home.js, pwa.js
 public/manifest.webmanifest, public/sw.js   PWA + Web Share Target (POST /chia-se)
 src/lang/<mã>.php     từ điển giao diện (khoá "js.*" được gửi sang JavaScript)
 views/, views/admin/  giao diện PHP (biến truyền qua View::send)
@@ -56,6 +58,8 @@ docs/                 SPEC, PROGRESS, DECISIONS, V1-AUDIT, HANDOFF…
 - Chạy được trên **PHP 8.1** (không dùng cú pháp 8.2+: readonly class, hằng có kiểu…). Chỉ cần **GD**; Imagick là tuỳ chọn. Không dùng exec/shell_exec trong code chạy trên web.
 - **Mọi chuyển trạng thái đơn** đi qua `Orders::transition()` và ghi `order_events` (lượt mã giảm giá đổi theo, `Coupons::onOrderStatus`). Bước kế tiếp: `Orders::nextStatus()`.
 - Đơn nhiều dòng: `order_items` (một ảnh nhiều dòng). Khách gửi `lines: [{photo_id, size_id, qty, addons, fit, crop}]`; server luôn qua `Cart::items()` + `Cart::quote()`.
+- Chỉnh ảnh từng dòng (giai đoạn 4): tham số `rotate/landscape/filter/border/date` trong `order_items.params` (`Images::params`); hình học dòng `Images::lineGeometry` ↔ `geometry.js lineGeometry` (khung % theo ảnh ĐÃ XOAY, cắt thông minh `smartCrop` theo `order_photos.faces`). Mọi ảnh in / xem trước dựng qua `Images::lineImage()` rồi ghi bằng `Color::writeJpeg()` (nhúng sRGB).
+- Màu (giai đoạn 4, D-031): ảnh lưu luôn là sRGB (`Color::toSrgb` khi tải lên nếu có Imagick; không có thì trình duyệt đổi qua canvas — `icc.js`). Test giả lập không Imagick: `Color::$forceNoImagick = true`.
 - Tính tiền: `Pricing::quote` (PHP) ↔ `pricing.js`; hình học: `Images` ↔ `geometry.js`. Đổi một bên phải đổi bên kia và chạy `scripts/gen-fixtures.php`.
 - Số tờ A4 / công suất: `Imposition::pack()` (hàm thuần, đạt bảng SPEC 8.3) theo **máy in mặc định** (`Printers`).
 - File in: đơn sang `paid` → `PrintFiles::enqueue()` → cron `Jobs::run()`. Tạo ngay luôn bọc trong `PrintFiles::withLock()`. Đổi dòng đơn đã ghép thì gọi `PrintFiles::invalidate()`. Tệp in nằm `storage/print/<mã số đơn>/`, xoá cùng ảnh.

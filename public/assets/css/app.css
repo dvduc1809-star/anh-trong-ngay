@@ -427,3 +427,14 @@ select.input{appearance:auto}
 .pr-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:16px}
 .pr-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;align-items:end}
 .pr-form .field .input{min-height:44px}
+/* ---- Giai đoạn 4: chỉnh ảnh, xem bản in ---- */
+.sheet.bordered{background:#fff}
+.datestamp{position:absolute;right:5%;bottom:4%;font:700 clamp(7px,7%,13px)/1 var(--f-m);color:#ff8c1e;text-shadow:0 0 2px rgba(255,120,20,.6);letter-spacing:.02em;pointer-events:none}
+.edit-row{display:grid;grid-template-columns:64px minmax(0,1fr);gap:10px;align-items:center}
+.proof-mini{display:flex;align-items:center;justify-content:center;height:84px}
+.proof-mini .sheet{height:auto;max-height:84px;max-width:64px;width:100%}
+.lc-tools{display:flex;flex-wrap:wrap;gap:6px}
+.lc-tools .btn.sm{min-height:44px}
+.preview-box{display:flex;align-items:center;justify-content:center;min-height:200px;background:var(--paper-3);border-radius:12px;padding:12px}
+.preview-box img{max-width:100%;max-height:60vh;box-shadow:0 10px 24px -14px oklch(20% .02 262 / .6)}
+.line-proof{max-width:100%;max-height:150px;box-shadow:0 8px 16px -12px oklch(20% .02 262 / .6)}

@@ -71,7 +71,7 @@ final class Pdf
             $cs = match ($channels) {
                 1 => '/DeviceGray',
                 4 => '/DeviceCMYK /Decode [1 0 1 0 1 0 1 0]',
-                default => '/DeviceRGB',
+                default => $this->iccRef(), // ảnh màu luôn được đánh dấu sRGB (SPEC 9)
             };
             $data = (string) file_get_contents($file);
             $img = $this->addImage($info[0], $info[1], $cs, '/DCTDecode', $data);
@@ -172,6 +172,19 @@ final class Pdf
     }
 
     // ------------------------------------------------------------------ bên trong
+
+    private ?int $iccId = null;
+
+    /** Không gian màu sRGB dùng chung (ICCBased, nhúng resources/icc/sRGB.icc một lần mỗi file). */
+    private function iccRef(): string
+    {
+        if ($this->iccId === null) {
+            $this->iccId = $this->reserve();
+            $icc = Color::srgbProfile();
+            $this->objStream($this->iccId, '/N 3 /Alternate /DeviceRGB', $icc);
+        }
+        return '[/ICCBased ' . $this->iccId . ' 0 R]';
+    }
 
     /** @return array{id:int,name:string} */
     private function addImage(int $w, int $h, string $cs, string $filter, string $data): array

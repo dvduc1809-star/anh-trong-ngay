@@ -131,7 +131,7 @@ final class Orders
         return (int) $o['total'] - ((int) $o['paid_amount'] - (int) $o['refunded_amount']);
     }
 
-    public static function addPhoto(array $order, array $stored, string $origName, ?string $takenAt = null): array
+    public static function addPhoto(array $order, array $stored, string $origName, ?string $takenAt = null, ?string $faces = null): array
     {
         if ($order['status'] !== 'draft') {
             Images::delete($stored['file']);
@@ -149,6 +149,9 @@ final class Orders
             'w_px' => $stored['w'],
             'h_px' => $stored['h'],
             'taken_at' => $takenAt ?? ($stored['taken_at'] ?? null),
+            'icc' => $stored['icc'] ?? null,
+            'color' => $stored['color'] ?? 'srgb',
+            'faces' => $faces,
             'sort' => $count,
             'created_at' => Clock::sql(),
         ]);
@@ -335,6 +338,7 @@ final class Orders
                 'crop_y' => round($it['crop']['y'], 4),
                 'crop_w' => round($it['crop']['w'], 4),
                 'crop_h' => round($it['crop']['h'], 4),
+                'params' => Images::paramsJson($it['params'] ?? []),
                 'low_res' => $it['low_res'] ? 1 : 0,
                 'sort' => $i,
                 'created_at' => $now,
@@ -525,7 +529,8 @@ final class Orders
             }
             $map[(int) $p['id']] = Db::insert('order_photos', [
                 'order_id' => $draft['id'], 'file' => $copy, 'orig_name' => $p['orig_name'], 'w_px' => $p['w_px'], 'h_px' => $p['h_px'],
-                'taken_at' => $p['taken_at'], 'sort' => $i, 'created_at' => Clock::sql(),
+                'taken_at' => $p['taken_at'], 'icc' => $p['icc'] ?? null, 'color' => $p['color'] ?? 'srgb', 'faces' => $p['faces'] ?? null,
+                'sort' => $i, 'created_at' => Clock::sql(),
             ]);
         }
         $enabled = [];
@@ -553,7 +558,7 @@ final class Orders
             'photo_id' => (int) $it['photo_id'], 'size_id' => (int) $it['size_id'], 'qty' => (int) $it['qty'],
             'addons' => array_map(fn ($a) => (int) $a['id'], self::itemAddons($it)), 'fit' => $it['fit_mode'],
             'crop' => ['x' => (float) $it['crop_x'], 'y' => (float) $it['crop_y'], 'w' => (float) $it['crop_w'], 'h' => (float) $it['crop_h']],
-        ], self::items($orderId));
+        ] + Images::params($it['params'] ?? null), self::items($orderId));
     }
 
     /** Ảnh gốc và tệp in được xoá sau 7 ngày; bản nháp bỏ dở bị xoá sau 1 ngày. */
