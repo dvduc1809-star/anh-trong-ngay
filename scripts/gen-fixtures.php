@@ -10,6 +10,7 @@ require $root . '/src/Images.php';
 require $root . '/src/Settings.php';
 require $root . '/src/IdPhoto.php';
 require $root . '/src/Seed.php';
+require $root . '/src/Design.php';
 use App\Images;
 use App\Pricing;
 $catalog = ['sizes' => ['1' => ['price' => 3000, 'tiers' => []], '3' => ['price' => 5000, 'tiers' => [[20, 4500], [50, 4000]]], '4' => ['price' => 10000, 'tiers' => [[10, 9000]]]], 'addons' => ['1' => ['price' => 2000], '2' => ['price' => 3500]]];
@@ -88,5 +89,37 @@ foreach ([[3024, 4032], [4032, 3024], [1200, 1600], [640, 480]] as [$iw, $ih]) {
         ]];
     }
 }
-file_put_contents($root . '/tests/fixtures/geometry.json', json_encode(['_note' => 'Ca mẫu hình học dùng chung cho App\\Images, App\\IdPhoto (PHP) và public/assets/js/geometry.js, idgeo.js. Sinh lại: php scripts/gen-fixtures.php', 'cases' => $g, 'lines' => $lines, 'id_photo' => $ids], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n");
+// Giai đoạn 7: polaroid / collage / sticker (App\Design ↔ designgeo.js) — bố cục lấy từ Seed::LAYOUTS
+$design = ['cells' => [], 'paper' => [], 'frames' => [], 'round' => []];
+$k = 0;
+foreach (App\Seed::LAYOUTS as [, , $cells]) {
+    foreach ([[100, 150], [150, 100], [210, 297], [130, 180]] as [$W, $H]) {
+        foreach ([0, 1.5, 5] as $gap) {
+            $band = $k++ % 2 ? App\Design::collageBand($W, $H) : 0.0;
+            $design['cells'][] = ['cells' => $cells, 'size' => [$W, $H], 'gap' => $gap, 'band' => $band, 'out' => App\Design::cellRects($cells, $W, $H, $gap, $band)];
+        }
+    }
+}
+foreach (['polaroid', 'collage', 'sticker'] as $type) {
+    foreach ([[88, 107], [50, 70], [100, 150], [30, 30]] as [$w, $h]) {
+        foreach ([false, true] as $land) {
+            $design['paper'][] = ['type' => $type, 'size' => [$w, $h], 'land' => $land, 'out' => App\Design::paper($type, $w, $h, ['land' => $land])];
+        }
+    }
+}
+foreach ([[30, 30], [50, 70], [79, 79], [46, 62], [123.5, 87.25]] as [$w, $h]) {
+    $design['round'][] = ['size' => [$w, $h], 'out' => App\Design::roundRadius($w, $h)];
+}
+$k = 0;
+foreach ([[4032, 3024], [3024, 4032], [1600, 1600], [900, 600]] as [$iw, $ih]) {
+    foreach ([[79, 79], [46, 62], [43.5, 64.25], [50, 70], [70, 50]] as [$fw, $fh]) {
+        $faces = $faceSets[$k % count($faceSets)];
+        $crop = [null, ['x' => 5, 'y' => 0, 'w' => 60, 'h' => 80], ['x' => 0, 'y' => 0, 'w' => 100, 'h' => 100]][$k % 3];
+        $k++;
+        $f = App\Design::frame(['w_px' => $iw, 'h_px' => $ih, 'faces' => json_encode($faces)], $fw, $fh, $crop, true);
+        $design['frames'][] = ['img' => [$iw, $ih], 'frame' => [$fw, $fh], 'faces' => $faces, 'crop_in' => $crop,
+            'out' => ['crop' => array_map(fn ($v) => round($v, 6), $f['crop']), 'dpi' => round($f['dpi'], 4), 'low' => $f['low']]];
+    }
+}
+file_put_contents($root . '/tests/fixtures/geometry.json', json_encode(['_note' => 'Ca mẫu hình học dùng chung cho App\\Images, App\\IdPhoto, App\\Design (PHP) và public/assets/js/geometry.js, idgeo.js, designgeo.js. Sinh lại: php scripts/gen-fixtures.php', 'cases' => $g, 'lines' => $lines, 'id_photo' => $ids, 'design' => $design], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n");
 echo "Đã ghi tests/fixtures/pricing.json và tests/fixtures/geometry.json\n";

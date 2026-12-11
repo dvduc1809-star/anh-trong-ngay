@@ -28,6 +28,7 @@ final class AdminCatalog
             'title' => 'Sản phẩm & giá', 'nav' => 'catalog',
             'types' => Catalog::productTypes(), 'sizes' => Catalog::sizes(null, false), 'media' => Catalog::media(),
             'addons' => Catalog::addons(false), 'defaultSize' => Settings::int('default_size_id'),
+            'layouts' => \App\Design::layouts(false), 'stickerShapes' => \App\Design::stickerShapes(),
         ]);
     }
 
@@ -75,6 +76,12 @@ final class AdminCatalog
             $list[] = [$min, $p];
         }
         return $list;
+    }
+
+    /** Tên 4 ngôn ngữ khác (dùng chung với AdminDesign). @return array<string,string> */
+    public static function namesOf(mixed $in): array
+    {
+        return self::names($in);
     }
 
     /** @return array<string,string> */
@@ -143,6 +150,8 @@ final class AdminCatalog
                     }
                     $mid = (int) ($row['media'] ?? 1);
                     $type = (string) ($row['type'] ?? 'print');
+                    // mẫu ảnh thẻ và kiểu polaroid có thông số riêng — sửa ở khối của chúng
+                    $type = in_array($type, [IdPhoto::TYPE, 'polaroid'], true) ? 'print' : $type;
                     $save[$sid] = [
                         'name' => $name, 'names' => self::names($row['names'] ?? []), 'w' => min($w, $h), 'h' => max($w, $h), 'price' => $price,
                         'tiers' => $tiers, 'media' => in_array($mid, $media, true) ? $mid : 1, 'type' => in_array($type, $types, true) ? $type : 'print',
@@ -163,7 +172,7 @@ final class AdminCatalog
                             ]);
                         } else {
                             Db::run(
-                                'UPDATE sizes SET product_type = ?, name = ?, names = ?, w_mm = ?, h_mm = ?, media_id = ?, price = ?, enabled = ?, sort = ? WHERE id = ?',
+                                'UPDATE sizes SET product_type = ?, name = ?, names = ?, w_mm = ?, h_mm = ?, media_id = ?, price = ?, enabled = ?, sort = ? WHERE id = ? AND product_type NOT IN (\'id_photo\', \'polaroid\')',
                                 [$r['type'], $r['name'], $names, $r['w'], $r['h'], $r['media'], $r['price'], $r['enabled'], $r['sort'], (int) $sid]
                             );
                         }
@@ -184,6 +193,15 @@ final class AdminCatalog
                 break;
             case 'id_presets':
                 $errors = self::saveIdPresets((array) ($_POST['idp'] ?? []));
+                break;
+            case 'polaroids':
+                $errors = AdminDesign::savePolaroids((array) ($_POST['pol'] ?? []));
+                break;
+            case 'layouts':
+                $errors = AdminDesign::saveLayouts((array) ($_POST['lay'] ?? []));
+                break;
+            case 'stickers':
+                $errors = AdminDesign::saveStickers($_POST);
                 break;
             case 'media':
                 $rows = (array) ($_POST['media'] ?? []);

@@ -12,13 +12,13 @@ use PDO;
  */
 final class Seed
 {
-    /** Loại sản phẩm. "print" và "id_photo" bật sẵn; các loại khác bật được khi đã làm xong (Catalog::IMPLEMENTED). */
+    /** Loại sản phẩm (mọi loại đã có luồng đặt từ giai đoạn 7 nên bật sẵn; chủ tiệm tắt được trong Sản phẩm & giá). */
     public const PRODUCT_TYPES = [
         ['print', 'In ảnh', ['en' => 'Photo prints', 'zh' => '照片冲印', 'ru' => 'Печать фото', 'ko' => '사진 인화'], 1, 1],
         ['id_photo', 'Ảnh thẻ', ['en' => 'ID photos', 'zh' => '证件照', 'ru' => 'Фото на документы', 'ko' => '증명사진'], 1, 2],
-        ['polaroid', 'Ảnh kiểu Polaroid', ['en' => 'Polaroid-style prints', 'zh' => '拍立得风格照片', 'ru' => 'Фото в стиле полароид', 'ko' => '폴라로이드 스타일 사진'], 0, 3],
-        ['collage', 'Ghép nhiều ảnh', ['en' => 'Photo collage', 'zh' => '拼贴照片', 'ru' => 'Коллаж', 'ko' => '콜라주'], 0, 4],
-        ['sticker', 'Sticker / decal ảnh', ['en' => 'Photo stickers', 'zh' => '照片贴纸', 'ru' => 'Фотонаклейки', 'ko' => '사진 스티커'], 0, 5],
+        ['polaroid', 'Ảnh kiểu Polaroid', ['en' => 'Polaroid-style prints', 'zh' => '拍立得风格照片', 'ru' => 'Фото в стиле полароид', 'ko' => '폴라로이드 스타일 사진'], 1, 3],
+        ['collage', 'Ghép nhiều ảnh', ['en' => 'Photo collage', 'zh' => '拼贴照片', 'ru' => 'Коллаж', 'ko' => '콜라주'], 1, 4],
+        ['sticker', 'Sticker / decal ảnh', ['en' => 'Photo stickers', 'zh' => '照片贴纸', 'ru' => 'Фотонаклейки', 'ko' => '사진 스티커'], 1, 5],
     ];
 
     public static function defaults(PDO $pdo): void
@@ -35,6 +35,7 @@ final class Seed
             self::translations($pdo);
         }
         self::idPresets($pdo);
+        self::designs($pdo);
     }
 
     /** Tên khu vực giao mặc định (database/seed.sql) bằng 4 ngôn ngữ còn lại. */
@@ -181,6 +182,68 @@ final class Seed
             $st->execute([$name, json_encode($names, JSON_UNESCAPED_UNICODE), $w, $h, json_encode($spec, JSON_UNESCAPED_UNICODE), $price, ++$sort]);
         }
         $pdo->exec("INSERT IGNORE INTO settings (k, v) VALUES ('id_presets_seeded', '1'), ('id_keep_days', '3')");
+    }
+
+    /**
+     * Kiểu polaroid mặc định (SPEC 5): [tên, tên 4 ngôn ngữ, rộng, cao, giá, viền trái/trên/phải/dưới (mm), cỡ chữ (mm), số ký tự tối đa].
+     * "Vuông cổ điển" 88×107 vùng ảnh 79×79; "Mini" 54×86 vùng ảnh 46×62.
+     */
+    public const POLAROIDS = [
+        ['Polaroid vuông cổ điển', ['en' => 'Classic square', 'zh' => '经典方形', 'ru' => 'Классический квадрат', 'ko' => '클래식 정사각'], 88, 107, 15000, [4.5, 6, 4.5, 22], 6.0, 40],
+        ['Polaroid mini', ['en' => 'Mini', 'zh' => '迷你', 'ru' => 'Мини', 'ko' => '미니'], 54, 86, 10000, [4, 6.5, 4, 17.5], 4.5, 28],
+    ];
+
+    /** Khổ collage mặc định (SPEC 6: 10×15, 13×18, 15×21, A4) — [tên, rộng, cao, giá]. */
+    public const COLLAGE_SIZES = [
+        ['Collage 10×15', 100, 150, 15000], ['Collage 13×18', 130, 180, 25000], ['Collage 15×21', 150, 210, 30000], ['Collage A4', 210, 297, 50000],
+    ];
+
+    /** Cỡ sticker mặc định (SPEC 7: 3×3, 4×4, 5×5, 5×7 cm) — [tên, rộng, cao, giá]; in trên Decal A4 (chất liệu 2). */
+    public const STICKER_SIZES = [['Sticker 3×3', 30, 30, 4000], ['Sticker 4×4', 40, 40, 5000], ['Sticker 5×5', 50, 50, 6000], ['Sticker 5×7', 50, 70, 8000]];
+
+    /**
+     * Bố cục collage mặc định (SPEC 6): lưới 2, 3, 4, 6, 9 ô và 4 bố cục không đều. Ô theo % khổ [x, y, rộng, cao].
+     * [tên, tên 4 ngôn ngữ, ô].
+     */
+    public const LAYOUTS = [
+        ['Lưới 2 ô', ['en' => '2 tiles', 'zh' => '2格', 'ru' => '2 фото', 'ko' => '2칸'], [[0, 0, 100, 50], [0, 50, 100, 50]]],
+        ['Lưới 3 ô', ['en' => '3 tiles', 'zh' => '3格', 'ru' => '3 фото', 'ko' => '3칸'], [[0, 0, 100, 33.333], [0, 33.333, 100, 33.334], [0, 66.667, 100, 33.333]]],
+        ['Lưới 4 ô', ['en' => '4 tiles', 'zh' => '4格', 'ru' => '4 фото', 'ko' => '4칸'], [[0, 0, 50, 50], [50, 0, 50, 50], [0, 50, 50, 50], [50, 50, 50, 50]]],
+        ['Lưới 6 ô', ['en' => '6 tiles', 'zh' => '6格', 'ru' => '6 фото', 'ko' => '6칸'], [[0, 0, 50, 33.333], [50, 0, 50, 33.333], [0, 33.333, 50, 33.334], [50, 33.333, 50, 33.334], [0, 66.667, 50, 33.333], [50, 66.667, 50, 33.333]]],
+        ['Lưới 9 ô', ['en' => '9 tiles', 'zh' => '9格', 'ru' => '9 фото', 'ko' => '9칸'], [[0, 0, 33.333, 33.333], [33.333, 0, 33.334, 33.333], [66.667, 0, 33.333, 33.333], [0, 33.333, 33.333, 33.334], [33.333, 33.333, 33.334, 33.334], [66.667, 33.333, 33.333, 33.334], [0, 66.667, 33.333, 33.333], [33.333, 66.667, 33.334, 33.333], [66.667, 66.667, 33.333, 33.333]]],
+        ['1 lớn + 2 nhỏ', ['en' => '1 large + 2 small', 'zh' => '1大2小', 'ru' => '1 большое + 2 малых', 'ko' => '큰 1 + 작은 2'], [[0, 0, 60, 100], [60, 0, 40, 50], [60, 50, 40, 50]]],
+        ['1 lớn + 3 nhỏ', ['en' => '1 large + 3 small', 'zh' => '1大3小', 'ru' => '1 большое + 3 малых', 'ko' => '큰 1 + 작은 3'], [[0, 0, 100, 62], [0, 62, 33.333, 38], [33.333, 62, 33.334, 38], [66.667, 62, 33.333, 38]]],
+        ['2 trên + 3 dưới', ['en' => '2 on top + 3 below', 'zh' => '上2下3', 'ru' => '2 сверху + 3 снизу', 'ko' => '위 2 + 아래 3'], [[0, 0, 50, 55], [50, 0, 50, 55], [0, 55, 33.333, 45], [33.333, 55, 33.334, 45], [66.667, 55, 33.333, 45]]],
+        ['3 nhỏ + 1 lớn', ['en' => '3 small + 1 large', 'zh' => '3小1大', 'ru' => '3 малых + 1 большое', 'ko' => '작은 3 + 큰 1'], [[0, 0, 38, 33.333], [0, 33.333, 38, 33.334], [0, 66.667, 38, 33.333], [38, 0, 62, 100]]],
+    ];
+
+    /** Polaroid, collage, sticker mặc định (giai đoạn 7). Chỉ nạp một lần (cài đặt design_seeded). */
+    public static function designs(PDO $pdo): void
+    {
+        if (!Schema::hasTable($pdo, 'layouts') || !Schema::hasColumn($pdo, 'sizes', 'spec')) {
+            return;
+        }
+        if ((int) $pdo->query("SELECT COUNT(*) FROM settings WHERE k = 'design_seeded'")->fetchColumn() > 0) {
+            return;
+        }
+        $sort = (int) $pdo->query('SELECT COALESCE(MAX(sort), 0) FROM sizes')->fetchColumn();
+        $st = $pdo->prepare('INSERT INTO sizes (product_type, name, names, w_mm, h_mm, media_id, spec, price, enabled, sort) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)');
+        foreach (self::POLAROIDS as [$name, $names, $w, $h, $price, $border, $font, $max]) {
+            $spec = ['border' => $border, 'color' => '#ffffff', 'text' => '#333333', 'font' => 'hand', 'fonts' => ['hand', 'sans', 'serif'], 'font_mm' => $font, 'max_chars' => $max];
+            $st->execute(['polaroid', $name, json_encode($names, JSON_UNESCAPED_UNICODE), $w, $h, 1, json_encode($spec), $price, ++$sort]);
+        }
+        $tr = fn (string $vi, array $words): string => (string) json_encode(array_map(fn ($w) => $w . ' ' . trim(strstr($vi, ' ') ?: ''), $words), JSON_UNESCAPED_UNICODE);
+        foreach (self::COLLAGE_SIZES as [$name, $w, $h, $price]) {
+            $st->execute(['collage', $name, $tr($name, ['en' => 'Collage', 'zh' => '拼贴', 'ru' => 'Коллаж', 'ko' => '콜라주']), $w, $h, 1, null, $price, ++$sort]);
+        }
+        foreach (self::STICKER_SIZES as [$name, $w, $h, $price]) {
+            $st->execute(['sticker', $name, $tr($name, ['en' => 'Sticker', 'zh' => '贴纸', 'ru' => 'Наклейка', 'ko' => '스티커']), $w, $h, 2, null, $price, ++$sort]);
+        }
+        $lt = $pdo->prepare('INSERT INTO layouts (name, names, cells, enabled, sort) VALUES (?, ?, ?, 1, ?)');
+        foreach (self::LAYOUTS as $i => [$name, $names, $cells]) {
+            $lt->execute([$name, json_encode($names, JSON_UNESCAPED_UNICODE), json_encode($cells), $i + 1]);
+        }
+        $pdo->exec("INSERT IGNORE INTO settings (k, v) VALUES ('design_seeded', '1'), ('sticker_shapes', 'rect,rounded,circle')");
     }
 
     public static function round500(float $v): int

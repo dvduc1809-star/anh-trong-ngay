@@ -131,7 +131,11 @@ final class Orders
         return (int) $o['total'] - ((int) $o['paid_amount'] - (int) $o['refunded_amount']);
     }
 
-    public static function addPhoto(array $order, array $stored, string $origName, ?string $takenAt = null, ?string $faces = null): array
+    /**
+     * Ảnh khách tải lên. $kind: 'photo' (ảnh in thường, hiện ở lưới ảnh) | 'part' (ảnh dùng trong polaroid / collage / sticker,
+     * không hiện ở lưới ảnh in thường — giai đoạn 7).
+     */
+    public static function addPhoto(array $order, array $stored, string $origName, ?string $takenAt = null, ?string $faces = null, string $kind = 'photo'): array
     {
         if ($order['status'] !== 'draft') {
             Images::delete($stored['file']);
@@ -144,6 +148,7 @@ final class Orders
         }
         $id = Db::insert('order_photos', [
             'order_id' => $order['id'],
+            'kind' => $kind === 'part' ? 'part' : 'photo',
             'file' => $stored['file'],
             'orig_name' => mb_substr($origName !== '' ? $origName : 'anh.jpg', 0, 200),
             'w_px' => $stored['w'],
@@ -327,7 +332,7 @@ final class Orders
             $errors['slot'] = 'unavailable';
         }
         // Giữ thứ tự lỗi giống v1 để giao diện cuộn tới ô lỗi đầu tiên
-        $orderKeys = ['size', 'lines', 'photos', 'method', 'zone', 'address', 'slot', 'name', 'phone', 'email', 'contact', 'note', 'coupon', 'pay'];
+        $orderKeys = ['size', 'design', 'lines', 'photos', 'method', 'zone', 'address', 'slot', 'name', 'phone', 'email', 'contact', 'note', 'coupon', 'pay'];
         uksort($errors, fn ($a, $b) => array_search($a, $orderKeys, true) <=> array_search($b, $orderKeys, true));
         if ($errors) {
             return ['order' => $order, 'errors' => $errors];
@@ -353,12 +358,7 @@ final class Orders
             }
             self::writeItems((int) $order['id'], $items, $p['lines']);
             // Ảnh không nằm trong dòng nào bị bỏ khỏi đơn (giữ ảnh gốc của ảnh thẻ đang dùng: chủ tiệm cần để đối chiếu / chỉnh lại)
-            $used = array_flip(array_map(fn ($it) => (int) $it['photo']['id'], $items));
-            foreach ($items as $it) {
-                if (!empty($it['photo']['src_id'])) {
-                    $used[(int) $it['photo']['src_id']] = true;
-                }
-            }
+            $used = Cart::usedPhotoIds($items);
             foreach ($photos as $pid => $ph) {
                 if (!isset($used[$pid])) {
                     Db::run('DELETE FROM order_photos WHERE id = ?', [$pid]);
@@ -438,7 +438,11 @@ final class Orders
                 'crop_y' => round($it['crop']['y'], 4),
                 'crop_w' => round($it['crop']['w'], 4),
                 'crop_h' => round($it['crop']['h'], 4),
-                'params' => $it['size']['product_type'] === IdPhoto::TYPE ? null : Images::paramsJson($it['params'] ?? []),
+                'params' => match (true) {
+                    $it['size']['product_type'] === IdPhoto::TYPE => null,
+                    Design::is((string) $it['size']['product_type']) => Design::paramsJson($it['params'] ?? []),
+                    default => Images::paramsJson($it['params'] ?? []),
+                },
                 'low_res' => $it['low_res'] ? 1 : 0,
                 'sort' => $i,
                 'created_at' => $now,
@@ -655,6 +659,17 @@ final class Orders
                 continue;
             }
             $row = $it;
+            if (($it['product_type'] ?? '') === 'collage') {
+                // ô collage trỏ tới bản sao ảnh; thiếu ảnh của ô nào thì bỏ cả dòng
+                $p = Design::params($it['params']);
+                foreach ($p['cells'] ?? [] as $k => $c) {
+                    if (!isset($map[(int) ($c['p'] ?? 0)])) {
+                        continue 2;
+                    }
+                    $p['cells'][$k]['p'] = $map[(int) $c['p']];
+                }
+                $row['params'] = Design::paramsJson($p);
+            }
             unset($row['id']);
             $row['order_id'] = $draft['id'];
             $row['photo_id'] = $map[(int) $it['photo_id']];
@@ -668,10 +683,27 @@ final class Orders
     public static function draftLines(int $orderId): array
     {
         return array_map(fn ($it) => [
-            'photo_id' => (int) $it['photo_id'], 'size_id' => (int) $it['size_id'], 'qty' => (int) $it['qty'],
+            'photo_id' => (int) $it['photo_id'], 'size_id' => (int) $it['size_id'], 'qty' => (int) $it['qty'], 'type' => (string) $it['product_type'],
             'addons' => array_map(fn ($a) => (int) $a['id'], self::itemAddons($it)), 'fit' => $it['fit_mode'],
             'crop' => ['x' => (float) $it['crop_x'], 'y' => (float) $it['crop_y'], 'w' => (float) $it['crop_w'], 'h' => (float) $it['crop_h']],
-        ] + Images::params($it['params'] ?? null), self::items($orderId));
+        ] + (Design::is((string) $it['product_type']) ? ['params' => self::designClientParams($it)] : Images::params($it['params'] ?? null)), self::items($orderId));
+    }
+
+    /** Tham số dòng thiết kế gửi lại trang đặt (bỏ phần server tự thêm: thông số thẻ, ô bố cục). */
+    public static function designClientParams(array $it): array
+    {
+        $p = Design::params($it['params'] ?? null);
+        unset($p['card']);
+        if (isset($p['cells']) && is_array($p['cells'])) {
+            $p['cells'] = array_map(fn ($c) => ['p' => (int) ($c['p'] ?? 0), 'c' => $c['c'] ?? null], $p['cells']);
+        }
+        return $p;
+    }
+
+    /** Tham số chỉnh của dòng đã lưu, theo đúng định dạng khách gửi (dùng khi chủ tiệm sửa đơn). */
+    public static function lineParams(array $it): array
+    {
+        return Design::is((string) $it['product_type']) ? self::designClientParams($it) : Images::params($it['params'] ?? null);
     }
 
     /** Ảnh gốc và tệp in được xoá sau 7 ngày; bản nháp bỏ dở bị xoá sau 1 ngày. */

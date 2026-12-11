@@ -11,8 +11,15 @@ Trình duyệt (public/assets/fonts/ + public/assets/css/fonts.css), lấy woff2
 Máy chủ (resources/fonts/, dùng cho biên nhận PDF và các bản in có chữ), cắt gọn bằng fontTools:
   - text-sans.ttf / text-sans-bold.ttf: Noto Sans Regular/Bold — Latin, tiếng Việt, Cyrillic, dấu câu, ₫
   - text-cjk.otf: Noto Sans CJK SC Regular — Hán giản thể GB2312 (6.763 chữ), Hangul đủ 11.172 âm tiết, kana, dấu câu CJK
+  - caption-serif.ttf: Noto Serif Regular — chú thích polaroid / collage kiểu "cổ điển" (Latin, tiếng Việt, Cyrillic)
+  - caption-hand.ttf: Pangolin Regular (Google Fonts, OFL) — chú thích kiểu "viết tay" (Latin, tiếng Việt, Cyrillic)
+  Chữ Trung/Hàn trong chú thích luôn vẽ bằng text-cjk.otf (TextRender tự đổi phông theo bảng chữ).
 
-Cần: npm, python3 -m pip install fonttools brotli, apt install fonts-noto-core fonts-noto-cjk.
+Trình duyệt, cho khung xem trước chú thích (giai đoạn 7): public/assets/fonts/caption-{sans,serif,hand}.woff2 — cùng bộ chữ với
+bản máy chủ, chỉ tải khi khách mở công cụ polaroid / collage.
+
+Cần: npm, python3 -m pip install fonttools brotli, apt install fonts-noto-core fonts-noto-cjk,
+và Pangolin-Regular.ttf + OFL.txt từ https://github.com/google/fonts/tree/main/ofl/pangolin (đặt trong thư mục tạm).
 Chạy: python3 scripts/dev/build-fonts.py [thư mục tạm]
 """
 import json
@@ -52,6 +59,16 @@ def fetch():
         os.makedirs(dest)
         with tarfile.open(os.path.join(TMP, out)) as t:
             t.extractall(dest)
+
+
+def captions_web():
+    """Phông xem trước chú thích (woff2), dựng từ chính bản máy chủ để chữ trên màn hình giống bản in."""
+    for name, src in (('sans', 'text-sans.ttf'), ('serif', 'caption-serif.ttf'), ('hand', 'caption-hand.ttf')):
+        f = TTFont(os.path.join(RES, src))
+        f.flavor = 'woff2'
+        f.save(os.path.join(WEB, f'caption-{name}.woff2'))
+    for lic in ('LICENSE-Noto.txt', 'LICENSE-Pangolin.txt'):
+        shutil.copy(os.path.join(RES, lic), os.path.join(WEB, lic))
 
 
 def web():
@@ -114,8 +131,11 @@ def server():
     coll = TTCollection('/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc')
     sc = next(f for f in coll.fonts if 'SC' in f['name'].getDebugName(1))
     cut(sc, CJK, os.path.join(RES, 'text-cjk.otf'))
+    cut(TTFont(noto + 'NotoSerif-Regular.ttf'), LATIN, os.path.join(RES, 'caption-serif.ttf'))
+    cut(TTFont(os.path.join(TMP, 'Pangolin-Regular.ttf')), LATIN, os.path.join(RES, 'caption-hand.ttf'))
+    shutil.copy(os.path.join(TMP, 'OFL-pangolin.txt'), os.path.join(RES, 'LICENSE-Pangolin.txt'))
     with open(os.path.join(RES, 'LICENSE-Noto.txt'), 'w') as f:
-        f.write('Noto Sans, Noto Sans CJK — Copyright Google LLC / Adobe. SIL Open Font License 1.1.\n'
+        f.write('Noto Sans, Noto Serif, Noto Sans CJK — Copyright Google LLC / Adobe. SIL Open Font License 1.1.\n'
                 'https://openfontlicense.org — bản cắt gọn (subset) dựng bởi scripts/dev/build-fonts.py.\n')
 
 
@@ -123,6 +143,7 @@ if __name__ == '__main__':
     fetch()
     web()
     server()
+    captions_web()
     for d in (WEB, RES):
         total = sum(os.path.getsize(os.path.join(d, f)) for f in os.listdir(d))
         print(f'{d}: {len(os.listdir(d))} tệp, {total // 1024} KB')

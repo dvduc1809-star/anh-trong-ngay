@@ -8,6 +8,7 @@ import { detectFaces, warm as warmFaces } from './faces.js';
 import { quote as localQuote, nextTier } from './pricing.js';
 import { readTakenAt } from './exif.js';
 import { signature, sameImage } from './phash.js';
+import { createDesigns } from './designs.js';
 
 const app = document.getElementById('app');
 if (app) start();
@@ -59,6 +60,14 @@ function start() {
   (B.idAddons || []).forEach((a) => {
     if (ADDON[a.id]) ADDON[a.id].sizes = ADDON[a.id].sizes.concat(a.sizes.filter((x) => ADDON[a.id].sizes.indexOf(x) === -1));
     else { ADDON[a.id] = Object.assign({}, a); CAT.addons[a.id] = { price: a.price }; }
+  });
+  // Polaroid, collage, sticker (giai đoạn 7): khổ tính giá như khổ in; tuỳ chọn thêm áp dụng cho khổ của loại đó
+  (B.design || []).forEach((d) => {
+    d.sizes.forEach((s) => { CAT.sizes[s.id] = { price: s.price, tiers: s.tiers }; });
+    (d.addons || []).forEach((a) => {
+      if (ADDON[a.id]) ADDON[a.id].sizes = ADDON[a.id].sizes.concat(a.sizes.filter((x) => ADDON[a.id].sizes.indexOf(x) === -1));
+      else { ADDON[a.id] = Object.assign({}, a); CAT.addons[a.id] = { price: a.price }; }
+    });
   });
   const defaultSizeId = SIZE[B.defaultSize] ? B.defaultSize : (B.sizes[0] ? B.sizes[0].id : null);
   const applies = (aid, sid) => !!ADDON[aid] && ADDON[aid].sizes.indexOf(sid) !== -1;
@@ -124,7 +133,8 @@ function start() {
   }
   const idItems = () => S.ids.filter((x) => x.id && PRESET[x.preset]);
   const pricingLines = () => allLines().map(({ l }) => ({ size_id: l.sizeId, qty: l.qty, addon_ids: l.addons }))
-    .concat(idItems().map((x) => ({ size_id: x.preset, qty: x.qty, addon_ids: x.addons })));
+    .concat(idItems().map((x) => ({ size_id: x.preset, qty: x.qty, addon_ids: x.addons })))
+    .concat(D ? D.pricingLines() : []);
   function zoneFee() {
     if (S.method !== 'ship') return null;
     const z = B.zones.find((x) => x.id === S.zoneId);
@@ -151,6 +161,7 @@ function start() {
         draft: S.draft, def: S.def, method: S.method, zoneId: S.zoneId, coupon: S.coupon,
         photos: S.photos.filter((p) => p.id).map((p) => ({ id: p.id, lines: p.lines.map((l) => ({ sizeId: l.sizeId, qty: l.qty, fit: l.fit, addons: l.addons, crop: l.crop, rotate: l.rotate, landscape: l.landscape, filter: l.filter, border: l.border, date: l.date })) })),
         ids: S.ids.filter((x) => x.id).map((x) => ({ id: x.id, qty: x.qty, addons: x.addons })),
+        designs: D ? D.serialize() : [],
         name: $('name').value, phone: $('phone').value, address: $('address').value, note: $('note').value,
         email: $('email').value, app: $('contactApp').value, appId: $('contactId').value, pay: S.pay,
       }));
@@ -177,6 +188,40 @@ function start() {
       return S.draft;
     }, (e) => { draftP = null; throw e; });
     return draftP;
+  }
+
+  /* ---------- polaroid / collage / sticker (giai đoạn 7) ---------- */
+  let D = null;
+  /** Tải một ảnh dùng trong polaroid / collage / sticker (kind=part). Trả về thông tin ảnh để vẽ và tính khung cắt. */
+  function uploadPart(file, onProgress) {
+    if (!/^image\//.test(file.type) && !isHeic(file)) return Promise.reject(new Error(T('d_upload_err')));
+    if (B.smartCrop) warmFaces();
+    return Promise.all([prepare(file), readTakenAt(file)]).then(([r, taken]) => ensureDraft().then(() => new Promise((resolve, reject) => {
+      const x = new XMLHttpRequest(), fd = new FormData();
+      fd.append('photo', r.blob, (file.name || 'anh').replace(/\.(heic|heif|png|webp)$/i, '') + (/\.jpe?g$/i.test(file.name || '') ? '' : '.jpg'));
+      fd.append('kind', 'part');
+      if (taken) fd.append('taken_at', taken);
+      if (r.faces && r.faces.length) fd.append('faces', JSON.stringify(r.faces));
+      x.open('POST', '/api/drafts/' + S.draft.track + '/photos');
+      x.setRequestHeader('X-Draft-Token', S.draft.token);
+      x.setRequestHeader('Accept', 'application/json');
+      x.timeout = 120000;
+      x.upload.onprogress = (e) => { if (e.lengthComputable && onProgress) onProgress(Math.round(e.loaded / e.total * 100)); };
+      x.onload = () => {
+        let j = {};
+        try { j = JSON.parse(x.responseText); } catch (e) { /* không phải JSON */ }
+        if (x.status === 201 && j.ok) {
+          resolve({ id: j.photo.id, w: j.photo.w, h: j.photo.h, faces: j.photo.faces || [], taken: j.photo.taken || taken || null,
+            thumb: r.thumb, src: URL.createObjectURL(r.blob) });
+          return;
+        }
+        const e = new Error(j.error === 'too_many_photos' ? T('err_too_many', { n: B.maxPhotos }) : x.status === 429 ? T('err_rate') : T('d_upload_err'));
+        e.fatal = j.error === 'too_many_photos' || x.status === 429 || x.status === 404 || x.status === 409;
+        reject(e);
+      };
+      x.onerror = x.ontimeout = () => reject(new Error(T('err_network')));
+      x.send(fd);
+    })));
   }
 
   /* ---------- xử lý ảnh trên máy khách ---------- */
@@ -490,7 +535,8 @@ function start() {
   /* ---------- thanh tóm tắt ---------- */
   function sizeCounts(qtyBySize) {
     return B.sizes.filter((s) => qtyBySize[s.id]).map((s) => T('size_count', { n: qtyBySize[s.id], size: s.name }))
-      .concat((B.idPresets || []).filter((p) => qtyBySize[p.id]).map((p) => T('id_set_count', { n: qtyBySize[p.id], name: p.name }))).join(' · ');
+      .concat((B.idPresets || []).filter((p) => qtyBySize[p.id]).map((p) => T('id_set_count', { n: qtyBySize[p.id], name: p.name })))
+      .concat(D ? D.sizeCounts(qtyBySize) : []).join(' · ');
   }
   function serverFresh() { return S.q && S.q.v === S.qv && !S.q.stale; }
   function renderBar() {
@@ -563,7 +609,9 @@ function start() {
         '<button type="button" data-cinc aria-label="' + esc(T('more')) + '">' + ICON.plus + '</button></span>' +
         '<b class="mono" data-testid="line-total">' + vnd(total) + '</b></span>' +
         '<button type="button" class="icon-btn" data-cdel aria-label="' + esc(T('id_remove')) + '">' + ICON.x + '</button></div>';
-    })).join('') || '<p class="hint">' + esc(T('cart_empty')) + '</p>';
+    })).join('') + D.cartRows(priced, rows.length + idItems().length);
+    if (!$('cart').innerHTML) $('cart').innerHTML = '<p class="hint">' + esc(T('cart_empty')) + '</p>';
+    D.paintCart($('cart'));
   }
   function renderCoupon() {
     const c = serverFresh() || (S.q && S.q.coupon && S.q.coupon.code === S.coupon) ? S.q.coupon : null;
@@ -612,6 +660,8 @@ function start() {
       }
       j.v = v;
       S.q = j;
+      // sản phẩm thiết kế không còn hợp lệ (vd chú thích có ký tự không in được, kiểu đã bị tắt)
+      if (j.errors && j.errors.design) inlineErr('formErr', D.errorText(j.errors.design));
       const sheetsChanged = j.sheets !== S.sheets;
       S.sheets = Math.max(1, j.sheets || 1);
       renderCart(); renderBar(); renderCoupon();
@@ -620,13 +670,18 @@ function start() {
   }
   function submitLines() {
     return allLines().map(({ p, l }) => submitLine(p, l))
-      .concat(idItems().map((x) => ({ photo_id: x.id, size_id: x.preset, qty: x.qty, addons: x.addons })));
+      .concat(idItems().map((x) => ({ photo_id: x.id, size_id: x.preset, qty: x.qty, addons: x.addons })))
+      .concat(D.submitLines());
   }
   function submitLine(p, l) {
     return { photo_id: p.id, size_id: l.sizeId, qty: l.qty, addons: l.addons, fit: l.fit, crop: l.fit === 'fill' ? lineCrop(p, l) : null,
       rotate: l.rotate, landscape: l.landscape, filter: l.filter, border: l.border, date: !!(l.date && p.taken) };
   }
   function cartChanged() { renderCart(); renderBar(); scheduleQuote(); save(); }
+  D = createDesigns({
+    B, T, esc, vnd, num, ICON, api, ensureDraft, uploadPart, draft: () => S.draft, nextKey: () => ++keySeq,
+    onChange: () => { if (S.step === 2) cartChanged(); else { renderBar(); save(); } },
+  });
 
   /* ---------- bước 2: nhận ảnh ---------- */
   function renderMethods() {
@@ -778,6 +833,7 @@ function start() {
         if (f.contact) fieldErr('fApp', T('err_contact'));
         if (f.pay) { inlineErr('errPay', payReasonText(f.pay)); $('payBox').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
         if (f.size) inlineErr('formErr', T('err_size'));
+        if (f.design) inlineErr('formErr', D.errorText(f.design));
         if (f.photos || f.lines) inlineErr('formErr', T('err_photos'));
         if (f.coupon) {
           S.q = Object.assign({}, S.q || {}, { coupon: { code: S.coupon, ok: false, reason: f.coupon, need: 0 }, stale: true });
@@ -1117,6 +1173,8 @@ function start() {
   $('cart').addEventListener('click', (e) => {
     const row = e.target.closest('.crow');
     if (!row) return;
+    const dr = D.cartClick(row, e);
+    if (dr) { if (dr === 'changed') cartChanged(); return; }
     if (row.hasAttribute('data-ik')) {
       const x = S.ids.find((i) => i.key === +row.getAttribute('data-ik'));
       if (!x) return;
@@ -1313,6 +1371,7 @@ function start() {
         return { key: ++keySeq, id: x.id, src: x.src, preset: x.preset, bg: x.bg, mode: x.mode, t: x.t, pts: x.pts, feather: x.feather, checks: x.checks,
           thumb: x.thumb, name: x.name, qty: Math.min(99, Math.max(1, m.qty | 0 || 1)), addons: (m.addons || []).filter((a) => ADDON[a] && ADDON[a].sizes.indexOf(x.preset) !== -1) };
       });
+      D.restore(j.parts || [], saved && saved.designs, j.lines);
       renderPhotos(); renderIds(); renderBar(); save();
     }, () => { /* mạng lỗi: giữ nguyên */ });
   }
@@ -1348,6 +1407,12 @@ function start() {
     if (saved.pay === 'cash' && B.cash) S.pay = 'cash';
     $('address').value = saved.address || ''; $('note').value = saved.note || '';
     loadDraft(saved);
+  }
+  D.mount($('designPanels'));
+  const dHash = location.hash.slice(1);
+  if (D.types.some((d) => d.code === dHash)) {
+    history.replaceState(null, '', location.pathname);
+    setTimeout(() => D.open(dHash, null), 0);
   }
   if (location.hash === '#anh-the' && B.idPresets && B.idPresets.length) {
     history.replaceState(null, '', location.pathname);

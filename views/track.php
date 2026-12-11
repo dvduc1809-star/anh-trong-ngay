@@ -22,6 +22,11 @@ $sizeName = function (array $it): string {
     $s = Catalog::size((int) $it['size_id']);
     return $s ? Catalog::name($s) : (string) $it['size_name'];
 };
+// chú thích polaroid / collage của khách (giai đoạn 7)
+$captionOf = function (array $it): string {
+    $c = (string) (\App\Design::params($it['params'] ?? null)['caption'] ?? '');
+    return $c !== '' ? ' · “' . $c . '”' : '';
+};
 $addonRows = [];
 foreach (Catalog::addons(false) as $a) {
     $addonRows[(int) $a['id']] = $a;
@@ -32,7 +37,7 @@ ob_start(); ?>
       <?php foreach ($items as $it): $p = $photos[(int) $it['photo_id']] ?? null; $ad = $addonNames($it); ?>
         <div class="it">
           <?php if ($p && $p['file'] !== ''): ?><img src="/api/thumb/<?= h($o['track_token']) ?>/<?= (int) $p['id'] ?>" alt="" loading="lazy"><?php else: ?><span class="noimg" aria-hidden="true"></span><?php endif; ?>
-          <span class="t"><b><?= h($sizeName($it)) ?> × <?= (int) $it['qty'] ?></b><small><?= h($it['product_type'] === 'id_photo' ? t('track.id_line', ['n' => (int) $it['pieces']]) : t($it['fit_mode'] === 'fit' ? 'track.fit' : 'track.fill')) ?><?= $ad ? ' · ' . h(implode(', ', $ad)) : '' ?></small></span>
+          <span class="t"><b><?= h($sizeName($it)) ?> × <?= (int) $it['qty'] ?></b><small><?= h($it['product_type'] === 'id_photo' ? t('track.id_line', ['n' => (int) $it['pieces']]) : (\App\Design::is((string) $it['product_type']) ? match ($it['product_type']) { 'polaroid' => t('track.d_polaroid'), 'collage' => t('track.d_collage'), default => t('track.d_sticker') } . $captionOf($it) : t($it['fit_mode'] === 'fit' ? 'track.fit' : 'track.fill'))) ?><?= $ad ? ' · ' . h(implode(', ', $ad)) : '' ?></small></span>
           <span class="mono"><?= vnd($it['line_total']) ?></span>
         </div>
       <?php endforeach; ?>

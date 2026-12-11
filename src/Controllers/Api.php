@@ -73,7 +73,8 @@ final class Api
         $all = Orders::photos((int) $o['id']);
         $photos = array_map(fn ($p) => self::photoJson($p, $track), array_values(array_filter($all, fn ($p) => ($p['kind'] ?? 'photo') === 'photo')));
         $ids = array_map(fn ($p) => self::idJson($p, $track), array_values(array_filter($all, fn ($p) => $p['kind'] === \App\IdPhoto::KIND_OUT)));
-        Http::json(['ok' => true, 'submitted' => false, 'photos' => $photos, 'ids' => $ids, 'lines' => Orders::draftLines((int) $o['id'])]);
+        $parts = array_map(fn ($p) => self::photoJson($p, $track), array_values(array_filter($all, fn ($p) => $p['kind'] === 'part')));
+        Http::json(['ok' => true, 'submitted' => false, 'photos' => $photos, 'ids' => $ids, 'parts' => $parts, 'lines' => Orders::draftLines((int) $o['id'])]);
     }
 
     public static function upload(string $track): never
@@ -99,7 +100,8 @@ final class Api
         $taken = Images::normalizeTakenAt((string) ($_POST['taken_at'] ?? '')) ?? $stored['taken_at'];
         // Khuôn mặt phát hiện trong trình duyệt (cắt thông minh, SPEC 3.3); server kiểm và chuẩn hoá
         $faces = Settings::get('smart_crop') === '1' ? Images::sanitizeFaces((string) ($_POST['faces'] ?? '')) : null;
-        $p = Orders::addPhoto($o, $stored, (string) ($f['name'] ?? ''), $taken, $faces);
+        // kind=part: ảnh dùng trong polaroid / collage / sticker (không hiện ở lưới ảnh in thường)
+        $p = Orders::addPhoto($o, $stored, (string) ($f['name'] ?? ''), $taken, $faces, ($_POST['kind'] ?? '') === 'part' ? 'part' : 'photo');
         Http::json(['ok' => true, 'photo' => self::photoJson($p, $track)], 201);
     }
 
@@ -206,6 +208,19 @@ final class Api
         header('Cache-Control: private, max-age=600');
         readfile($path);
         exit;
+    }
+
+    /**
+     * Kiểm chú thích (SPEC 5): ký tự phông chữ đã chọn không vẽ được — báo khách trước khi đặt. Cần khoá bản nháp.
+     */
+    public static function captionCheck(string $track): never
+    {
+        RateLimit::guard('caption:' . Http::ip(), 600, 600);
+        self::draft($track);
+        $in = Http::jsonBody();
+        $font = in_array($in['font'] ?? null, \App\TextRender::FACES, true) ? (string) $in['font'] : 'sans';
+        $text = mb_substr((string) (is_scalar($in['text'] ?? null) ? $in['text'] : ''), 0, 200);
+        Http::json(['ok' => true, 'missing' => \App\TextRender::missing($text, $font)]);
     }
 
     public static function quote(string $track): never

@@ -29,13 +29,19 @@ final class PrintPack
         $photoNo = [];
         foreach ($items as $i => $it) {
             $p = $photos[(int) $it['photo_id']] ?? null;
-            if ($p === null || $p['file'] === '' || Images::path('uploads', $p['file']) === null) {
+            foreach (Design::photoIds($it) as $pid) {
+                $q = $photos[$pid] ?? null;
+                if ($q === null || $q['file'] === '' || Images::path('uploads', $q['file']) === null) {
+                    throw new HttpException(410, 'photos_deleted');
+                }
+            }
+            if ($p === null) {
                 throw new HttpException(410, 'photos_deleted');
             }
             $photoNo[(int) $p['id']] ??= count($photoNo) + 1;
             $print = Config::storage('print') . '/' . (int) $order['id'] . '/' . (int) $it['id'] . '.jpg';
             if (!is_file($print)) {
-                $print = Images::renderPrint($p, $it);
+                $print = Images::renderPrint($p, $it, $photos);
             }
             $n = str_pad((string) $photoNo[(int) $p['id']], 2, '0', STR_PAD_LEFT);
             $size = self::slug((string) $it['size_name']);
@@ -58,7 +64,8 @@ final class PrintPack
             $lines[] = sprintf(
                 'Ảnh %s · %s · %s · %s%s — %s%s',
                 $n, $it['size_name'], $isId ? sprintf('%d bộ × %d = %d tấm', (int) $it['qty'], (int) $it['pieces'], $qty) : $qty . ' tấm',
-                $isId ? 'ảnh thẻ (đã xử lý)' : ($it['fit_mode'] === 'fit' ? 'giữ trọn (viền trắng)' : 'in tràn'),
+                $isId ? 'ảnh thẻ (đã xử lý)' : (Design::is((string) $it['product_type']) ? self::designLabel($it)
+                    : ($it['fit_mode'] === 'fit' ? 'giữ trọn (viền trắng)' : 'in tràn')),
                 $addons ? ' · ' . mb_strtoupper(implode(', ', $addons)) : '', $p['orig_name'], $it['low_res'] ? '  (ẢNH NHỎ, CÓ THỂ MỜ)' : ''
             );
         }
@@ -115,5 +122,12 @@ final class PrintPack
     public static function slug(string $s): string
     {
         return str_replace(['×', ' '], ['x', ''], $s);
+    }
+
+    /** Mô tả dòng polaroid / collage / sticker trong PHIEU-IN.txt. */
+    private static function designLabel(array $it): string
+    {
+        $kind = ['polaroid' => 'polaroid', 'collage' => 'collage', 'sticker' => 'sticker trên decal'][(string) $it['product_type']] ?? '';
+        return $kind . ' (' . Design::describe($it) . ')';
     }
 }
