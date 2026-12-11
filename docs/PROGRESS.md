@@ -37,7 +37,7 @@ Mỗi phiên chat làm một giai đoạn (xem mục 5 của chỉ dẫn project
 - `php scripts/check-i18n.php`: OK, 2 ngôn ngữ × 250 khoá.
 - `npx playwright test`: **99 đạt**, 21 bỏ qua (chụp màn hình; test chạy một lần) ở 5 cỡ màn hình — mới: `e2e/print.spec.js` (tờ in, tải PDF, đánh dấu đã in, in lại bằng bàn phím; máy in, canh chỉnh, kiểm lỗi).
 - PHPStan 2.1.17 tại chỗ: mã mới không lỗi.
-- CI GitHub Actions: xem PR #3.
+- CI GitHub Actions (PR #3, commit 9addc3b): **xanh toàn bộ** — PHP 8.1/8.4/8.5 + MariaDB/MySQL 8 (có cài pdfinfo, pdftoppm, qpdf), PHPStan 2.4, khoá dịch, audit, Playwright 5 cỡ màn hình, gói phát hành.
 
 ### Lưu ý cho phiên sau
 - **PR #2 (giai đoạn 2) và PR #3 (giai đoạn 3) chưa merge** — lệnh merge tự động bị bước kiểm tra an toàn của phiên làm việc chặn. PR #3 mở vào nhánh `feat/stage-2-order-model`. Chủ dự án: trên GitHub bấm "Squash and merge" PR #2 trước, rồi PR #3 (nếu GitHub không tự đổi đích của PR #3 sang `main` thì bấm Edit cạnh tiêu đề PR để đổi). Phiên sau: nếu `main` chưa có giai đoạn 3 thì tạo nhánh giai đoạn 4 từ `feat/stage-3-imposition` và mở PR vào nhánh đó.
