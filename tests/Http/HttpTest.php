@@ -18,12 +18,13 @@ test('các trang chính trả 200, có header bảo mật', function () {
     eq(405, req('GET', '/api/drafts')['status']);
 });
 
-test('T17 · trang tiếng Anh không sót chữ tiếng Việt (trừ tên riêng)', function () {
-    $data = [Settings::get('shop_name'), Settings::get('shop_address')];
-    foreach (Settings::zones() as $z) {
-        $data[] = $z['name'];
+test('T17 · trang tiếng Anh, Trung, Nga, Hàn không sót chữ tiếng Việt (trừ tên riêng, tên ngôn ngữ)', function () {
+    $data = array_merge([Settings::get('shop_name'), Settings::get('shop_address')], array_values(App\I18n::NAMES));
+    $paths = [];
+    foreach (['en', 'zh', 'ru', 'ko'] as $l) {
+        array_push($paths, "/?lang=$l", "/dat-in?lang=$l", "/chinh-sach-rieng-tu?lang=$l");
     }
-    foreach (['/?lang=en', '/dat-in?lang=en'] as $p) {
+    foreach ($paths as $p) {
         $html = req('GET', $p)['body'];
         $html = preg_replace('#<noscript>.*?</noscript>#s', '', $html);
         $text = html_entity_decode(strip_tags(preg_replace('#<(script|style)[^>]*>.*?</\1>#s', '', $html)));
@@ -41,7 +42,7 @@ test('trọn luồng: đặt → trang thanh toán → webhook → đã nhận t
     [$tr] = http_order();
     $page = req('GET', "/don/$tr");
     eq(200, $page['status']);
-    ok(str_contains($page['body'], '10.000đ'), 'tổng tiền 2 tấm × 5.000');
+    ok(str_contains($page['body'], "10.000\u{a0}₫"), 'tổng tiền 2 tấm × 5.000');
     ok(str_contains($page['body'], 'data-payload="000201'), 'có mã VietQR');
     ok(str_contains($page['body'], 'IA0001'), 'có nội dung chuyển khoản');
     eq('pending', req('GET', "/api/orders/$tr")['json']['status']);

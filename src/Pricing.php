@@ -149,8 +149,9 @@ final class Pricing
         return $best;
     }
 
+    /** Tiền VND, mọi ngôn ngữ cùng một kiểu "1.500.000 ₫" (SPEC 11). $lang giữ cho tương thích, không dùng. */
     public static function vnd(int $n, string $lang = 'vi'): string
     {
-        return $lang === 'vi' ? number_format($n, 0, ',', '.') . 'đ' : number_format($n, 0, '.', ',') . '₫';
+        return I18n::vnd($n);
     }
 }

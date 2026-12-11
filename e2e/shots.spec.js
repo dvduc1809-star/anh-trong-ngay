@@ -62,3 +62,26 @@ test('shots', async ({ page, request }, info) => {
   await snap('17-admin-sheets');
   await page.goto('/'); await snap('15-home-myorders');
 });
+
+// Giai đoạn 5: các trang khách ở 5 ngôn ngữ (SPEC 17: ảnh chụp 375 và 1366 × 5 ngôn ngữ)
+test('shots-lang', async ({ page }, info) => {
+  const tests = path.join(__dirname, '..', 'tests');
+  execFileSync('php', [path.join(tests, 'e2e-reset.php')]);
+  execFileSync('php', [path.join(tests, 'e2e-i18n.php'), 'set', 'cash_enabled=1']);
+  const track = String(execFileSync('php', [path.join(tests, 'e2e-i18n.php'), 'paid'])).trim().split(' ')[1];
+  const p = info.project.name;
+  for (const l of ['vi', 'en', 'zh', 'ru', 'ko']) {
+    const snap = (n) => page.screenshot({ path: `${OUT}/${p}-${l}-${n}.png`, fullPage: true });
+    await page.goto('/?lang=' + l); await snap('1-home');
+    await page.goto('/dat-in?lang=' + l); await expect(page.locator('#app[data-ready]')).toHaveCount(1);
+    await page.setInputFiles('#file', [FX('land.jpg')]);
+    await expect(page.locator('.ph .overlay')).toHaveCount(0, { timeout: 30000 });
+    await page.getByTestId('next').click();
+    await page.getByTestId('pickup').click();
+    await page.getByTestId('pay-cash').click();
+    await snap('2-order-step2');
+    await page.goto('/don/' + track + '?lang=' + l); await snap('3-track');
+    await page.goto('/don/' + track + '/bien-nhan?lang=' + l); await snap('4-receipt');
+    await page.goto('/chinh-sach-rieng-tu?lang=' + l); await snap('5-privacy');
+  }
+});

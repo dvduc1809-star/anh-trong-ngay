@@ -9,7 +9,7 @@ use App\Settings;
 <meta name="robots" content="noindex,nofollow">
 <title><?= h($title ?? 'Quản lý') ?> · <?= h(Settings::get('shop_name')) ?></title>
 <link rel="icon" href="<?= asset('img/icon.svg') ?>" type="image/svg+xml">
-<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600&family=Be+Vietnam+Pro:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="<?= asset('css/fonts.css') ?>">
 <link rel="stylesheet" href="<?= asset('css/app.css') ?>">
 </head>
 <body>

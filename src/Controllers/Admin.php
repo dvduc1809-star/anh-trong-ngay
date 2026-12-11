@@ -64,7 +64,7 @@ final class Admin
     }
 
     /** Trạng thái được tải file in. */
-    public const PRINTABLE = ['paid', 'printing', 'printed', 'ready', 'shipping', 'done', 'review'];
+    public const PRINTABLE = ['pending_cash', 'paid', 'printing', 'printed', 'ready', 'shipping', 'done', 'review'];
 
     public static function flash(?string $msg = null, string $kind = 'ok'): ?array
     {
@@ -212,6 +212,22 @@ final class Admin
                 $note = $to === 'paid' ? 'Admin xác nhận đã nhận tiền' : null;
                 Orders::transition((int) $id, $to, $user, $note, $to === 'paid' ? ['review_note' => null] : []);
                 self::flash('Đơn ' . Orders::displayCode($o['code']) . ': ' . self::STATUS_LABEL[$to]);
+            } elseif ($action === 'cash_collect') {
+                \App\Cash::collect((int) $id, $user);
+                self::flash('Đơn ' . Orders::displayCode($o['code']) . ': đã nhận tiền mặt, hoàn tất.');
+            } elseif ($action === 'cash_release') {
+                if ($o['status'] !== 'pending_cash') {
+                    throw new HttpException(409, 'bad_transition');
+                }
+                \App\Cash::release((int) $id);
+                self::flash('Đơn ' . Orders::displayCode($o['code']) . ': đã xếp tạo file in.');
+            } elseif ($action === 'no_show') {
+                if (!\App\Cash::noShowDue($o, Clock::now(), Settings::int('cash_noshow_hours'))) {
+                    self::flash('Chưa quá ' . Settings::int('cash_noshow_hours') . ' giờ sau giờ hẹn, chưa đánh dấu "Không tới nhận" được.', 'err');
+                    Http::redirect($back);
+                }
+                \App\Cash::noShow((int) $id, $user);
+                self::flash('Đơn ' . Orders::displayCode($o['code']) . ': khách không tới nhận — đã huỷ và tắt trả tiền mặt cho số này.');
             } elseif ($action === 'cancel') {
                 $reason = trim((string) ($_POST['reason'] ?? ''));
                 if ($reason === '') {
@@ -358,6 +374,7 @@ final class Admin
             'title' => 'Cài đặt', 'nav' => 'settings', 's' => Settings::all(),
             'zones' => Settings::zones(false), 'special' => Db::all('SELECT * FROM special_days WHERE day >= ? ORDER BY day', [Clock::now()->format('Y-m-d')]),
             'webhookUrl' => \App\Config::baseUrl() . '/api/webhook/sepay',
+            'cashBlocks' => \App\Cash::blocks(),
             'checks' => \App\SystemCheck::run(),
         ]);
     }
@@ -399,7 +416,14 @@ final class Admin
                         $errors[] = 'Tên khu vực không được trống.';
                     }
                     if ($fee !== null) {
-                        $updates[(int) $zid] = [$name, $fee, !empty($row['enabled']) ? 1 : 0];
+                        $names = [];
+                        foreach (AdminCatalog::LANGS as $l => $_) {
+                            $v = mb_substr(trim((string) ($row['names'][$l] ?? '')), 0, 120);
+                            if ($v !== '') {
+                                $names[$l] = $v;
+                            }
+                        }
+                        $updates[(int) $zid] = [$name, $fee, !empty($row['enabled']) ? 1 : 0, $names ? json_encode($names, JSON_UNESCAPED_UNICODE) : null];
                     }
                 }
                 $free = $money((string) ($_POST['free_ship_from'] ?? '0'));
@@ -407,8 +431,8 @@ final class Admin
                 $newFee = trim((string) ($_POST['new_fee'] ?? ''));
                 $nf = $newName !== '' ? $money($newFee) : null;
                 if (!$errors) {
-                    foreach ($updates as $zid => [$n, $f, $en]) {
-                        Db::run('UPDATE zones SET name = ?, fee = ?, enabled = ? WHERE id = ?', [$n, $f, $en, $zid]);
+                    foreach ($updates as $zid => [$n, $f, $en, $nm]) {
+                        Db::run('UPDATE zones SET name = ?, names = ?, fee = ?, enabled = ? WHERE id = ?', [$n, $nm, $f, $en, $zid]);
                     }
                     Settings::set('free_ship_from', (string) $free);
                     if ($newName !== '' && $nf !== null) {
@@ -525,6 +549,34 @@ final class Admin
             case 'quality':
                 Settings::set('smart_crop', ($_POST['smart_crop'] ?? '') === '1' ? '1' : '0');
                 Settings::set('sharpen', ($_POST['sharpen'] ?? '') === '1' ? '1' : '0');
+                break;
+            case 'cash':
+                // Trả tiền mặt (SPEC 3.8): chỉ chủ tiệm
+                Auth::requireOwner();
+                if (($_POST['unblock'] ?? '') !== '') {
+                    \App\Cash::unblock((string) $_POST['unblock']);
+                    break;
+                }
+                $max = $money((string) ($_POST['cash_max_total'] ?? ''));
+                $policy = (string) ($_POST['cash_print_policy'] ?? '');
+                $before = (int) ($_POST['cash_print_before_min'] ?? -1);
+                $noshow = (int) ($_POST['cash_noshow_hours'] ?? -1);
+                if (!in_array($policy, \App\Cash::POLICIES, true)) {
+                    $errors[] = 'Chọn cách in đơn tiền mặt.';
+                }
+                if ($before < 0 || $before > 1440) {
+                    $errors[] = 'Số phút in trước giờ hẹn phải từ 0 đến 1440.';
+                }
+                if ($noshow < 1 || $noshow > 72) {
+                    $errors[] = 'Số giờ chờ khách tới nhận phải từ 1 đến 72.';
+                }
+                if (!$errors && $max !== null) {
+                    Settings::set('cash_enabled', ($_POST['cash_enabled'] ?? '') === '1' ? '1' : '0');
+                    Settings::set('cash_max_total', (string) $max);
+                    Settings::set('cash_print_policy', $policy);
+                    Settings::set('cash_print_before_min', (string) $before);
+                    Settings::set('cash_noshow_hours', (string) $noshow);
+                }
                 break;
             case 'notify':
                 Settings::set('telegram_token', $str('telegram_token', 100));

@@ -107,17 +107,38 @@ final class Catalog
         return array_values(array_filter(array_map('trim', explode(',', $s)), fn ($x) => $x !== ''));
     }
 
-    /** Tên theo ngôn ngữ: cột names (JSON) nếu có, không thì tên tiếng Việt. */
+    /**
+     * Tên theo ngôn ngữ: cột names (JSON). Thiếu bản dịch của ngôn ngữ đó thì dùng tiếng Anh (khách nước ngoài
+     * đọc được hơn), cuối cùng là tên tiếng Việt.
+     */
     public static function name(array $row, ?string $lang = null): string
     {
         $lang ??= I18n::lang();
         if ($lang !== 'vi' && !empty($row['names'])) {
             $names = json_decode((string) $row['names'], true);
-            if (is_array($names) && isset($names[$lang]) && trim((string) $names[$lang]) !== '') {
-                return (string) $names[$lang];
+            foreach ([$lang, 'en'] as $l) {
+                if (is_array($names) && isset($names[$l]) && trim((string) $names[$l]) !== '') {
+                    return (string) $names[$l];
+                }
             }
         }
         return (string) $row['name'];
+    }
+
+    /** Mô tả loại sản phẩm theo ngôn ngữ (cột product_types.descs, JSON gồm cả 'vi'). */
+    public static function desc(array $row, ?string $lang = null): string
+    {
+        $lang ??= I18n::lang();
+        $d = json_decode((string) ($row['descs'] ?? ''), true);
+        if (!is_array($d)) {
+            return '';
+        }
+        foreach ([$lang, 'en', 'vi'] as $l) {
+            if (isset($d[$l]) && trim((string) $d[$l]) !== '') {
+                return (string) $d[$l];
+            }
+        }
+        return '';
     }
 
     /** Khổ mặc định cho ảnh mới (cài đặt default_size_id; khổ đó tắt thì lấy khổ đầu tiên đang bật). */

@@ -42,7 +42,7 @@ final class PrintFiles
         return $r === true;
     }
 
-    public const BUILDABLE = ['paid', 'printing', 'printed', 'ready', 'shipping', 'done', 'review'];
+    public const BUILDABLE = ['pending_cash', 'paid', 'printing', 'printed', 'ready', 'shipping', 'done', 'review'];
 
     public static function markError(int $orderId, string $msg): void
     {

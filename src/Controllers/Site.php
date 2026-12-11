@@ -3,8 +3,10 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Cash;
 use App\Catalog;
 use App\Clock;
+use App\Contact;
 use App\Http;
 use App\HttpException;
 use App\I18n;
@@ -12,7 +14,9 @@ use App\Images;
 use App\Orders;
 use App\Phone;
 use App\RateLimit;
+use App\Receipt;
 use App\Schedule;
+use App\Seo;
 use App\Settings;
 use App\View;
 use App\VietQR;
@@ -28,8 +32,16 @@ final class Site
                 $lam = $a;
             }
         }
+        $printType = null;
+        foreach (Catalog::productTypes() as $t) {
+            if ($t['code'] === 'print') {
+                $printType = $t;
+            }
+        }
         View::send('home', [
-            'title' => Settings::get('shop_name'),
+            'title' => Settings::get('shop_name') . ' · ' . t('home.title'),
+            'schema' => true,
+            'printDesc' => $printType ? Catalog::desc($printType, $lang) : '',
             'sizes' => Catalog::sizes('print'),
             'laminate' => $lam,
             'lookupError' => $_GET['tra-cuu'] ?? null,
@@ -43,7 +55,7 @@ final class Site
     {
         $lang = I18n::detect();
         $cat = Catalog::forClient($lang);
-        $zones = array_map(fn ($z) => ['id' => (int) $z['id'], 'name' => $z['name'], 'fee' => (int) $z['fee']], Settings::zones());
+        $zones = array_map(fn ($z) => ['id' => (int) $z['id'], 'name' => Catalog::name($z, $lang), 'fee' => (int) $z['fee']], Settings::zones());
         View::send('order', [
             'title' => t('order.title') . ' · ' . Settings::get('shop_name'),
             'notice' => Schedule::todayNotice(),
@@ -65,6 +77,10 @@ final class Site
                 'maxEdge' => Images::maxEdge(),
                 // Cắt thông minh (SPEC 3.3): bật trong admin và đã có model MediaPipe tự host
                 'smartCrop' => Settings::get('smart_crop') === '1' && Images::faceModelReady(),
+                // Trả tiền mặt khi nhận tại tiệm (SPEC 3.8); số điện thoại bị chặn chỉ biết khi gửi đơn
+                'cash' => Cash::enabled() ? ['max' => Cash::maxTotal()] : null,
+                'bank' => Settings::bankReady(),
+                'apps' => Contact::APPS,
                 'i18n' => I18n::jsDict(),
             ],
         ]);
@@ -94,6 +110,8 @@ final class Site
         }
         View::send('track', [
             'title' => Orders::displayCode($o['code']) . ' · ' . Settings::get('shop_name'),
+            'noindex' => true,
+            'receipt' => Receipt::available($o),
             'o' => $o,
             'items' => Orders::items((int) $o['id']),
             'photos' => Orders::photosById((int) $o['id']),
@@ -163,5 +181,63 @@ final class Site
             }
         }
         Http::redirect('/dat-in#nhap=' . $d['track_token'] . '.' . $d['draft_token']);
+    }
+
+    /** Biên nhận in được (SPEC 3.8), theo ngôn ngữ của đơn (đổi bằng ?lang=). */
+    public static function receipt(string $token): never
+    {
+        $o = self::paidOrder($token);
+        $lang = Receipt::lang($o);
+        I18n::use($lang);
+        View::send('receipt', ['title' => t('rc.title') . ' ' . Orders::displayCode($o['code']), 'd' => Receipt::data($o, $lang), 'o' => $o], 200, null);
+    }
+
+    public static function receiptPdf(string $token): never
+    {
+        $o = self::paidOrder($token);
+        RateLimit::guard('receipt:' . Http::ip(), 60, 3600);
+        $pdf = Receipt::pdf($o, Receipt::lang($o));
+        header('Content-Type: application/pdf');
+        header('Content-Disposition: attachment; filename="bien-nhan-' . preg_replace('/[^A-Za-z0-9]/', '', (string) $o['code']) . '.pdf"');
+        header('Content-Length: ' . strlen($pdf));
+        header('Cache-Control: no-store');
+        echo $pdf;
+        exit;
+    }
+
+    private static function paidOrder(string $token): array
+    {
+        $o = Orders::byTrack($token);
+        if ($o === null || $o['status'] === 'draft' || !Receipt::available($o)) {
+            throw new HttpException(404, 'not_found');
+        }
+        return $o;
+    }
+
+    /** Chính sách quyền riêng tư (bản nháp 5 ngôn ngữ — SPEC 14; chủ tiệm cho luật sư rà trước khi chạy thật). */
+    public static function privacy(): never
+    {
+        I18n::detect();
+        View::send('privacy', [
+            'title' => t('legal.privacy') . ' · ' . Settings::get('shop_name'),
+            'description' => t('legal.privacy_lede'),
+            'keepDays' => 7,
+        ]);
+    }
+
+    public static function sitemap(): never
+    {
+        header('Content-Type: application/xml; charset=utf-8');
+        header('Cache-Control: public, max-age=3600');
+        echo Seo::sitemap();
+        exit;
+    }
+
+    public static function robots(): never
+    {
+        header('Content-Type: text/plain; charset=utf-8');
+        header('Cache-Control: public, max-age=3600');
+        echo Seo::robots();
+        exit;
     }
 }

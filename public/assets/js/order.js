@@ -25,9 +25,18 @@ function start() {
   };
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const VI = B.lang === 'vi';
-  const num = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, VI ? '.' : ',');
-  const vnd = (n) => num(n) + (VI ? 'đ' : '₫');
+  // Tiền luôn kiểu Việt Nam "1.500.000 ₫" ở mọi ngôn ngữ (SPEC 11, khớp I18n::vnd)
+  const num = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  const vnd = (n) => (n < 0 ? '−' : '') + num(Math.abs(n)) + '\u00a0₫';
+  const WD = (I.fmt_wd || '').split(','), MON = (I.fmt_mon || '').split(',');
+  // Ngày theo mẫu từ điển (khớp I18n::date): {wd} {d} {m} {dd} {mm} {mon} {y}
+  const fmtDate = (iso, pattern) => {
+    const [y, m, d] = iso.split('-').map(Number);
+    const wd = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+    return String(I['fmt_' + pattern] || '{d}/{m}').replace(/\{(wd|dd|mm|d|m|mon|y)\}/g, (_, k) => ({
+      wd: WD[wd] || '', dd: String(d).padStart(2, '0'), mm: String(m).padStart(2, '0'), d: String(d), m: String(m), mon: MON[m - 1] || '', y: String(y),
+    }[k]));
+  };
   const ICON = {
     x: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
     minus: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12h14"/></svg>',
@@ -52,7 +61,7 @@ function start() {
     step: 1, photos: [], selecting: false, selected: new Set(),
     def: { sizeId: defaultSizeId, fit: 'fill', addons: [] },
     method: null, zoneId: null, slot: null, slots: [], day: null, draft: null, busy: false,
-    coupon: '', q: null, qv: 0, sheets: 1,
+    coupon: '', q: null, qv: 0, sheets: 1, pay: B.bank === false && B.cash ? 'cash' : 'bank',
   };
   let keySeq = 0;
 
@@ -125,6 +134,7 @@ function start() {
           draft: S.draft, def: S.def, method: S.method, zoneId: S.zoneId, coupon: S.coupon,
           photos: S.photos.filter((p) => p.id).map((p) => ({ id: p.id, lines: p.lines.map((l) => ({ sizeId: l.sizeId, qty: l.qty, fit: l.fit, addons: l.addons, crop: l.crop, rotate: l.rotate, landscape: l.landscape, filter: l.filter, border: l.border, date: l.date })) })),
           name: $('name').value, phone: $('phone').value, address: $('address').value, note: $('note').value,
+          email: $('email').value, app: $('contactApp').value, appId: $('contactId').value, pay: S.pay,
         }));
       } catch (e) { /* bộ nhớ đầy hoặc chế độ riêng tư */ }
     }, 200);
@@ -485,8 +495,9 @@ function start() {
       $('barLines').innerHTML = rows;
       $('barCount').hidden = true;
       $('barTotal').textContent = vnd(total);
-      $('nextLabel').textContent = T('pay') + ' · ' + vnd(total);
+      $('nextLabel').textContent = T(S.pay === 'cash' ? 'place_order' : 'pay') + ' · ' + vnd(total);
       $('next').disabled = S.busy;
+      renderPay(total);
     } else {
       $('barLines').hidden = true;
       $('barCount').hidden = false;
@@ -599,8 +610,7 @@ function start() {
   function dayLabel(slot) {
     if (slot.day === 0) return T('today');
     if (slot.day === 1) return T('tomorrow');
-    const d = slot.date.split('-');
-    return d[2] + '/' + d[1];
+    return fmtDate(slot.date, 'daymonth');
   }
   function loadSlots() {
     $('slots').innerHTML = '';
@@ -622,8 +632,47 @@ function start() {
     }).join('');
     $('slots').innerHTML = S.slots.filter((s) => s.date === S.day).map((s) =>
       '<button type="button" class="slot" data-slot="' + esc(s.value) + '" aria-pressed="' + (s.value === S.slot) + '" aria-label="' + esc(dayLabel(s) + ' ' + s.time) + '">' + esc(s.time) + '</button>').join('');
-    $('slotNote').textContent = S.slots.length ? T('cutoff_note', { t: B.cutoff }) : T('no_slots');
+    $('slotNote').textContent = S.slots.length ? T('cutoff_note', { t: B.cutoff }) + (B.lang !== 'vi' ? ' (' + T('vn_time') + ')' : '') : T('no_slots');
   }
+
+  /* ---------- trả tiền mặt (SPEC 3.8) ---------- */
+  // Lý do không được trả tiền mặt (khớp Cash::check; số điện thoại bị chặn chỉ server biết)
+  function cashReason(total) {
+    if (!B.cash) return 'disabled';
+    if (S.method !== 'pickup') return 'method';
+    if (total > B.cash.max) return 'over_max';
+    return null;
+  }
+  function renderPay(total) {
+    const box = $('payBox');
+    if (!box) return;
+    box.hidden = !B.cash;
+    if (!B.cash) { S.pay = 'bank'; return; }
+    const why = cashReason(total);
+    if (why && S.pay === 'cash' && B.bank !== false) S.pay = 'bank';
+    $('payBank').hidden = B.bank === false;
+    $('payBank').setAttribute('aria-checked', S.pay === 'bank');
+    $('payCash').setAttribute('aria-checked', S.pay === 'cash');
+    $('payCash').setAttribute('aria-disabled', why ? 'true' : 'false');
+    $('payCash').classList.toggle('off', !!why);
+    $('payCashSub').textContent = why === 'method' ? T('cash_only_pickup') : why === 'over_max' ? T('cash_over_max', { max: vnd(B.cash.max) }) : T('pay_cash_sub');
+  }
+  function payReasonText(r) {
+    return r === 'blocked' ? T('cash_blocked') : r === 'over_max' ? T('cash_over_max', { max: vnd(B.cash ? B.cash.max : 0) }) : r === 'method' ? T('cash_only_pickup') : T('cash_unavailable');
+  }
+
+  /* ---------- liên hệ: ứng dụng liên lạc (SPEC 3.7) ---------- */
+  // Thứ tự gợi ý theo ngôn ngữ: ứng dụng phổ biến nhất của nhóm khách đó lên đầu
+  const APP_ORDER = { vi: ['zalo', 'whatsapp', 'telegram', 'viber'], zh: ['wechat', 'whatsapp', 'telegram', 'line'], ko: ['kakao', 'line', 'whatsapp', 'telegram'], ru: ['telegram', 'whatsapp', 'viber'], en: ['whatsapp', 'telegram', 'line', 'viber'] };
+  function renderApps() {
+    const sel = $('contactApp');
+    if (!sel || sel.options.length > 1) return;
+    const apps = B.apps || {};
+    const first = APP_ORDER[B.lang] || [];
+    const codes = first.filter((c) => apps[c]).concat(Object.keys(apps).filter((c) => first.indexOf(c) === -1));
+    codes.forEach((c) => { const o = document.createElement('option'); o.value = c; o.textContent = apps[c]; sel.appendChild(o); });
+  }
+  function syncAppId() { $('contactId').disabled = !$('contactApp').value; }
 
   /* ---------- kiểm tra & gửi đơn ---------- */
   const PHONE_VN = /^0[2-9]\d{8}$/, PHONE_INT = /^\+[1-9]\d{6,14}$/;
@@ -643,8 +692,8 @@ function start() {
   }
   function inlineErr(id, msg) { const e = $(id); e.textContent = msg || ''; e.hidden = !msg; }
   function clearErrors() {
-    ['fName', 'fPhone', 'fAddress', 'fNote'].forEach((f) => fieldErr(f, ''));
-    ['errMethod', 'errZone', 'errSlot', 'formErr'].forEach((e) => inlineErr(e, ''));
+    ['fName', 'fPhone', 'fAddress', 'fNote', 'fEmail', 'fApp'].forEach((f) => fieldErr(f, ''));
+    ['errMethod', 'errZone', 'errSlot', 'formErr', 'errPay'].forEach((e) => inlineErr(e, ''));
   }
   function validate() {
     clearErrors();
@@ -659,6 +708,12 @@ function start() {
     if (!S.slot) bad($('slots'), () => inlineErr('errSlot', S.slots.length ? T('err_slot') : T('no_slots')));
     if ($('name').value.trim().length < 2) bad($('name'), () => fieldErr('fName', T('err_name')));
     if (!normPhone($('phone').value)) bad($('phone'), () => fieldErr('fPhone', T('err_phone')));
+    const em = $('email').value.trim();
+    if (em && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) bad($('email'), () => fieldErr('fEmail', T('err_email')));
+    if (S.pay === 'cash' && B.cash) {
+      const why = cashReason(S.q && serverFresh() ? S.q.total : lq().total);
+      if (why) bad($('payCash'), () => inlineErr('errPay', payReasonText(why)));
+    }
     if (first) { first.scrollIntoView({ behavior: 'smooth', block: 'center' }); if (first.focus) first.focus({ preventScroll: true }); }
     return ok;
   }
@@ -671,6 +726,8 @@ function start() {
       lines: submitLines(), coupon: S.coupon,
       method: S.method, zone_id: S.zoneId, address: $('address').value.trim(), slot: S.slot,
       name: $('name').value.trim(), phone: $('phone').value.trim(), note: $('note').value.trim(),
+      email: $('email').value.trim(), contact_app: $('contactApp').value, contact_id: $('contactApp').value ? $('contactId').value.trim() : '',
+      pay: S.pay, lang: B.lang,
     };
     api('POST', '/api/drafts/' + S.draft.track + '/submit', body).then((j) => {
       if (j.ok) { clearSaved(); window.location.href = '/don/' + j.track; return; }
@@ -684,6 +741,9 @@ function start() {
         if (f.zone) inlineErr('errZone', T('err_zone'));
         if (f.method) inlineErr('errMethod', T('err_method'));
         if (f.note) fieldErr('fNote', T('err_note'));
+        if (f.email) fieldErr('fEmail', T('err_email'));
+        if (f.contact) fieldErr('fApp', T('err_contact'));
+        if (f.pay) { inlineErr('errPay', payReasonText(f.pay)); $('payBox').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
         if (f.size) inlineErr('formErr', T('err_size'));
         if (f.photos || f.lines) inlineErr('formErr', T('err_photos'));
         if (f.coupon) {
@@ -1047,6 +1107,15 @@ function start() {
   $('couponDel').addEventListener('click', () => { $('coupon').value = ''; applyCoupon(); });
   $('mPickup').addEventListener('click', () => { S.method = 'pickup'; inlineErr('errMethod', ''); renderMethods(); renderBar(); scheduleQuote(); save(); });
   $('mShip').addEventListener('click', () => { S.method = 'ship'; inlineErr('errMethod', ''); renderMethods(); renderBar(); scheduleQuote(); save(); });
+  $('payBank').addEventListener('click', () => { S.pay = 'bank'; inlineErr('errPay', ''); renderBar(); save(); });
+  $('payCash').addEventListener('click', () => {
+    const why = cashReason(S.q && serverFresh() ? S.q.total : lq().total);
+    if (why) { inlineErr('errPay', payReasonText(why)); return; }
+    S.pay = 'cash'; inlineErr('errPay', ''); renderBar(); save();
+  });
+  $('contactApp').addEventListener('change', () => { syncAppId(); if ($('contactApp').value) $('contactId').focus(); save(); });
+  ['email', 'contactId'].forEach((id) => $(id).addEventListener('input', save));
+  renderApps();
   $('zones').addEventListener('click', (e) => {
     const b = e.target.closest('[data-zone]');
     if (!b) return;
@@ -1123,6 +1192,11 @@ function start() {
     S.coupon = saved.coupon || '';
     $('coupon').value = S.coupon;
     $('name').value = saved.name || ''; $('phone').value = saved.phone || '';
+    $('email').value = saved.email || '';
+    renderApps();
+    if (saved.app && B.apps && B.apps[saved.app]) { $('contactApp').value = saved.app; $('contactId').value = saved.appId || ''; }
+    syncAppId();
+    if (saved.pay === 'cash' && B.cash) S.pay = 'cash';
     $('address').value = saved.address || ''; $('note').value = saved.note || '';
     loadDraft(saved);
   }

@@ -23,11 +23,20 @@ Các mục dưới đây cần thông tin thật của anh. Code đã có chỗ 
 | **Canh chỉnh máy in**: tải trang canh chỉnh, in thường 100%, đo A, B, C, D bằng thước, nhập vào | Admin › Máy in › Canh chỉnh | 3 |
 | Lệnh cron chạy **mỗi phút** nếu hosting cho phép (hàng đợi tạo file in làm ~50 giây mỗi lượt) | cPanel › Cron Jobs | 3 |
 | Thông số các mẫu ảnh thẻ (kiểm lại theo quy định hiện hành) | Admin › Sản phẩm (giai đoạn 6) | 6 |
+| **Trả tiền mặt khi nhận** (mặc định TẮT): bật/tắt, tổng đơn tối đa, in ngay hay chỉ in trước giờ hẹn X phút, số giờ chờ trước khi được bấm "Không tới nhận" | Admin › Cài đặt › Trả tiền mặt (chỉ chủ tiệm) | 5 |
+| Điện thoại tiệm (hiện trên biên nhận và dữ liệu Google) | Admin › Cài đặt › Thông tin tiệm | 5 |
+| Tên khu vực giao bằng 4 ngôn ngữ (đã điền sẵn cho 3 khu vực mặc định; khu vực mới cần điền) | Admin › Cài đặt › Phí giao › "Tên ở 4 ngôn ngữ khác" | 5 |
+| **Nhờ người bản xứ đọc lại bản dịch** Trung / Nga / Hàn / Anh (danh sách ưu tiên trong `docs/I18N.md`) | Sửa trong `src/lang/<mã>.php` | 5 |
+| **Rà trang Chính sách quyền riêng tư** (bản nháp 5 ngôn ngữ, khoá `legal.*`) với người có chuyên môn | `src/lang/*.php` | 5 |
 | Bản PHP và loại CSDL (MariaDB hay MySQL) của gói hosting AZDIGI | Báo lại để chỉnh CI cho khớp (DECISIONS D-006) | 1 |
 
 ## 2. Nên hỏi kế toán / luật sư trước khi mở bán online
 
 (Bổ sung ở giai đoạn 14. Chỉ liệt kê câu hỏi, không kết luận pháp lý.)
+
+- Biên nhận ghi "Biên nhận, không phải hoá đơn GTGT" có đủ cho khách lẻ không; khi nào tiệm bắt buộc xuất hoá đơn điện tử, cho khách nước ngoài thì sao?
+- Nhận tiền mặt và chuyển khoản cùng lúc: cách ghi sổ, đối chiếu doanh thu.
+- Nội dung trang Chính sách quyền riêng tư (thời gian giữ ảnh, chia sẻ với ngân hàng/dịch vụ nhắn tin) đã đủ theo quy định bảo vệ dữ liệu cá nhân hiện hành chưa.
 
 ## 3. Việc còn lại
 
@@ -37,7 +46,10 @@ Các mục dưới đây cần thông tin thật của anh. Code đã có chỗ 
 - Giai đoạn 3: dải nhãn tờ in ghi chữ không dấu (DECISIONS D-024).
 - Giai đoạn 4: cắt thông minh chỉ chạy khi có model khuôn mặt — gói phát hành dựng ở GitHub Actions đã có sẵn; nếu tự dựng gói trên máy không vào được storage.googleapis.com thì cắt thông minh tự tắt (Kiểm tra hệ thống báo "thiếu model").
 - Giai đoạn 4: nên in thử ảnh mẫu `tests/fixtures/color/p3.jpg` trên Epson L8050 để so màu với màn hình (máy in dùng hồ sơ màu của driver; web chỉ bảo đảm file in là sRGB).
-- Giai đoạn 2: phông chữ đơn cách (mono) đang lấy từ Google Fonts như v1 nên dấu tiếng Việt hiện lỗi khi Google bị chặn; giai đoạn 5 tự host phông chữ.
+- Giai đoạn 5: biên nhận PDF chỉ có chữ Hán giản thể thông dụng (GB2312) — tên khách viết chữ phồn thể hiếm có thể hiện ô trống trên PDF (trang biên nhận HTML vẫn đúng). Xem DECISIONS D-038.
+- Giai đoạn 5: mô tả loại sản phẩm (5 ngôn ngữ) chưa sửa được trong admin — sửa ở `src/Seed.php` hoặc cột `product_types.descs`; trang Sản phẩm của admin làm ở giai đoạn 10.
+- Giai đoạn 5: trang Cài đặt (trừ khối Trả tiền mặt) vẫn mở cho nhân viên như v1; phân quyền đầy đủ theo vai trò làm ở giai đoạn 10.
+- Giai đoạn 5: ô chọn kênh nhận thông báo (Web Push / Zalo ZNS / SMS / email) làm ở giai đoạn 8 cùng các driver (DECISIONS D-041).
 
 
 ## 4. Thứ tự gợi ý khi lên chạy thật

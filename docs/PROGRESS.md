@@ -8,8 +8,8 @@ Mỗi phiên chat làm một giai đoạn (xem mục 5 của chỉ dẫn project
 | 2 | Mô hình đơn mới: danh mục, khổ, chất liệu, tuỳ chọn, đơn nhiều dòng, giá bậc, mã giảm giá, công suất theo tờ | **Xong** (11/12/2026) |
 | 3 | Ghép khổ A4, PDF in, vạch cắt, trang canh chỉnh | **Xong** (11/12/2026) — PR #3 vào nhánh giai đoạn 2 (xem lưu ý) |
 | 4 | Chất lượng ảnh: màu, cắt thông minh, chỉnh ảnh, xem trước bản in | **Xong** (11/12/2026) — PR #4 vào nhánh giai đoạn 3 (xem lưu ý) |
-| 5 | 5 ngôn ngữ, font, khách nước ngoài, trả tiền mặt | Chưa làm — **làm tiếp theo** |
-| 6 | Ảnh thẻ | Chưa làm |
+| 5 | 5 ngôn ngữ, font, khách nước ngoài, trả tiền mặt | **Xong** (11/12/2026) — PR #7 vào nhánh giai đoạn 4 (xem lưu ý) |
+| 6 | Ảnh thẻ | Chưa làm — **làm tiếp theo** |
 | 7 | Polaroid, collage, sticker | Chưa làm |
 | 8 | Thông báo khách + Telegram + admin tự làm mới | Chưa làm |
 | 9 | Agent in tự động + API agent | Chưa làm |
@@ -18,6 +18,34 @@ Mỗi phiên chat làm một giai đoạn (xem mục 5 của chỉ dẫn project
 | 12 | Vận hành: gói phát hành, cài/cập nhật AZDIGI, cron, sao lưu mã hoá, RUNBOOK | Chưa làm |
 | 13 | QA độc lập (không sửa code) | Chưa làm |
 | 14 | Sửa lỗi theo QA, hoàn thiện HANDOFF/ADMIN-GUIDE, báo cáo cuối | Chưa làm |
+
+---
+
+## Giai đoạn 5 · 5 ngôn ngữ, khách nước ngoài, trả tiền mặt (xong)
+
+### Đã làm (SPEC 3.7, 3.8, 11)
+- Migration 0010: `orders.email/contact_app/contact_id/pay_method/print_after`, `zones.names`, `product_types.descs`, bảng `cash_blocks`; bản dịch tên khu vực + mô tả sản phẩm mặc định (`Seed::translations`).
+- `I18n`: 5 ngôn ngữ, Accept-Language theo q, cookie, `Vary`; `vnd()` = `1.500.000 ₫` mọi nơi (cả admin); `I18n::date/time/dateTime` theo mẫu `js.fmt_*` (khớp `fmtDate` trong order.js), "giờ Việt Nam" cho khách nước ngoài. Từ điển zh/ru/ko mới (332 khoá), `check-i18n.php` kiểm thêm khoá dùng trong code và mẫu ngày. `Catalog::name` thiếu bản dịch → en → vi; `Catalog::desc`.
+- Phông tự host (`scripts/dev/build-fonts.py`, D-038), bỏ Google Fonts ở trang khách + admin, CSP `font-src 'self'`. Nút đổi ngôn ngữ `<details>`; CSS cho zh/ko/ru.
+- `Seo`: canonical, hreflang + x-default, OG, JSON-LD LocalBusiness (trang chủ), `/sitemap.xml`, `/robots.txt`, noindex cho đơn/biên nhận/lỗi. Trang `/chinh-sach-rieng-tu` (bản nháp 5 ngôn ngữ).
+- `Contact`: email, ứng dụng liên lạc + ID, link sâu (admin). Trang đặt: ô email, chọn ứng dụng (xếp theo ngôn ngữ).
+- `Cash` (D-039): khối "Cách thanh toán" khi bật, lý do không được trả tiền mặt, nhắc khách du lịch; `pending_cash` + `print_after` + cron `releaseDue`; admin "Đã nhận tiền mặt & giao ảnh", "In ngay", "Không tới nhận" (chặn số), Cài đặt › Trả tiền mặt (chủ tiệm) + bỏ chặn; Telegram đơn tiền mặt; trang đơn hiện số tiền mang theo.
+- `Receipt` + `TextRender` (D-040): `/don/{t}/bien-nhan` (in được) và `.pdf` (A5, GD + phông tự host, nhiều trang), che số điện thoại, ghi "không phải hoá đơn GTGT" kèm câu tiếng Việt.
+- Tài liệu: `docs/I18N.md` (danh sách cần người bản xứ rà), DECISIONS D-036…D-042, CHANGELOG, HANDOFF, CLAUDE.md.
+
+### Kết quả test (sandbox, PHP 8.3 + MariaDB 10.11 + Imagick)
+- `php tests/run.php`: **237 test đạt, 0 lỗi** (54.577 phép kiểm) — mới: I18nTest (Accept-Language, tiền, ngày 5 ngôn ngữ, từ điển, tên/mô tả, SEO, liên hệ, vẽ chữ CJK/Cyrillic), CashTest (tiền mặt: tắt/bật, in ngay/in trước giờ, giới hạn, chặn số, không cần ngân hàng, nhận tiền, không tới; liên hệ; biên nhận + PDF A5 + nhiều trang), I18nHttpTest (ngôn ngữ, không Google, SEO, chính sách, cấu hình trang đặt, tiền mặt qua HTTP, admin tiền mặt theo vai trò, cài đặt chỉ chủ tiệm, biên nhận sai token/chưa trả/đã trả). Test cũ đổi định dạng tiền sang `₫`; T17 kiểm cả en/zh/ru/ko.
+- `php scripts/check-i18n.php`: OK, 5 ngôn ngữ × 332 khoá.
+- `npx playwright test`: **131 đạt**, 39 bỏ qua ở 5 cỡ màn hình — mới `e2e/i18n.spec.js`: 5 trang khách × 5 ngôn ngữ × 5 cỡ không tràn ngang, chữ trên nút không bị cắt, không lỗi console; đổi ngôn ngữ bằng bàn phím; khách Trung (khung giờ, "越南时间"); trả tiền mặt trọn luồng tới biên nhận; tiền mặt tắt thì ẩn. `shots.spec.js` thêm `shots-lang` (chụp 5 ngôn ngữ).
+- PHPStan 2.1.17 tại chỗ: không lỗi mới (2 cảnh báo "ignore không dùng" có sẵn, do khác bản với CI 2.4).
+- CI GitHub Actions (PR #7, commit 836f26f): **xanh toàn bộ** — PHP 8.1/8.4/8.5 + MariaDB/MySQL 8, PHPStan, khoá dịch, audit, gói phát hành, Playwright **133 đạt** / 37 bỏ qua.
+
+### Lưu ý cho phiên sau
+- **PR #2, #3, #4 và #7 (giai đoạn 5) chưa merge**. PR #7 mở vào `feat/stage-4-image-quality`. Chủ dự án merge lần lượt #2 → #3 → #4 → #7 (Squash and merge, đổi đích sang `main` nếu GitHub không tự đổi), đóng #5, #6 (trùng giai đoạn 2). Phiên sau: nếu `main` chưa có giai đoạn 5 thì tạo nhánh giai đoạn 6 từ `feat/stage-5-i18n` và mở PR vào nhánh đó.
+- Migration tiếp theo: **0011**.
+- Giai đoạn 6 (ảnh thẻ): mẫu ảnh thẻ cần tên/mô tả 5 ngôn ngữ (dùng cột `names` JSON như khổ); vẽ chữ lên ảnh dùng `TextRender`; ngày giờ hiển thị qua `I18n::date/time`.
+- Giai đoạn 8: thông báo theo `orders.lang`, email ở `orders.email`, ô chọn kênh nhận thông báo (D-041); tin "đơn tiền mặt đã được nhận" (SPEC 10.1).
+- Giai đoạn 10: trang Cài đặt còn mở cho nhân viên (trừ khối tiền mặt); sửa mô tả loại sản phẩm trong admin.
 
 ---
 

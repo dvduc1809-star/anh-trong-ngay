@@ -52,4 +52,23 @@ final class Telegram
             $extra
         )));
     }
+
+    /** Đơn trả tiền mặt mới (SPEC 10.2): báo để tiệm biết đơn chưa thu tiền, giờ bắt đầu in. */
+    public static function cashOrder(array $o): void
+    {
+        $slot = $o['slot_at'] ? date('H:i d/m', strtotime($o['slot_at'])) : '';
+        $print = $o['print_after'] ? date('H:i d/m', strtotime($o['print_after'])) : '';
+        self::send(sprintf(
+            "Đơn TIỀN MẶT mới %s (chưa thu tiền)\n%d tấm (%s) · ~%d tờ A4\nLấy tại tiệm · %s\n%s · %s\nThu %s khi khách tới\nIn từ %s",
+            Orders::displayCode($o['code']),
+            $o['qty_total'],
+            (string) $o['summary'],
+            (int) $o['sheets'],
+            $slot,
+            $o['name'],
+            $o['phone'],
+            Pricing::vnd((int) $o['total']),
+            $print
+        ));
+    }
 }

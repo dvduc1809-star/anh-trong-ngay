@@ -98,7 +98,7 @@ test('đặt in trọn luồng: tải ảnh (JPEG, PNG, HEIC), chỉnh, thanh to
   await page.locator('#lam').click();
   await expect(page.locator('#lam')).toHaveAttribute('aria-checked', 'true');
   // 6 tấm × (10.000 + 2.000)
-  await expect(page.locator('#barTotal')).toHaveText('72.000đ');
+  await expect(page.locator('#barTotal')).toHaveText('72.000 ₫');
   // căn khung ảnh 2: kéo ảnh rồi bấm Xong
   await page.locator('.ph').nth(1).locator('[data-crop]').click();
   const stage = page.locator('[data-stage]');
@@ -116,10 +116,10 @@ test('đặt in trọn luồng: tải ảnh (JPEG, PNG, HEIC), chỉnh, thanh to
   await fillStep2(page);
   await noHorizontalScroll(page);
   await noWrappedButtons(page);
-  await expect(page.locator('#nextLabel')).toContainText('72.000đ');
+  await expect(page.locator('#nextLabel')).toContainText('72.000 ₫');
   await page.getByTestId('next').click();
   await expect(page).toHaveURL(/\/don\/[0-9a-f]{32}$/);
-  await expect(page.getByTestId('amount')).toHaveText('72.000đ');
+  await expect(page.getByTestId('amount')).toHaveText('72.000 ₫');
   await expect(page.getByTestId('content')).toHaveText('IA0001');
   // mã QR đã được vẽ (có điểm đen)
   const dark = await page.locator('#qr').evaluate((c) => {
@@ -179,7 +179,7 @@ test('bước 2: báo lỗi từng ô khi thiếu thông tin', async ({ page }) 
   await expect(page.locator('#errZone')).toBeVisible();
   await expect(page.locator('#fAddress .msg')).toBeVisible();
   await page.locator('[data-zone]').first().click();
-  await expect(page.locator('#nextLabel')).toContainText('20.000đ'); // 5.000 + phí 15.000
+  await expect(page.locator('#nextLabel')).toContainText('20.000 ₫'); // 5.000 + phí 15.000
   // nút quay lại đưa về bước 1, ảnh vẫn còn
   await page.goBack();
   await expect(page.locator('#step1')).toBeVisible();
@@ -195,7 +195,7 @@ test('tải lại trang giữa chừng: ảnh và lựa chọn được khôi ph
   await expect(page.locator('.ph')).toHaveCount(2);
   await expect(page.locator('.size', { hasText: '15×21' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.ph').first().locator('[data-qty]')).toHaveText('2');
-  await expect(page.locator('#barTotal')).toHaveText('45.000đ');
+  await expect(page.locator('#barTotal')).toHaveText('45.000 ₫');
 });
 
 test('T17 · tiếng Anh', async ({ page }) => {
@@ -206,7 +206,7 @@ test('T17 · tiếng Anh', async ({ page }) => {
   await expect(page.locator('#stepTitle')).toHaveText('Choose a print size');
   await page.setInputFiles('#file', [FX('land.jpg')]);
   await expect(page.locator('.ph .overlay')).toHaveCount(0, { timeout: 30000 });
-  await expect(page.locator('#barTotal')).toHaveText('5,000₫');
+  await expect(page.locator('#barTotal')).toHaveText('5.000 ₫');
   await noWrappedButtons(page);
 });
 

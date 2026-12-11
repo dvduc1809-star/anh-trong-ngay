@@ -36,7 +36,7 @@ test('SPEC 19.2 · đơn 3 khổ từ JPEG, PNG, HEIC + mã giảm giá → Viet
   await page.locator('.ph').nth(1).locator('[data-line]').first().click();
   const dlg = page.getByRole('dialog');
   await expect(dlg).toBeVisible();
-  await dlg.locator('select[data-f=size]').first().selectOption({ label: '13×18 · 10.000đ' });
+  await dlg.locator('select[data-f=size]').first().selectOption({ label: '13×18 · 10.000\u00a0₫' });
   await dlg.locator('[data-close].btn').click();
   await expect(page.locator('.ph').nth(1).locator('[data-line]')).toHaveText(['13×18 ×1']);
   // ảnh 3: thêm một khổ khác (dòng mới mặc định là khổ đầu tiên chưa dùng: 6×9), tăng lên 2 tấm
@@ -48,7 +48,7 @@ test('SPEC 19.2 · đơn 3 khổ từ JPEG, PNG, HEIC + mã giảm giá → Viet
   await expect(page.locator('.ph').nth(2).locator('[data-line]')).toHaveText(['10×15 ×1', '6×9 ×2']);
   await expect(page.locator('#barCount')).toHaveText('6×9: 2 · 10×15: 2 · 13×18: 1');
   // 2×3.000 + 2×5.000 + 10.000
-  await expect(page.locator('#barTotal')).toHaveText('26.000đ');
+  await expect(page.locator('#barTotal')).toHaveText('26.000 ₫');
   await noHorizontalScroll(page);
 
   await page.getByTestId('next').click();
@@ -57,13 +57,13 @@ test('SPEC 19.2 · đơn 3 khổ từ JPEG, PNG, HEIC + mã giảm giá → Viet
   await page.fill('#coupon', 'giam10');
   await page.getByTestId('coupon-apply').click();
   await expect(page.getByTestId('coupon-msg')).toContainText('GIAM10');
-  await expect(page.getByTestId('coupon-msg')).toContainText('2.600đ');
+  await expect(page.getByTestId('coupon-msg')).toContainText('2.600 ₫');
   await receive(page);
-  await expect(page.locator('#nextLabel')).toContainText('23.400đ');
+  await expect(page.locator('#nextLabel')).toContainText('23.400 ₫');
   await noHorizontalScroll(page);
   await page.getByTestId('next').click();
   await expect(page).toHaveURL(/\/don\/[0-9a-f]{32}$/);
-  await expect(page.getByTestId('amount')).toHaveText('23.400đ');
+  await expect(page.getByTestId('amount')).toHaveText('23.400 ₫');
   await expect(page.locator('[data-testid=items] .it')).toHaveCount(4);
   expect(await pay(request, 23400, 901)).toBe('paid');
   await expect(page.getByTestId('status')).toHaveText('Đã nhận tiền, chờ in', { timeout: 15000 });
@@ -79,7 +79,7 @@ test('mã giảm giá sai báo rõ lý do; bỏ mã thì giá trở lại', asyn
   await page.locator('#couponDel').click();
   await expect(page.getByTestId('coupon-msg')).toBeHidden();
   await receive(page);
-  await expect(page.locator('#nextLabel')).toContainText('5.000đ');
+  await expect(page.locator('#nextLabel')).toContainText('5.000 ₫');
 });
 
 test('chọn nhiều ảnh: áp khổ và số tấm cho ảnh đã chọn; gợi ý bậc giá', async ({ page }) => {
@@ -97,9 +97,9 @@ test('chọn nhiều ảnh: áp khổ và số tấm cho ảnh đã chọn; gợ
   await expect(page.getByTestId('tier-hint')).toBeHidden();
   // 10×15: 1 → 17 tấm: còn 3 tấm nữa tới giá 4.500
   for (let i = 0; i < 16; i++) await page.locator('.ph').nth(1).locator('[data-inc]').click();
-  await expect(page.getByTestId('tier-hint')).toHaveText('Thêm 3 tấm 10×15 nữa để được 4.500đ/tấm');
+  await expect(page.getByTestId('tier-hint')).toHaveText('Thêm 3 tấm 10×15 nữa để được 4.500 ₫/tấm');
   for (let i = 0; i < 3; i++) await page.locator('.ph').nth(1).locator('[data-inc]').click();
-  await expect(page.locator('#barTotal')).toHaveText(String(16 * 4000 + 20 * 4500).replace(/\B(?=(\d{3})+(?!\d))/g, '.') + 'đ');
+  await expect(page.locator('#barTotal')).toHaveText(String(16 * 4000 + 20 * 4500).replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ' ₫');
   await noHorizontalScroll(page);
 });
 
@@ -109,11 +109,11 @@ test('giỏ hàng bước 2: đổi số tấm, bỏ dòng ngay tại bảng', a
   await expect(page.locator('.crow')).toHaveCount(2);
   await page.locator('.crow').first().locator('[data-cinc]').click();
   await expect(page.locator('.crow').first().locator('[data-cqty]')).toHaveText('2');
-  await expect(page.locator('.crow').first().getByTestId('line-total')).toHaveText('10.000đ');
+  await expect(page.locator('.crow').first().getByTestId('line-total')).toHaveText('10.000 ₫');
   await page.locator('.crow').nth(1).locator('[data-cdel]').click();
   await expect(page.locator('.crow')).toHaveCount(1);
   await receive(page);
-  await expect(page.locator('#nextLabel')).toContainText('10.000đ');
+  await expect(page.locator('#nextLabel')).toContainText('10.000 ₫');
   await page.goBack();
   await expect(page.locator('.ph')).toHaveCount(1);
 });
@@ -145,7 +145,7 @@ test('"In lại đơn này" và "Đơn của tôi" trên trang chủ', async ({ 
   await expect(page).toHaveURL(/\/dat-in$/);
   await expect(page.locator('.ph')).toHaveCount(1);
   await expect(page.locator('.ph [data-line]')).toHaveText(['10×15 ×2']);
-  await expect(page.locator('#barTotal')).toHaveText('10.000đ');
+  await expect(page.locator('#barTotal')).toHaveText('10.000 ₫');
 });
 
 test('320px: giao diện chọn nhiều, hộp thoại khổ, giỏ hàng không tràn ngang', async ({ page }, info) => {

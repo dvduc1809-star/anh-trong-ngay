@@ -100,7 +100,9 @@ test('bảng ca mẫu dùng chung với JavaScript (tests/fixtures/pricing.json)
 });
 
 test('định dạng tiền VND', function () {
-    eq('1.234.000đ', Pricing::vnd(1234000));
-    eq('0đ', Pricing::vnd(0));
-    eq('1,234,000₫', Pricing::vnd(1234000, 'en'));
+    // SPEC 11: mọi ngôn ngữ cùng kiểu "1.500.000 ₫" (khoảng trắng không ngắt dòng)
+    eq("1.234.000\u{a0}₫", Pricing::vnd(1234000));
+    eq("0\u{a0}₫", Pricing::vnd(0));
+    eq("1.234.000\u{a0}₫", Pricing::vnd(1234000, 'en'));
+    eq("−5.000\u{a0}₫", App\I18n::vnd(-5000));
 });

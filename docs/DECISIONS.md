@@ -223,3 +223,40 @@ Mỗi mục ghi: ngày, vấn đề, lựa chọn, lý do, cách đổi lại. Q
 
 - **Lựa chọn:** `POST /api/drafts/{track}/preview` (khoá bản nháp, giới hạn 240 lần/giờ/IP) dựng một dòng ở 80 DPI bằng chính `Images::lineImage` của file in; cache `storage/preview/<ảnh>-<băm tham số>.jpg`, xoá cùng ảnh (`Images::delete`). Admin xem từng dòng qua `/admin/dong/{id}/xem-truoc` (cùng hàm).
 
+
+## D-036 · 2026-12-11 · Ngôn ngữ: nhận biết, ghi nhớ, URL
+
+- **Lựa chọn:** 5 ngôn ngữ vi (mặc định), en, zh (giản thể, `lang="zh-Hans"`), ru, ko. Thứ tự chọn: `?lang=` (ghi cookie `lang` 1 năm) → cookie → `Accept-Language` theo trọng số q (so phần đầu: `zh-TW` → zh) → vi. Có tiêu đề nhưng không ngôn ngữ nào hỗ trợ (vd tiếng Đức) → **en** (khách nước ngoài đọc tiếng Anh dễ hơn tiếng Việt). Mỗi ngôn ngữ là cùng đường dẫn + `?lang=` (không tách thư mục `/en/`), trang gửi `Vary: Accept-Language, Cookie`. Nút đổi ngôn ngữ là `<details>` (chạy không cần JavaScript, dùng được bằng bàn phím). Admin giữ tiếng Việt (SPEC 13.9).
+- **Lý do:** không phải đổi router và link cũ; hreflang vẫn trỏ đúng từng bản; ít mã nhất.
+- **Cách đổi lại:** thêm ngôn ngữ: thêm mã vào `I18n::LANGS` (+ `NAMES`, `SHORT`, `HTML_LANG`, `LOCALE`), tạo `src/lang/<mã>.php`, chạy `php scripts/check-i18n.php`.
+
+## D-037 · 2026-12-11 · Định dạng tiền và ngày giờ không cần intl
+
+- **Lựa chọn:** tiền mọi ngôn ngữ là `1.500.000 ₫` (dấu chấm hàng nghìn, khoảng trắng không ngắt dòng, ký hiệu ₫) — `I18n::vnd` ↔ `order.js vnd` (thay `5.000đ` / `5,000₫` của v1, kể cả trong admin và ghi chú lịch sử đơn). Ngày theo **mẫu trong từ điển** (`js.fmt_wd`, `js.fmt_mon`, `js.fmt_daymonth`, `js.fmt_date`), dùng chung cho PHP (`I18n::date`) và JavaScript (`fmtDate`). Giờ luôn là giờ Việt Nam (Asia/Ho_Chi_Minh), khách không dùng tiếng Việt thấy kèm "(Vietnam time / 越南时间 …)".
+- **Lý do:** không phụ thuộc phần mở rộng `intl` (hosting có thể không bật), PHP và trình duyệt cho cùng một chuỗi.
+
+## D-038 · 2026-12-11 · Phông chữ
+
+- **Lựa chọn:** trình duyệt dùng woff2 tự host (Fontsource 5.3.1, SIL OFL) trong `public/assets/fonts/` + `public/assets/css/fonts.css`, chia theo bảng chữ bằng `unicode-range`: Be Vietnam Pro / Space Grotesk / JetBrains Mono (latin, latin-ext, vietnamese), **Noto Sans Cyrillic gắn vào họ "Be Vietnam Pro" và "Space Grotesk"** (chỉ tải khi trang có chữ Nga), JetBrains Mono có sẵn Cyrillic. Trung/Hàn: phông hệ thống (PingFang, Microsoft YaHei, Apple SD Gothic Neo, Malgun Gothic…), không tải phông CJK. Bỏ hẳn Google Fonts ở trang khách và admin; CSP `font-src 'self'`.
+  Máy chủ (vẽ chữ vào biên nhận PDF, sau này polaroid): `resources/fonts/text-sans*.ttf` (Noto Sans cắt gọn Latin + Việt + Cyrillic) và `text-cjk.otf` (Noto Sans CJK SC cắt gọn: 6.763 chữ Hán GB2312, đủ 11.172 âm tiết Hangul, kana; ~4 MB). Dựng lại bằng `scripts/dev/build-fonts.py`.
+- **Giới hạn:** chữ Hán phồn thể / hiếm ngoài GB2312 hiện ô trống trên biên nhận PDF (trang HTML vẫn đúng vì dùng phông máy khách). Muốn đủ: bỏ bước cắt CJK trong script (phông ~16 MB).
+
+## D-039 · 2026-12-11 · Trả tiền mặt khi nhận tại tiệm
+
+- **Lựa chọn:** cài đặt `cash_enabled` (mặc định 0), `cash_max_total` (200.000), `cash_print_policy` (`print_now` | `print_before_slot`), `cash_print_before_min` (60), `cash_noshow_hours` (2) — chỉ chủ tiệm sửa. Đơn tiền mặt: `orders.pay_method = 'cash'`, trạng thái `pending_cash` (không hết hạn giữ chỗ, vẫn tính công suất), `orders.print_after` = giờ bắt đầu in; cron `Cash::releaseDue()` xếp việc tạo file in khi tới giờ (đơn `pending_cash` được dựng file in: `PrintFiles::BUILDABLE`). Admin: **"Đã nhận … ₫ tiền mặt & giao ảnh"** (`pending_cash → done`, ghi `paid_amount`, `paid_at`; nhân viên làm được vì đứng quầy), **"In ngay"**, **"Không tới nhận"** (chỉ hiện sau giờ hẹn + N giờ → huỷ đơn, ghi `cash_blocks`; số đó không chọn tiền mặt được nữa, chủ tiệm bỏ chặn trong Cài đặt). Vẫn bấm được "Khách đã trả tiền mặt" (`pending_cash → paid`) nếu khách trả trước. Không cần tài khoản ngân hàng để nhận đơn tiền mặt.
+- **Lý do:** in sẵn nhưng chưa thu tiền là rủi ro của tiệm, nên có giới hạn tổng tiền, chính sách in trước giờ hẹn và chặn số đã bỏ đơn.
+- **Cách đổi lại:** tắt hẳn bằng `cash_enabled = 0` (lựa chọn biến mất hoàn toàn ở trang khách).
+
+## D-040 · 2026-12-11 · Biên nhận: HTML in được + PDF vẽ bằng GD
+
+- **Lựa chọn:** `/don/{track}/bien-nhan` (trang in được, khổ A5 khi in) và `/bien-nhan.pdf`, chỉ khi đơn đã nhận tiền (`paid_amount > 0`), theo ngôn ngữ của đơn (đổi bằng `?lang=`). Ghi rõ "Biên nhận, không phải hoá đơn GTGT" bằng ngôn ngữ của khách **kèm câu tiếng Việt**. Số điện thoại bị che. PDF: A5, chữ vẽ bằng `TextRender` (GD + FreeType, phông tự host, đoạn CJK tự đổi phông) thành ảnh xám 200 dpi, nhúng nén Flate (không mất nét); dòng cùng khổ/tuỳ chọn/đơn giá được gộp; nhiều dòng thì sang trang.
+- **Lý do:** bộ ghi PDF tự viết chỉ có Helvetica (ASCII); nhúng phông TrueType/CID cho Việt/Nga/Trung/Hàn phức tạp hơn nhiều. Biên nhận không cần chọn được chữ.
+- **Cách đổi lại:** thay phần `Receipt::pdf` bằng thư viện PDF có nhúng phông (vd TCPDF/mPDF qua Composer) nếu cần chữ chọn được.
+
+## D-041 · 2026-12-11 · Liên hệ khách và kênh thông báo
+
+- **Lựa chọn:** đơn có `email` (không bắt buộc, gợi ý cho khách nước ngoài), `contact_app` (zalo, whatsapp, wechat, kakao, telegram, line, viber) + `contact_id` (bỏ trống = số điện thoại của đơn). Admin bấm mở chat bằng link chuẩn: `zalo.me/<số>`, `wa.me/<số quốc tế>`, `viber://chat?number=`, `t.me/<tên>` hoặc `t.me/+<số>`, `line.me/R/ti/p/~<id>`; WeChat và KakaoTalk không có link công khai mở chat theo ID nên admin thấy ID để tìm trong ứng dụng. Danh sách ứng dụng trên trang đặt xếp theo ngôn ngữ (zh: WeChat đầu, ko: KakaoTalk đầu…). Ô **chọn kênh nhận thông báo** (Web Push / ZNS / SMS / email) làm ở giai đoạn 8 cùng các driver: khi chưa có kênh nào bật thì không hiện ô chọn (SPEC 3.7: "chỉ hiện kênh đang bật").
+
+## D-042 · 2026-12-11 · SEO và trang quyền riêng tư
+
+- **Lựa chọn:** mọi trang công khai có `canonical` (kèm `?lang=`), `hreflang` 5 ngôn ngữ + `x-default`, Open Graph theo ngôn ngữ (`og:locale` + `alternate`); trang chủ có JSON-LD `LocalBusiness` lấy từ Cài đặt (tên, địa chỉ, điện thoại, giờ mở cửa, link bản đồ, link đánh giá). `/sitemap.xml` và `/robots.txt` sinh động theo `base_url` (chặn `/admin`, `/api/`, `/don/`). Trang theo dõi đơn, biên nhận, lỗi: `noindex`. Trang `/chinh-sach-rieng-tu` 5 ngôn ngữ (bản nháp, số ngày giữ ảnh lấy từ code dọn ảnh) — **chủ tiệm cần người có chuyên môn rà soát** trước khi chạy thật.

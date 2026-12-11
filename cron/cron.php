@@ -21,6 +21,7 @@ if (App\Migrator::isBehind()) {
 $started = microtime(true);
 $queued = App\Payments::processQueue();
 $expired = Orders::expireStale();
+$cash = App\Cash::releaseDue(); // đơn trả tiền mặt tới giờ in (SPEC 3.8)
 $clean = Orders::cleanup();
 RateLimit::purge();
 // Hàng đợi việc nền (tạo file in…): làm tới ~50 giây mỗi lượt cho kịp cron 1 phút; việc lớn làm tiếp ở lượt sau.
@@ -35,5 +36,5 @@ if ((int) Clock::now()->format('H') >= 2 && (!is_file($marker) || trim((string) 
     echo 'backup ' . basename($path) . "\n";
 }
 file_put_contents(App\Config::storage('logs') . '/cron.last', Clock::sql());
-echo sprintf("webhooks_from_queue=%d expired=%d drafts_removed=%d photo_sets_removed=%d jobs_done=%d jobs_partial=%d jobs_failed=%d%s\n",
-    $queued, $expired, $clean['drafts'], $clean['photos'], $jobs['done'], $jobs['partial'], $jobs['failed'], $jobs['skipped'] ? ' (hàng đợi đang chạy ở lượt khác)' : '');
+echo sprintf("webhooks_from_queue=%d expired=%d cash_released=%d drafts_removed=%d photo_sets_removed=%d jobs_done=%d jobs_partial=%d jobs_failed=%d%s\n",
+    $queued, $expired, $cash, $clean['drafts'], $clean['photos'], $jobs['done'], $jobs['partial'], $jobs['failed'], $jobs['skipped'] ? ' (hàng đợi đang chạy ở lượt khác)' : '');
