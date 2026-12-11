@@ -164,7 +164,7 @@ test('admin: xem đơn, xác nhận tiền, in, tải zip, giao', function () {
     // trạng thái cũ (bấm từ tab khác) → không đổi
     req('POST', "/admin/don/$id/trang-thai", ['jar' => $jar, 'form' => ['_csrf' => $csrf, 'action' => 'next', 'from' => 'paid']]);
     eq('pending', Orders::find($id)['status']);
-    foreach (['pending' => 'paid', 'paid' => 'printing', 'printing' => 'ready'] as $from => $to) {
+    foreach (['pending' => 'paid', 'paid' => 'printing', 'printing' => 'printed', 'printed' => 'ready'] as $from => $to) {
         $r = req('POST', "/admin/don/$id/trang-thai", ['jar' => $jar, 'form' => ['_csrf' => $csrf, 'action' => 'next', 'from' => $from]]);
         eq(303, $r['status']);
         eq($to, Orders::find($id)['status']);
@@ -194,26 +194,48 @@ test('admin: huỷ đơn bắt buộc có lý do', function () {
 
 test('admin: sửa giá, thêm khổ, khu vực, giờ, tạm ngưng', function () {
     $jar = admin_jar();
-    $csrf = csrf_of(req('GET', '/admin/cai-dat', ['jar' => $jar])['body']);
+    $csrf = csrf_of(req('GET', '/admin/san-pham', ['jar' => $jar])['body']);
     $sizes = [];
-    foreach (Settings::sizes(false) as $s) {
-        $sizes[$s['id']] = ['price' => $s['id'] == 3 ? '6.000' : (string) $s['price'], 'enabled' => $s['id'] == 1 ? '' : '1'];
+    foreach (App\Catalog::sizes(false, null) as $s) {
+        $sizes[$s['id']] = ['price' => $s['id'] == 3 ? '6.000' : (string) $s['price'], 'enabled' => $s['id'] == 1 ? '' : '1', 'media_id' => '1', 'sort' => (string) $s['sort'],
+            'tiers' => $s['id'] == 3 ? '20=5.500; 50 = 5.000' : '', 'names' => ['vi' => $s['name'], 'en' => $s['name'] . ($s['id'] == 3 ? ' cm' : '')]];
     }
-    req('POST', '/admin/cai-dat', ['jar' => $jar, 'form' => ['_csrf' => $csrf, 'section' => 'prices', 'size' => $sizes, 'laminate_price' => '3.000', 'new_name' => '3×4', 'new_w' => '30', 'new_h' => '40', 'new_price' => '2000']]);
+    req('POST', '/admin/san-pham', ['jar' => $jar, 'form' => ['_csrf' => $csrf, 'section' => 'sizes', 'size' => $sizes, 'new_name' => '3×4', 'new_w' => '30', 'new_h' => '40', 'new_price' => '2000']]);
     eq(6000, (int) Db::value('SELECT price FROM sizes WHERE id = 3'));
     eq(0, (int) Db::value('SELECT enabled FROM sizes WHERE id = 1'));
-    eq('3000', Settings::get('laminate_price'));
     eq(1, (int) Db::value("SELECT COUNT(*) FROM sizes WHERE name = '3×4' AND w_mm = 30 AND h_mm = 40"));
+    eq([[20, 5500], [50, 5000]], array_map(fn ($r) => [(int) $r['min_qty'], (int) $r['price']], Db::all('SELECT min_qty, price FROM price_tiers WHERE size_id = 3 ORDER BY min_qty')));
+    ok(str_contains(req('GET', '/?lang=en')['body'], '10×15 cm'), 'tên theo ngôn ngữ');
     ok(!str_contains(req('GET', '/')['body'], '>6×9<'), 'khổ đã tắt không hiện cho khách');
+    // bậc giá sai dạng: không lưu gì
+    $bad = $sizes;
+    $bad[3]['tiers'] = '1=100';
+    $bad[3]['price'] = '7.000';
+    req('POST', '/admin/san-pham', ['jar' => $jar, 'form' => ['_csrf' => $csrf, 'section' => 'sizes', 'size' => $bad]]);
+    eq(6000, (int) Db::value('SELECT price FROM sizes WHERE id = 3'));
 
-    req('POST', '/admin/cai-dat', ['jar' => $jar, 'form' => ['_csrf' => $csrf, 'section' => 'hours', 'open_time' => '7:30', 'close_time' => '22:00', 'cutoff_time' => '18:00', 'daily_cap' => '500', 'lead_minutes' => '45', 'hold_minutes' => '20', 'days_ahead' => '3']]);
+    $lam = (int) Db::value("SELECT id FROM addons WHERE code = 'laminate'");
+    req('POST', '/admin/san-pham', ['jar' => $jar, 'form' => ['_csrf' => $csrf, 'section' => 'addons', 'addon' => [$lam => ['price' => '3.000', 'enabled' => '1', 'names' => ['vi' => 'Ép plastic', 'en' => 'Laminate'], 'types' => ['print' => '1']]]]]);
+    eq(3000, (int) Db::value('SELECT price FROM addons WHERE id = ?', [$lam]));
+    eq('3000', Settings::get('laminate_price'));
+
+    $csrf = csrf_of(req('GET', '/admin/cai-dat', ['jar' => $jar])['body']);
+    req('POST', '/admin/cai-dat', ['jar' => $jar, 'form' => ['_csrf' => $csrf, 'section' => 'hours', 'open_time' => '7:30', 'close_time' => '22:00', 'cutoff_time' => '18:00', 'daily_cap_sheets' => '80', 'lead_minutes' => '45', 'lead_per_sheet' => '2', 'hold_minutes' => '20', 'days_ahead' => '3', 'max_photos' => '150', 'closed_weekdays' => [7 => '1']]]);
     Settings::flush();
     eq('07:30', Settings::get('open_time'));
     eq('18:00', Settings::get('cutoff_time'));
+    eq(['80', '2', '150', '7'], [Settings::get('daily_cap_sheets'), Settings::get('lead_per_sheet'), Settings::get('max_photos'), Settings::get('closed_weekdays')]);
     // giờ sai không được lưu
-    req('POST', '/admin/cai-dat', ['jar' => $jar, 'form' => ['_csrf' => $csrf, 'section' => 'hours', 'open_time' => '25:00', 'close_time' => '22:00', 'cutoff_time' => '18:00', 'daily_cap' => '1', 'lead_minutes' => '0', 'hold_minutes' => '20', 'days_ahead' => '1']]);
+    req('POST', '/admin/cai-dat', ['jar' => $jar, 'form' => ['_csrf' => $csrf, 'section' => 'hours', 'open_time' => '25:00', 'close_time' => '22:00', 'cutoff_time' => '18:00', 'daily_cap_sheets' => '1', 'lead_minutes' => '0', 'hold_minutes' => '20', 'days_ahead' => '1']]);
     Settings::flush();
-    eq('500', Settings::get('daily_cap'));
+    eq('80', Settings::get('daily_cap_sheets'));
+    // ngày nghỉ
+    req('POST', '/admin/cai-dat', ['jar' => $jar, 'form' => ['_csrf' => $csrf, 'section' => 'special', 'day' => '2026-12-10', 'closed' => '1', 'note' => 'Nghỉ sửa máy']]);
+    eq(1, (int) Db::value("SELECT closed FROM special_days WHERE day = '2026-12-10'"));
+    ok(str_contains(req('GET', '/')['body'], 'Hôm nay tiệm nghỉ'), 'trang chủ báo hôm nay nghỉ');
+    ok(!array_filter(req('GET', '/api/slots?mix=3:1')['json']['slots'], fn ($x) => $x['date'] === '2026-12-10'), 'không còn khung hôm nay');
+    req('POST', '/admin/cai-dat', ['jar' => $jar, 'form' => ['_csrf' => $csrf, 'section' => 'special', 'delete' => '2026-12-10']]);
+    eq(0, (int) Db::value('SELECT COUNT(*) FROM special_days'));
 
     req('POST', '/admin/cai-dat', ['jar' => $jar, 'form' => ['_csrf' => $csrf, 'section' => 'zones', 'zone' => [1 => ['name' => 'Nội thành', 'fee' => '10.000', 'enabled' => '1']], 'free_ship_from' => '200.000', 'new_zone' => 'Cam Ranh', 'new_fee' => '60000']]);
     eq('Nội thành', Db::value('SELECT name FROM zones WHERE id = 1'));

@@ -14,7 +14,22 @@ final class Settings
         'free_ship_from' => '0', 'hold_minutes' => '15', 'max_photos' => '100',
         'bank_bin' => '', 'bank_name' => '', 'bank_account' => '', 'bank_holder' => '',
         'webhook_key' => '', 'telegram_token' => '', 'telegram_chat_id' => '',
+        'daily_cap_sheets' => '100', 'lead_per_sheet' => '1', 'closed_weekdays' => '', 'default_size_id' => '',
+        'coupons_enabled' => '1',
     ];
+
+    /** Thông số ghép khổ lên A4 (SPEC 8.1). Cài đặt imp_* (mm) ghi đè giá trị mặc định. */
+    public static function imposition(): array
+    {
+        $p = [];
+        foreach (['margin', 'label', 'gap', 'bleed'] as $k) {
+            $v = self::get('imp_' . $k);
+            if ($v !== '' && is_numeric($v)) {
+                $p[$k] = (float) $v;
+            }
+        }
+        return Imposition::params($p);
+    }
 
     public static function all(): array
     {
@@ -42,17 +57,13 @@ final class Settings
     public static function set(string $k, string $v): void
     {
         Db::run('INSERT INTO settings (k, v) VALUES (?, ?) ON DUPLICATE KEY UPDATE v = VALUES(v)', [$k, $v]);
-        self::$cache = null;
+        self::flush();
     }
 
     public static function flush(): void
     {
         self::$cache = null;
-    }
-
-    public static function sizes(bool $onlyEnabled = true): array
-    {
-        return Db::all('SELECT * FROM sizes' . ($onlyEnabled ? ' WHERE enabled = 1' : '') . ' ORDER BY sort, id');
+        Catalog::flush();
     }
 
     public static function zones(bool $onlyEnabled = true): array

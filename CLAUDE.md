@@ -17,6 +17,7 @@ SHOTS=/tmp/shots npx playwright test shots  # chụp màn hình để rà giao d
 INANH_CONFIG=$PWD/config.test.php php cron/migrate.php   # chạy migration cho CSDL test
 composer stan                               # PHPStan level 6 (cần vendor/; sandbox không tải được Packagist → chạy ở CI)
 bash scripts/build-release.sh               # gói phát hành dist/anh-trong-ngay-<VERSION>.zip
+php scripts/make-fixtures.php               # sinh lại bộ ca mẫu PHP↔JS (geometry.json, pricing.json) khi cố ý đổi công thức
 ```
 
 CI (`.github/workflows/ci.yml`): test PHP trên PHP 8.1 (không Imagick) / 8.4 (có Imagick) / MySQL 8, PHPStan, khoá dịch, composer audit, npm audit, Playwright, agent Windows (khi có `agent/pyproject.toml`), gói phát hành.
@@ -25,12 +26,15 @@ CI (`.github/workflows/ci.yml`): test PHP trên PHP 8.1 (không Imagick) / 8.4 (
 
 ```
 public/index.php      router (bảng $routes) + chế độ bảo trì khi CSDL chậm hơn code
-src/                  App\…: Orders, Payments, Images, Schedule, Pricing, VietQR, Backup, Migrator, Schema, Auth…
-src/Controllers/      Site (trang khách), Api (JSON), Admin
+src/                  App\…: Orders (đơn nhiều dòng), Catalog (danh mục), Coupons, Imposition (ghép khổ A4), Pricing, Schedule,
+                      Payments, Images, VietQR, Backup, Migrator, Schema, Auth…
+src/Controllers/      Site (trang khách), Api (JSON), Admin, AdminCatalog (Sản phẩm & giá, Khuyến mãi — chỉ chủ tiệm)
 src/lang/<mã>.php     từ điển giao diện (khoá "js.*" được gửi sang JavaScript)
 views/, views/admin/  giao diện PHP (biến truyền qua View::send)
 database/migrations/  NNNN_ten.sql | NNNN_ten.php — nguồn DUY NHẤT của cấu trúc CSDL
-database/seed.sql     giá/cài đặt mặc định (0002 nạp khi CSDL trống; test nạp lại mỗi test)
+database/seed.sql     giá/cài đặt mặc định của v1 (0002 nạp khi CSDL trống; test nạp lại mỗi test)
+database/seeds/       dữ liệu mặc định do migration sau nạp (vd danh mục 0006); test cũng nạp lại mỗi test
+public/assets/js/     order.js (trang đặt), calc.js (hình học + tính tiền dùng chung, khớp PHP), track.js
 cron/                 cron.php (mỗi lượt), migrate.php, install.php
 tests/                run.php (bộ chạy), lib.php, http_lib.php, Unit/, Http/, fixtures/v1/ (schema + dữ liệu mẫu v1)
 e2e/                  Playwright
@@ -43,9 +47,10 @@ docs/                 SPEC, PROGRESS, DECISIONS, V1-AUDIT, HANDOFF…
 - `declare(strict_types=1)`, lớp nhỏ; phần tính toán viết thành **hàm thuần có test** (Pricing, Schedule, Imposition, Geometry…). Tiền là **số nguyên VND**.
 - Chạy được trên **PHP 8.1** (không dùng cú pháp 8.2+: readonly class, hằng có kiểu…). Chỉ cần **GD**; Imagick là tuỳ chọn. Không dùng exec/shell_exec trong code chạy trên web.
 - **Mọi chuyển trạng thái đơn** đi qua `Orders::transition()` và ghi `order_events`.
-- **Server luôn tính lại** giá, khung cắt, công suất; không tin số client gửi.
+- **Server luôn tính lại** giá, khung cắt, công suất; không tin số client gửi. Tính tiền qua `Pricing::compute` (hàm thuần); đọc danh mục qua `App\Catalog`.
+- Đơn gồm nhiều dòng `order_items` (giá, tên khổ, kích thước được chép vào dòng lúc chốt). Các cột một-khổ của v1 trên `orders` chỉ để đọc đơn cũ.
 - Ảnh tải lên luôn được **giải mã rồi mã hoá lại**; không lưu file gốc khách gửi.
-- Hình học ảnh có nguồn chuẩn ở PHP; JS phải khớp, có test đối chiếu chung `tests/fixtures/geometry.json` (từ giai đoạn 2–4).
+- Hình học ảnh và tính tiền có nguồn chuẩn ở PHP; `calc.js` phải khớp — test đối chiếu chung `tests/fixtures/geometry.json`, `pricing.json` (PHP: `SharedFixturesTest`, trình duyệt: `e2e/calc.spec.js`).
 - **Mọi chuỗi giao diện** qua `t('khoa')` / `src/lang/*.php`. Thêm khoá thì thêm cho mọi file ngôn ngữ (`php scripts/check-i18n.php` phải xanh).
 - Bí mật chỉ trong `config.php` (không commit) hoặc settings đã mã hoá. Không log mật khẩu, token, số điện thoại đầy đủ (`Phone::mask`).
 - Không TODO trong code; việc còn lại ghi `docs/HANDOFF.md`. Quyết định ghi `docs/DECISIONS.md`.

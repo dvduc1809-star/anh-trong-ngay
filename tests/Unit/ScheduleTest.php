@@ -68,3 +68,41 @@ test('usage tính đơn đã trả tiền và đơn chờ tiền còn hạn', fu
     Clock::fix(new DateTimeImmutable('2026-12-10 10:30:00'));
     eq([], Schedule::usage(), 'đơn chờ tiền hết hạn không giữ chỗ');
 });
+
+test('ngày nghỉ, giờ đặc biệt và thứ nghỉ hằng tuần', function () {
+    $sp = ['2026-12-10' => ['closed' => true], '2026-12-11' => ['closed' => false, 'open' => '10:00', 'close' => '12:00', 'cutoff' => null]];
+    $v = values(Schedule::slots(new DateTimeImmutable('2026-12-10 09:00:00'), '08:00', '21:00', '17:00', 60, 2, 0, [], 1, $sp));
+    ok(!array_filter($v, fn ($s) => str_starts_with($s, '2026-12-10')), 'hôm nay nghỉ');
+    eq(['2026-12-11 11:00', '2026-12-11 12:00'], array_values(array_filter($v, fn ($s) => str_starts_with($s, '2026-12-11'))), 'giờ đặc biệt 10–12');
+    // 2026-12-13 là Chủ nhật
+    $v = values(Schedule::slots(new DateTimeImmutable('2026-12-12 18:00:00'), '08:00', '21:00', '17:00', 60, 2, 0, [], 1, [], [7]));
+    ok(!array_filter($v, fn ($s) => str_starts_with($s, '2026-12-13')), 'nghỉ Chủ nhật');
+    eq('2026-12-14 09:00', $v[0]);
+});
+
+test('thời gian chuẩn bị theo số tờ, công suất theo tờ', function () {
+    eq(60, Schedule::leadMinutes(50, 2, 5));
+    eq('2026-12-10 12:00', values(slotsAt('2026-12-10 10:00:00', lead: Schedule::leadMinutes(60, 10, 6)))[0], '120 phút → 12:00');
+    App\Settings::set('lead_minutes', '30');
+    App\Settings::set('lead_per_sheet', '10');
+    eq('2026-12-10 11:00', Schedule::current(1)[0]['value'], '40 phút');
+    eq('2026-12-10 12:00', Schedule::current(8)[0]['value'], '110 phút');
+    App\Settings::set('daily_cap_sheets', '10');
+    App\Settings::set('lead_per_sheet', '0');
+    eq('2026-12-10', Schedule::current(10)[0]['date'], 'vừa đủ công suất');
+    eq('2026-12-10', Schedule::current(15)[0]['date'], 'đơn lớn hơn công suất ngày vẫn nhận được vào ngày còn trống');
+    make_order([], [[3000, 2000], [3000, 2000], [3000, 2000], [3000, 2000]]); // 2 tờ cho hôm nay
+    eq('2026-12-11', Schedule::current(9)[0]['date'], '2 + 9 > 10 tờ: dời sang mai');
+    eq('2026-12-11', Schedule::current(15)[0]['date'], 'đơn lớn chỉ nhận vào ngày chưa có đơn');
+});
+
+test('usage cộng số tờ ước tính của đơn; thông báo hôm nay', function () {
+    $o = make_order([], [[3000, 2000], [3000, 2000], [3000, 2000], [3000, 2000]]); // 4 tấm 10×15 = 2 tờ
+    eq(2, (int) $o['sheets_est']);
+    eq(2, Schedule::usage()[substr($o['slot_at'], 0, 10)] ?? 0);
+    eq(null, Schedule::todayNotice());
+    App\Db::run("INSERT INTO special_days (day, closed, open_time, close_time, note) VALUES ('2026-12-10', 0, '13:00', '18:00', 'Chiều mới mở')");
+    eq(['closed' => false, 'open' => '13:00', 'close' => '18:00', 'note' => 'Chiều mới mở'], Schedule::todayNotice());
+    App\Db::run("UPDATE special_days SET closed = 1 WHERE day = '2026-12-10'");
+    eq(true, Schedule::todayNotice()['closed']);
+});

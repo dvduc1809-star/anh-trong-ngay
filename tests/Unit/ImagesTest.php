@@ -112,11 +112,10 @@ test('T03 · ảnh 600×800 in A4 bị cảnh báo mờ, in 6×9 thì không', f
 
 test('T16 · tệp in đúng số điểm ảnh của từng khổ ở 300 DPI', function () {
     $r = Images::store(make_jpeg(3600, 2400));
-    $photo = ['id' => 1, 'file' => $r['file'], 'w_px' => 3600, 'h_px' => 2400, 'crop_x' => 0, 'crop_y' => 0, 'crop_w' => 100, 'crop_h' => 100];
+    $item = ['id' => 1, 'file' => $r['file'], 'w_px' => 3600, 'h_px' => 2400, 'crop_x' => 0, 'crop_y' => 0, 'crop_w' => 100, 'crop_h' => 100, 'fit_mode' => 'fit'];
     $expect = ['6×9' => [60, 90], '9×12' => [90, 120], '10×15' => [100, 150], '13×18' => [130, 180], '15×21' => [150, 210], 'A4' => [210, 297]];
     foreach ($expect as $name => [$w, $h]) {
-        $order = ['id' => 999, 'size_w_mm' => $w, 'size_h_mm' => $h, 'fit_mode' => 'fit'];
-        $path = Images::renderPrint($photo, $order);
+        $path = Images::renderItem($item + ['w_mm' => $w, 'h_mm' => $h], 999);
         $i = getimagesize($path);
         eq([Images::px($h), Images::px($w)], [$i[0], $i[1]], "khổ $name (giấy ngang theo ảnh ngang)");
         // đo kích thước thật khi in ở 300 DPI, sai số ≤ 1 mm
@@ -128,7 +127,7 @@ test('T16 · tệp in đúng số điểm ảnh của từng khổ ở 300 DPI',
 
 test('tệp in có ghi 300 DPI trong file', function () {
     $r = Images::store(make_jpeg(1800, 1200));
-    $path = Images::renderPrint(['id' => 2, 'file' => $r['file'], 'w_px' => 1800, 'h_px' => 1200, 'crop_x' => 0, 'crop_y' => 0, 'crop_w' => 100, 'crop_h' => 100], ['id' => 998, 'size_w_mm' => 100, 'size_h_mm' => 150, 'fit_mode' => 'fill']);
+    $path = Images::renderItem(['id' => 2, 'file' => $r['file'], 'w_px' => 1800, 'h_px' => 1200, 'crop_x' => 0, 'crop_y' => 0, 'crop_w' => 100, 'crop_h' => 100, 'w_mm' => 100, 'h_mm' => 150, 'fit_mode' => 'fill'], 998);
     $bytes = file_get_contents($path);
     // JFIF APP0: đơn vị 1 (DPI), 300×300
     $pos = strpos($bytes, 'JFIF');
@@ -140,7 +139,7 @@ test('tệp in có ghi 300 DPI trong file', function () {
 
 test('giữ trọn ảnh: có viền trắng, không cắt', function () {
     $r = Images::store(make_jpeg(3000, 3000));
-    $path = Images::renderPrint(['id' => 3, 'file' => $r['file'], 'w_px' => 3000, 'h_px' => 3000, 'crop_x' => 0, 'crop_y' => 0, 'crop_w' => 100, 'crop_h' => 100], ['id' => 997, 'size_w_mm' => 100, 'size_h_mm' => 150, 'fit_mode' => 'fit']);
+    $path = Images::renderItem(['id' => 3, 'file' => $r['file'], 'w_px' => 3000, 'h_px' => 3000, 'crop_x' => 0, 'crop_y' => 0, 'crop_w' => 100, 'crop_h' => 100, 'w_mm' => 100, 'h_mm' => 150, 'fit_mode' => 'fit'], 997);
     $im = imagecreatefromjpeg($path);
     $c = imagecolorsforindex($im, imagecolorat($im, 600, 5));
     ok($c['red'] > 245 && $c['green'] > 245 && $c['blue'] > 245, 'mép trên trắng');

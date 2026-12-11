@@ -1,4 +1,5 @@
-/* Ảnh Trong Ngày — luồng đặt in (bước 1: ảnh & cỡ, bước 2: nhận ảnh & liên hệ) */
+/* Ảnh Trong Ngày — luồng đặt in (bước 1: ảnh, khổ, số lượng; bước 2: giỏ, nhận ảnh, liên hệ).
+ * Mỗi ảnh có một hoặc nhiều dòng (khổ + số lượng + chế độ in + tuỳ chọn thêm). Máy chủ tính lại mọi thứ khi chốt đơn. */
 (function () {
   'use strict';
 
@@ -6,7 +7,7 @@
   if (!app) return;
   var B = JSON.parse(app.getAttribute('data-boot'));
   var I = B.i18n || {};
-  var STORE = 'atn_draft_v1';
+  var STORE = 'atn_draft_v2';
 
   function T(k, vars) {
     var s = I[k] != null ? I[k] : k;
@@ -15,56 +16,93 @@
   }
   function $(id) { return document.getElementById(id); }
   function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
-  var EN = B.lang === 'en';
+  var EN = B.lang !== 'vi';
   function num(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, EN ? ',' : '.'); }
   function vnd(n) { return num(n) + (EN ? '₫' : 'đ'); }
+  var ICON = {
+    minus: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12h14"/></svg>',
+    plus: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>',
+    x: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+    check: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.4" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+    warn: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M12 3l10 18H2z"/><path d="M12 10v5"/></svg>'
+  };
+
+  /* ---------- danh mục ---------- */
+  function sizeById(id) { return B.sizes.find(function (s) { return s.id === id; }) || null; }
+  var LAM = B.addons.find(function (a) { return a.code === 'laminate'; }) || null;
+  function addonsFor(sizeId) {
+    return B.addons.filter(function (a) {
+      return (!a.types.length || a.types.indexOf('print') !== -1) && (!a.sizes.length || a.sizes.indexOf(sizeId) !== -1);
+    });
+  }
+  function addonById(id) { return B.addons.find(function (a) { return a.id === id; }) || null; }
 
   /* ---------- trạng thái ---------- */
   var S = {
     step: 1,
-    sizeId: B.sizes.length ? (B.sizes.find(function (s) { return s.name === '10×15'; }) || B.sizes[0]).id : null,
+    defSize: sizeById(B.defaultSize) ? B.defaultSize : (B.sizes[0] ? B.sizes[0].id : null),
     fit: 'fill',
     laminate: false,
     photos: [],
+    select: false,
     method: null,
     zoneId: null,
     slot: null,
     slots: [],
     day: null,
     draft: null,
-    busy: false
+    busy: false,
+    coupon: null // {code, coupon:{kind,value,max_discount,types,sizes}}
   };
   var keySeq = 0;
 
-  function size() { return B.sizes.find(function (s) { return s.id === S.sizeId; }) || B.sizes[0]; }
+  function newLine(sizeId) {
+    var sid = sizeId || S.defSize;
+    var adds = [];
+    if (S.laminate && LAM && addonsFor(sid).indexOf(LAM) !== -1) adds.push(LAM.id);
+    return { key: ++keySeq, sizeId: sid, qty: 1, fit: S.fit, addons: adds, crop: null };
+  }
+  function lineSize(l) { return sizeById(l.sizeId) || sizeById(S.defSize) || B.sizes[0]; }
 
-  /* ---------- hình học: phải khớp với App\Images ---------- */
-  function orient(iw, ih, pw, ph) {
-    var a = Math.min(pw, ph), b = Math.max(pw, ph);
-    return iw > ih ? [b, a] : [a, b];
-  }
-  function defaultCrop(iw, ih, pw, ph) {
-    var p = orient(iw, ih, pw, ph), pr = p[0] / p[1], ir = iw / ih;
-    if (ir > pr) { var w = pr / ir * 100; return { x: (100 - w) / 2, y: 0, w: w, h: 100 }; }
-    var h = ir / pr * 100; return { x: 0, y: (100 - h) / 2, w: 100, h: h };
-  }
-  /* Giữ tâm khung khi đổi khổ giấy */
-  function adaptCrop(c, iw, ih, pw, ph) {
-    if (!c) return null;
-    var p = orient(iw, ih, pw, ph), ratio = p[0] / p[1];
-    var cx = (c.x + c.w / 2) / 100 * iw, cy = (c.y + c.h / 2) / 100 * ih;
-    var wpx = c.w / 100 * iw, hpx = wpx / ratio;
-    if (hpx > ih) { hpx = ih; wpx = hpx * ratio; }
-    if (wpx > iw) { wpx = iw; hpx = wpx / ratio; }
-    var x = Math.min(Math.max(cx - wpx / 2, 0), iw - wpx), y = Math.min(Math.max(cy - hpx / 2, 0), ih - hpx);
-    return { x: x / iw * 100, y: y / ih * 100, w: wpx / iw * 100, h: hpx / ih * 100 };
-  }
-  function cropOf(p) { var s = size(); return S.fit === 'fit' ? { x: 0, y: 0, w: 100, h: 100 } : (p.crop || defaultCrop(p.w, p.h, s.w, s.h)); }
-  function lowRes(p) {
+  /* ---------- hình học & tính tiền: dùng chung calc.js (khớp App\Images, App\Pricing) ---------- */
+  var G = window.ATN, orient = G.orient, defaultCrop = G.defaultCrop, adaptCrop = G.adaptCrop;
+  function cropOf(p, l) { var s = lineSize(l); return l.fit === 'fit' ? { x: 0, y: 0, w: 100, h: 100 } : (l.crop || defaultCrop(p.w, p.h, s.w, s.h)); }
+  function lowRes(p, l) {
     if (!p.w) return false;
-    var s = size(), o = orient(p.w, p.h, s.w, s.h), c = cropOf(p);
-    var dpi = Math.min((p.w * c.w / 100) / (o[0] / 25.4), (p.h * c.h / 100) / (o[1] / 25.4));
-    return dpi < B.warnDpi;
+    var s = lineSize(l);
+    return G.dpi(p.w, p.h, cropOf(p, l), s.w, s.h) < B.warnDpi;
+  }
+  function setSize(p, l, sid) {
+    var s = sizeById(sid); if (!s) return;
+    if (l.crop && p.w) l.crop = adaptCrop(l.crop, p.w, p.h, s.w, s.h);
+    l.sizeId = sid;
+    var ok = addonsFor(sid).map(function (a) { return a.id; });
+    l.addons = l.addons.filter(function (id) { return ok.indexOf(id) !== -1; });
+  }
+
+  /* ---------- tính tiền (máy chủ tính lại khi chốt đơn) ---------- */
+  var CATALOG = { sizes: {}, addons: {} };
+  B.sizes.forEach(function (s) { CATALOG.sizes[s.id] = { price: s.price, tiers: s.tiers, type: 'print' }; });
+  B.addons.forEach(function (a) { CATALOG.addons[a.id] = { price: a.price }; });
+  function nextTier(s, qty) {
+    var n = G.nextTier(s.price, s.tiers, qty);
+    return n ? { more: n.more, price: n.price, name: s.name } : null;
+  }
+  function allLines() {
+    var out = [];
+    S.photos.forEach(function (p) { if (p.status === 'done') p.lines.forEach(function (l) { out.push({ p: p, l: l }); }); });
+    return out;
+  }
+  function quote() {
+    var rows = allLines(), zone = null, fee = null;
+    if (S.method === 'ship') {
+      zone = B.zones.find(function (z) { return z.id === S.zoneId; }) || null;
+      if (zone) fee = zone.fee;
+    }
+    var r = G.compute(rows.map(function (x) { return { size_id: x.l.sizeId, qty: x.l.qty, addons: x.l.addons, type: 'print' }; }),
+      CATALOG, S.coupon ? S.coupon.coupon : null, fee, B.freeShipFrom);
+    rows.forEach(function (x, i) { x.unit = r.lines[i].unit; x.addUnit = r.lines[i].addon_unit; x.total = r.lines[i].total; });
+    return { rows: rows, bySize: r.qty_by_size, order: r.order, qty: r.qty, sub: r.subtotal, disc: r.discount, fee: r.ship_fee, total: r.total, zone: zone };
   }
 
   /* ---------- lưu tạm trong phiên ---------- */
@@ -75,8 +113,11 @@
       if (!S.draft) return;
       try {
         sessionStorage.setItem(STORE, JSON.stringify({
-          draft: S.draft, sizeId: S.sizeId, fit: S.fit, laminate: S.laminate, method: S.method, zoneId: S.zoneId,
-          photos: S.photos.filter(function (p) { return p.id; }).map(function (p) { return { id: p.id, qty: p.qty, crop: p.crop }; }),
+          draft: S.draft, defSize: S.defSize, fit: S.fit, laminate: S.laminate, method: S.method, zoneId: S.zoneId,
+          coupon: S.coupon ? S.coupon.code : null,
+          photos: S.photos.filter(function (p) { return p.id; }).map(function (p) {
+            return { id: p.id, lines: p.lines.map(function (l) { return { sizeId: l.sizeId, qty: l.qty, fit: l.fit, addons: l.addons, crop: l.crop }; }) };
+          }),
           name: $('name').value, phone: $('phone').value, address: $('address').value, note: $('note').value
         }));
       } catch (e) { /* bộ nhớ đầy hoặc chế độ riêng tư */ }
@@ -167,7 +208,7 @@
     });
   }
 
-  /* ---------- hàng đợi tải lên ---------- */
+  /* ---------- hàng đợi tải lên (2 luồng, tự gửi lại) ---------- */
   var queue = [], active = 0, MAX_PAR = 2;
   function enqueue(p) { queue.push(p); pump(); }
   function pump() {
@@ -240,9 +281,8 @@
     var room = B.maxPhotos - S.photos.length;
     if (files.length > room) { showPhotoErr(T('err_too_many', { n: B.maxPhotos })); files = files.slice(0, Math.max(0, room)); }
     files.forEach(function (f) {
-      var p = { key: ++keySeq, file: f, name: f.name || 'anh.jpg', qty: 1, crop: null, status: 'processing', progress: 0, w: 0, h: 0 };
+      var p = { key: ++keySeq, file: f, name: f.name || 'anh.jpg', lines: [newLine()], status: 'processing', progress: 0, w: 0, h: 0 };
       S.photos.push(p);
-      renderPhotos();
       enqueue(p);
     });
     if (files.length) renderPhotos();
@@ -257,11 +297,11 @@
 
   /* ---------- vẽ giao diện bước 1 ---------- */
   function renderSizes() {
-    var max = 29.7, k = 38 / max;
+    var k = 38 / 29.7;
     $('sizes').innerHTML = B.sizes.map(function (s) {
       var gw = Math.max(5, Math.round(s.w / 10 * k)), gh = Math.max(7, Math.round(s.h / 10 * k));
-      return '<button type="button" class="size" data-id="' + s.id + '" aria-pressed="' + (s.id === S.sizeId) + '">' +
-        '<span class="tick"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.4" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>' +
+      return '<button type="button" class="size" data-id="' + s.id + '" aria-pressed="' + (s.id === S.defSize) + '">' +
+        '<span class="tick">' + ICON.check + '</span>' +
         '<span class="g"><i style="width:' + gw + 'px;height:' + gh + 'px"></i></span><b>' + esc(s.name) + '</b><small>' + vnd(s.price) + '</small></button>';
     }).join('');
   }
@@ -269,16 +309,17 @@
     $('modeFill').setAttribute('aria-pressed', S.fit === 'fill');
     $('modeFit').setAttribute('aria-pressed', S.fit === 'fit');
     $('modeHint').textContent = T(S.fit === 'fill' ? 'fill_hint' : 'fit_hint');
-    $('cropLabel').hidden = S.fit === 'fit';
   }
-  function sheetHtml(p) {
-    var s = size(), o = p.w ? orient(p.w, p.h, s.w, s.h) : [s.w, s.h], c = cropOf(p);
+  function sheetHtml(p, l, h) {
+    var s = lineSize(l), o = p.w ? orient(p.w, p.h, s.w, s.h) : [s.w, s.h], c = cropOf(p, l), fit = l.fit === 'fit';
     var img = '';
     if (p.url) {
-      img = S.fit === 'fit' ? '<img alt="" src="' + esc(p.url) + '">' :
+      img = fit ? '<img alt="" src="' + esc(p.url) + '">' :
         '<img alt="" src="' + esc(p.url) + '" style="width:' + (10000 / c.w) + '%;height:' + (10000 / c.h) + '%;left:' + (-c.x / c.w * 100) + '%;top:' + (-c.y / c.h * 100) + '%">';
     }
-    return '<span class="sheet' + (S.fit === 'fit' ? ' fit' : '') + '" style="aspect-ratio:' + o[0] + '/' + o[1] + '"><span class="in">' + img + '</span>' +
+    // Ô nhỏ (giỏ, cửa sổ khổ): h là cạnh dài tối đa — giấy ngang thì thu chiều cao để không tràn ô
+    if (h && o[0] > o[1]) h = Math.round(h * o[1] / o[0]);
+    return '<span class="sheet' + (fit ? ' fit' : '') + '" style="aspect-ratio:' + o[0] + '/' + o[1] + (h ? ';height:' + h + 'px' : '') + '"><span class="in">' + img + '</span>' +
       '<i class="cm tl"></i><i class="cm tr"></i><i class="cm bl"></i><i class="cm br"></i></span>';
   }
   function overlayHtml(p) {
@@ -289,24 +330,34 @@
     return '';
   }
   function photoInner(p) {
-    var warn = p.status === 'done' && lowRes(p);
-    return '<button type="button" class="proofbox" data-crop aria-label="' + esc(T('crop_title')) + ' ' + esc(p.name) + '">' +
-      '<span class="fname">' + esc(p.name) + '</span>' + sheetHtml(p) +
-      (warn ? '<span class="badge-warn" data-testid="lowres"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M12 3l10 18H2z"/><path d="M12 10v5"/></svg>' + esc(T('low_res')) + '</span>' : '') +
+    var l = p.lines[0], s = lineSize(l), done = p.status === 'done';
+    var warn = done && p.lines.some(function (x) { return lowRes(p, x); });
+    var sel = S.select && p.sel;
+    var extra = p.lines.length > 1 ? '<small>+' + (p.lines.length - 1) + '</small>' : '';
+    return '<button type="button" class="proofbox" data-crop aria-label="' + esc((S.select ? T('select_photo') : T('crop_title')) + ' ' + p.name) + '"' + (S.select ? ' aria-pressed="' + !!sel + '"' : '') + '>' +
+      '<span class="fname">' + esc(p.name) + '</span>' + sheetHtml(p, l) +
+      (warn ? '<span class="badge-warn" data-testid="lowres">' + ICON.warn + esc(T('low_res')) + '</span>' : '') +
+      (S.select ? '<span class="selmark' + (sel ? ' on' : '') + '">' + ICON.check + '</span>' : '') +
       overlayHtml(p) + '</button>' +
-      '<button type="button" class="x" data-remove aria-label="' + esc(T('remove')) + '"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>' +
-      '<div class="stepper"><button type="button" data-dec aria-label="' + esc(T('less')) + '"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12h14"/></svg></button>' +
-      '<span data-qty>' + p.qty + '</span><button type="button" data-inc aria-label="' + esc(T('more')) + '"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button></div>';
+      '<button type="button" class="x" data-remove aria-label="' + esc(T('remove')) + '">' + ICON.x + '</button>' +
+      '<div class="ph-row"><button type="button" class="linebtn" data-lines aria-label="' + esc(T('lines_title') + ' · ' + p.name) + '"' + (done ? '' : ' disabled') + '><b>' + esc(s.name) + '</b>' + extra +
+      '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>' +
+      '<div class="stepper sm"><button type="button" data-dec aria-label="' + esc(T('less')) + '">' + ICON.minus + '</button>' +
+      '<span data-qty>' + l.qty + '</span><button type="button" data-inc aria-label="' + esc(T('more')) + '">' + ICON.plus + '</button></div></div>';
   }
   function renderPhotos() {
     var has = S.photos.length > 0;
     $('picker').hidden = has;
     $('photosWrap').hidden = !has;
     $('photoCount').textContent = T('photos_count', { n: S.photos.length });
+    $('selBtn').setAttribute('aria-pressed', S.select);
+    $('selBtn').textContent = T(S.select ? 'select_done' : 'select_many');
     var box = $('photos');
+    box.classList.toggle('selecting', S.select);
     box.innerHTML = S.photos.map(function (p) {
-      return '<div class="ph" data-key="' + p.key + '" style="position:relative">' + photoInner(p) + '</div>';
-    }).join('') + (S.photos.length < B.maxPhotos ? '<button type="button" class="add" id="addMore"><i><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></i>' + esc(T('add_photos')) + '</button>' : '');
+      return '<div class="ph" data-key="' + p.key + '">' + photoInner(p) + '</div>';
+    }).join('') + (!S.select && S.photos.length < B.maxPhotos ? '<button type="button" class="add" id="addMore"><i><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></i>' + esc(T('add_photos')) + '</button>' : '');
+    renderApply();
   }
   function renderPhoto(p) {
     var el = document.querySelector('.ph[data-key="' + p.key + '"]');
@@ -320,38 +371,163 @@
     if (b) b.style.width = p.progress + '%';
   }
 
-  /* ---------- tính tiền (máy chủ tính lại khi chốt đơn) ---------- */
-  function quote() {
-    var s = size(), qty = 0;
-    S.photos.forEach(function (p) { if (p.status === 'done') qty += p.qty; });
-    var unit = s.price + (S.laminate ? B.laminatePrice : 0), sub = unit * qty, fee = 0, zone = null;
-    if (S.method === 'ship') {
-      zone = B.zones.find(function (z) { return z.id === S.zoneId; }) || null;
-      if (zone) fee = (B.freeShipFrom > 0 && sub >= B.freeShipFrom) ? 0 : zone.fee;
-    }
-    return { qty: qty, unit: unit, sub: sub, fee: fee, total: sub + fee, zone: zone };
+  /* ---------- chọn nhiều ảnh → áp dụng một lần ---------- */
+  var AP = { sizeId: null, qty: 1, fit: 'fill', addons: [], asNew: false };
+  function selected() { return S.photos.filter(function (p) { return p.sel && p.status === 'done'; }); }
+  function addonToggles(sizeId, chosen, attr) {
+    return addonsFor(sizeId).map(function (a) {
+      var on = chosen.indexOf(a.id) !== -1;
+      return '<button type="button" class="tog" role="switch" ' + attr + '="' + a.id + '" aria-checked="' + on + '"><span class="track-sw"><i></i></span>' + esc(a.name) + ' <small>+' + num(a.price) + '</small></button>';
+    }).join('');
   }
+  function sizeOptions(sel) {
+    return B.sizes.map(function (s) { return '<option value="' + s.id + '"' + (s.id === sel ? ' selected' : '') + '>' + esc(s.name) + ' · ' + vnd(s.price) + '</option>'; }).join('');
+  }
+  function renderApply() {
+    var box = $('applyBox');
+    box.hidden = !S.select;
+    if (!S.select) return;
+    if (!AP.sizeId) AP.sizeId = S.defSize;
+    var n = selected().length;
+    box.innerHTML = '<div class="panel-head"><h2>' + esc(T('apply_title', { n: n })) + '</h2>' +
+      '<button type="button" class="btn ghost sm" data-ap-all>' + esc(T('select_all')) + '</button></div>' +
+      '<div class="lrow"><label class="field"><span class="label">' + esc(T('size')) + '</span><select class="input sm" data-ap-size>' + sizeOptions(AP.sizeId) + '</select></label>' +
+      '<div class="field"><span class="label">' + esc(T('qty')) + '</span><div class="stepper"><button type="button" data-ap-dec aria-label="' + esc(T('less')) + '">' + ICON.minus + '</button><span data-ap-qty>' + AP.qty + '</span><button type="button" data-ap-inc aria-label="' + esc(T('more')) + '">' + ICON.plus + '</button></div></div></div>' +
+      '<div class="seg" role="group"><button type="button" data-ap-fit="fill" aria-pressed="' + (AP.fit === 'fill') + '">' + esc(T('fill')) + '</button><button type="button" data-ap-fit="fit" aria-pressed="' + (AP.fit === 'fit') + '">' + esc(T('fit')) + '</button></div>' +
+      '<div class="togs">' + addonToggles(AP.sizeId, AP.addons, 'data-ap-addon') + '</div>' +
+      '<button type="button" class="tog" role="switch" data-ap-new aria-checked="' + AP.asNew + '"><span class="track-sw"><i></i></span>' + esc(T('apply_as_new')) + '</button>' +
+      '<button type="button" class="btn block" data-ap-go' + (n ? '' : ' disabled') + '>' + esc(T('apply_btn', { n: n })) + '</button>';
+  }
+  function applySelected() {
+    selected().forEach(function (p) {
+      var l;
+      if (AP.asNew) { l = newLine(AP.sizeId); p.lines.push(l); }
+      else { l = p.lines[0]; setSize(p, l, AP.sizeId); }
+      l.qty = AP.qty; l.fit = AP.fit;
+      var ok = addonsFor(AP.sizeId).map(function (a) { return a.id; });
+      l.addons = AP.addons.filter(function (id) { return ok.indexOf(id) !== -1; });
+      p.sel = false;
+    });
+    S.select = false;
+    renderPhotos(); renderBar(); save();
+  }
+  $('applyBox').addEventListener('click', function (e) {
+    var t = e.target.closest('button'); if (!t) return;
+    if (t.hasAttribute('data-ap-all')) { var all = S.photos.every(function (p) { return p.sel || p.status !== 'done'; }); S.photos.forEach(function (p) { p.sel = !all && p.status === 'done'; }); renderPhotos(); return; }
+    if (t.hasAttribute('data-ap-dec')) { AP.qty = Math.max(1, AP.qty - 1); }
+    else if (t.hasAttribute('data-ap-inc')) { AP.qty = Math.min(99, AP.qty + 1); }
+    else if (t.hasAttribute('data-ap-fit')) { AP.fit = t.getAttribute('data-ap-fit'); }
+    else if (t.hasAttribute('data-ap-addon')) { var id = +t.getAttribute('data-ap-addon'), i = AP.addons.indexOf(id); if (i === -1) AP.addons.push(id); else AP.addons.splice(i, 1); }
+    else if (t.hasAttribute('data-ap-new')) { AP.asNew = !AP.asNew; }
+    else if (t.hasAttribute('data-ap-go')) { applySelected(); return; }
+    renderApply();
+  });
+  $('applyBox').addEventListener('change', function (e) {
+    if (e.target.hasAttribute('data-ap-size')) { AP.sizeId = +e.target.value; renderApply(); }
+  });
+
+  /* ---------- cửa sổ các dòng của một ảnh ---------- */
+  function openLines(p) {
+    if (p.status !== 'done') return;
+    var m = document.createElement('div');
+    m.className = 'modal';
+    m.setAttribute('role', 'dialog'); m.setAttribute('aria-modal', 'true'); m.setAttribute('aria-label', T('lines_title'));
+    var trigger = document.activeElement;
+    function lineHtml(l, i) {
+      var s = lineSize(l), warn = lowRes(p, l);
+      return '<div class="lline" data-l="' + l.key + '">' +
+        '<div class="lrow"><span class="sheetmini">' + sheetHtml(p, l, 64) + '</span>' +
+        '<label class="field"><span class="label">' + esc(T('size')) + ' ' + (i + 1) + '</span><select class="input sm" data-l-size aria-label="' + esc(T('size')) + ' ' + (i + 1) + '">' + sizeOptions(s.id) + '</select></label></div>' +
+        (warn ? '<p class="badge-warn static">' + ICON.warn + esc(T('low_res')) + '</p>' : '') +
+        '<div class="lrow"><div class="stepper"><button type="button" data-l-dec aria-label="' + esc(T('less')) + '">' + ICON.minus + '</button><span data-l-qty>' + l.qty + '</span><button type="button" data-l-inc aria-label="' + esc(T('more')) + '">' + ICON.plus + '</button></div>' +
+        '<div class="seg" role="group"><button type="button" data-l-fit="fill" aria-pressed="' + (l.fit === 'fill') + '">' + esc(T('fill')) + '</button><button type="button" data-l-fit="fit" aria-pressed="' + (l.fit === 'fit') + '">' + esc(T('fit')) + '</button></div></div>' +
+        '<div class="togs">' + addonToggles(s.id, l.addons, 'data-l-addon') + '</div>' +
+        '<div class="lrow end">' + (l.fit === 'fill' ? '<button type="button" class="btn ghost sm" data-l-crop>' + esc(T('crop_title')) + '</button>' : '') +
+        (p.lines.length > 1 ? '<button type="button" class="btn ghost sm danger-t" data-l-del>' + esc(T('line_remove')) + '</button>' : '') + '</div></div>';
+    }
+    function paint() {
+      m.querySelector('[data-list]').innerHTML = p.lines.map(lineHtml).join('');
+      renderPhoto(p); renderBar(); save();
+    }
+    m.innerHTML = '<div class="box"><div class="modal-head"><h2>' + esc(T('lines_title')) + '</h2>' +
+      '<button type="button" class="icon-btn" data-close aria-label="' + esc(T('done')) + '">' + ICON.x + '</button></div>' +
+      '<p class="hint" style="margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(p.name) + '</p>' +
+      '<div class="llist" data-list></div>' +
+      '<button type="button" class="btn ghost block" data-l-add>' + ICON.plus + esc(T('line_add')) + '</button>' +
+      '<button type="button" class="btn block" data-close>' + esc(T('done')) + '</button></div>';
+    document.body.appendChild(m);
+    document.body.style.overflow = 'hidden';
+    paint();
+    function find(t) { var el = t.closest('[data-l]'); return el ? p.lines.find(function (x) { return x.key === +el.getAttribute('data-l'); }) : null; }
+    function close() { document.body.style.overflow = ''; m.remove(); document.removeEventListener('keydown', onKey); if (trigger && trigger.focus) trigger.focus(); }
+    function onKey(e) { if (e.key === 'Escape' && !document.querySelector('.modal.crop')) close(); }
+    document.addEventListener('keydown', onKey);
+    m.addEventListener('click', function (e) {
+      if (e.target === m || e.target.closest('[data-close]')) { close(); return; }
+      var t = e.target.closest('button'); if (!t) return;
+      if (t.hasAttribute('data-l-add')) {
+        var used = p.lines.map(function (x) { return x.sizeId; });
+        var next = B.sizes.find(function (s) { return used.indexOf(s.id) === -1; }) || B.sizes[0];
+        p.lines.push(newLine(next.id)); paint();
+        var last = m.querySelector('.lline:last-child select'); if (last) last.focus();
+        return;
+      }
+      var l = find(t); if (!l) return;
+      if (t.hasAttribute('data-l-dec')) l.qty = Math.max(1, l.qty - 1);
+      else if (t.hasAttribute('data-l-inc')) l.qty = Math.min(99, l.qty + 1);
+      else if (t.hasAttribute('data-l-fit')) l.fit = t.getAttribute('data-l-fit');
+      else if (t.hasAttribute('data-l-addon')) { var id = +t.getAttribute('data-l-addon'), i = l.addons.indexOf(id); if (i === -1) l.addons.push(id); else l.addons.splice(i, 1); }
+      else if (t.hasAttribute('data-l-del')) { p.lines = p.lines.filter(function (x) { return x !== l; }); }
+      else if (t.hasAttribute('data-l-crop')) { openCrop(p, l, paint); return; }
+      paint();
+    });
+    m.addEventListener('change', function (e) {
+      if (!e.target.hasAttribute('data-l-size')) return;
+      var l = find(e.target); if (!l) return;
+      setSize(p, l, +e.target.value); paint();
+    });
+    m.querySelector('[data-close]').focus();
+  }
+
+  /* ---------- thanh tóm tắt ---------- */
   function pendingUploads() { return S.photos.some(function (p) { return p.status === 'processing' || p.status === 'uploading'; }); }
+  function sizeSummary(q) {
+    var key = q.order.length > 1 ? 'prints_short' : 'prints';
+    return q.order.map(function (sid) { var s = sizeById(sid); return T(key, { n: q.bySize[sid], size: s ? s.name : '' }); }).join(', ');
+  }
+  function tierHint(q) {
+    var best = null;
+    q.order.forEach(function (sid) { var s = sizeById(sid), n = s && nextTier(s, q.bySize[sid]); if (n && (!best || n.more < best.more)) best = n; });
+    // Chỉ gợi ý khi còn thiếu ít (≤ 10 tấm), tránh thúc khách mua thêm quá nhiều
+    return best && best.more <= 10 ? T('tier_hint', { n: best.more, size: best.name, p: vnd(best.price) }) : '';
+  }
   function renderBar() {
-    var q = quote(), s = size();
-    var lbl = T('prints', { n: q.qty, size: s.name }) + (S.laminate ? T('prints_laminated') : '');
+    var q = quote();
+    var lbl = q.qty ? sizeSummary(q) : T('prints', { n: 0, size: (sizeById(S.defSize) || {}).name || '' });
+    var anyLam = LAM && q.rows.some(function (r) { return r.l.addons.indexOf(LAM.id) !== -1; });
+    if (anyLam && q.order.length === 1) lbl += T('prints_laminated');
     $('barCount').textContent = lbl;
     $('barTotal').textContent = vnd(q.total);
+    var hint = S.step === 1 ? tierHint(q) : '';
+    $('tierHint').textContent = hint; $('tierHint').hidden = !hint;
     var lines = $('barLines');
     document.querySelector('.bar-bottom').classList.toggle('s2', S.step === 2);
     if (S.step === 2) {
       lines.hidden = false;
-      lines.innerHTML = '<div><span>' + esc(lbl) + '</span><span>' + vnd(q.sub) + '</span></div>' +
-        '<div><span>' + esc(S.method === 'ship' ? (q.zone && q.fee === 0 ? T('free_ship') : T('fee')) : T('pickup_line')) + '</span><span>' + vnd(q.fee) + '</span></div>';
+      var html = '<div><span>' + esc(T('subtotal')) + '</span><span>' + vnd(q.sub) + '</span></div>';
+      if (q.disc) html += '<div><span>' + esc(T('discount_line', { c: S.coupon.code })) + '</span><span>−' + vnd(q.disc) + '</span></div>';
+      html += '<div><span>' + esc(S.method === 'ship' ? (q.zone && q.fee === 0 ? T('free_ship') : T('fee')) : T('pickup_line')) + '</span><span>' + vnd(q.fee) + '</span></div>';
+      lines.innerHTML = html;
       $('barCount').hidden = true;
       $('nextLabel').textContent = T('pay') + ' · ' + vnd(q.total);
-      $('next').disabled = S.busy;
+      $('next').disabled = S.busy || q.qty < 1;
+      renderCart(q);
     } else {
       lines.hidden = true;
       $('barCount').hidden = false;
       var waiting = pendingUploads();
       $('nextLabel').textContent = waiting ? T('wait_uploads') : T('continue');
-      $('next').disabled = waiting || q.qty < 1;
+      $('next').disabled = waiting || q.qty < 1 || !B.accepting;
     }
     padForBar();
   }
@@ -362,7 +538,60 @@
   }
   window.addEventListener('resize', padForBar);
 
-  /* ---------- bước 2 ---------- */
+  /* ---------- bước 2: giỏ ---------- */
+  function renderCart(q) {
+    var box = $('cart');
+    if (!q.rows.length) { box.innerHTML = '<p class="hint">' + esc(T('cart_empty')) + '</p>'; return; }
+    box.innerHTML = q.rows.map(function (r) {
+      var s = lineSize(r.l), adds = r.l.addons.map(function (id) { var a = addonById(id); return a ? a.name : ''; }).filter(Boolean);
+      var sub = [T(r.l.fit === 'fit' ? 'fit' : 'fill')].concat(adds).join(' · ');
+      return '<div class="crow" data-p="' + r.p.key + '" data-l="' + r.l.key + '">' +
+        '<span class="cthumb">' + sheetHtml(r.p, r.l, 48) + '</span>' +
+        '<span class="cinfo"><b>' + esc(s.name) + '</b><small>' + esc(sub) + '</small><small class="mono">' + vnd(r.unit + r.addUnit) + ' × ' + r.l.qty + ' = <b>' + vnd(r.total) + '</b></small></span>' +
+        '<span class="cact"><span class="stepper sm"><button type="button" data-c-dec aria-label="' + esc(T('less')) + '">' + ICON.minus + '</button><span>' + r.l.qty + '</span><button type="button" data-c-inc aria-label="' + esc(T('more')) + '">' + ICON.plus + '</button></span>' +
+        '<button type="button" class="icon-btn sm" data-c-del aria-label="' + esc(T('line_remove') + ' ' + s.name) + '">' + ICON.x + '</button></span></div>';
+    }).join('');
+  }
+  $('cart').addEventListener('click', function (e) {
+    var t = e.target.closest('button'), row = e.target.closest('.crow'); if (!t || !row) return;
+    var p = S.photos.find(function (x) { return x.key === +row.getAttribute('data-p'); }); if (!p) return;
+    var l = p.lines.find(function (x) { return x.key === +row.getAttribute('data-l'); }); if (!l) return;
+    if (t.hasAttribute('data-c-dec')) l.qty = Math.max(1, l.qty - 1);
+    else if (t.hasAttribute('data-c-inc')) l.qty = Math.min(99, l.qty + 1);
+    else if (t.hasAttribute('data-c-del')) {
+      if (p.lines.length > 1) p.lines = p.lines.filter(function (x) { return x !== l; });
+      else { removePhoto(p); if (!allLines().length) { history.back(); } loadSlotsSoon(); return; }
+    }
+    renderPhoto(p); renderBar(); save(); loadSlotsSoon();
+  });
+
+  /* ---------- mã giảm giá ---------- */
+  var COUPON_ERR = { not_found: 'coupon_not_found', not_started: 'coupon_not_started', expired: 'coupon_expired', used_up: 'coupon_used_up',
+    not_applicable: 'coupon_not_applicable', min_subtotal: 'coupon_min', phone_limit: 'coupon_phone_limit', first_order: 'coupon_first_order' };
+  function couponMsg(text, ok) { var m = $('couponMsg'); m.textContent = text || ''; m.hidden = !text; m.className = 'notice ' + (ok ? 'ok' : 'err'); }
+  function couponErrText(err, min) { return T(COUPON_ERR[err] || 'coupon_not_found', { p: min ? vnd(min) : '' }); }
+  function applyCoupon(code) {
+    code = (code || '').trim();
+    if (!code) { S.coupon = null; couponMsg(''); renderBar(); save(); return Promise.resolve(); }
+    var body = {
+      code: code, zone_id: S.method === 'ship' ? S.zoneId : null, phone: $('phone').value.trim() || null,
+      items: allLines().map(function (r) { return { size_id: r.l.sizeId, qty: r.l.qty, addons: r.l.addons }; })
+    };
+    $('couponBtn').disabled = true;
+    return api('POST', '/api/coupon', body).then(function (j) {
+      $('couponBtn').disabled = false;
+      if (j.status === 429) { couponMsg(T('err_rate')); return; }
+      if (!j.ok) { couponMsg(T('err_generic')); return; }
+      if (!j.valid) { S.coupon = null; couponMsg(couponErrText(j.error, j.min)); renderBar(); save(); return; }
+      S.coupon = { code: j.code, coupon: j.coupon };
+      $('coupon').value = j.code;
+      couponMsg(j.kind === 'free_ship' ? T('coupon_ok_ship', { c: j.code }) : T('coupon_ok', { c: j.code, p: vnd(j.discount) }), true);
+      renderBar(); save();
+    }, function () { $('couponBtn').disabled = false; couponMsg(T('err_network')); });
+  }
+  $('couponForm').addEventListener('submit', function (e) { e.preventDefault(); applyCoupon($('coupon').value); });
+
+  /* ---------- bước 2: nhận ảnh, khung giờ ---------- */
   function renderMethods() {
     $('mPickup').setAttribute('aria-pressed', S.method === 'pickup');
     $('mShip').setAttribute('aria-pressed', S.method === 'ship');
@@ -381,10 +610,14 @@
     if (slot.day === 1) return T('tomorrow');
     var d = slot.date.split('-'); return d[2] + '/' + d[1];
   }
+  function mix() {
+    var q = quote();
+    return q.order.map(function (sid) { return sid + ':' + q.bySize[sid]; }).join(',');
+  }
+  var slotTimer = null;
+  function loadSlotsSoon() { clearTimeout(slotTimer); slotTimer = setTimeout(loadSlots, 400); }
   function loadSlots() {
-    var q = Math.max(1, quote().qty);
-    $('slots').innerHTML = '';
-    return api('GET', '/api/slots?qty=' + q).then(function (j) {
+    return api('GET', '/api/slots?mix=' + encodeURIComponent(mix())).then(function (j) {
       S.slots = j.slots || [];
       if (S.slot && !S.slots.some(function (s) { return s.value === S.slot; })) S.slot = null;
       renderSlots();
@@ -428,8 +661,8 @@
   }
   function validate() {
     clearErrors();
-    var first = null, ok = true;
-    function bad(el, fn) { ok = false; fn(); if (!first) first = el; }
+    var first = null;
+    function bad(el, fn) { fn(); if (!first) first = el; }
     if (!S.method) bad($('mPickup'), function () { inlineErr('errMethod', T('err_method')); });
     if (S.method === 'ship') {
       if (!S.zoneId) bad($('zones'), function () { inlineErr('errZone', T('err_zone')); });
@@ -439,15 +672,21 @@
     if ($('name').value.trim().length < 2) bad($('name'), function () { fieldErr('fName', T('err_name')); });
     if (!normPhone($('phone').value)) bad($('phone'), function () { fieldErr('fPhone', T('err_phone')); });
     if (first) { first.scrollIntoView({ behavior: 'smooth', block: 'center' }); if (first.focus) first.focus({ preventScroll: true }); }
-    return ok;
+    return !first;
   }
   function submit() {
     if (S.busy || !validate()) return;
     S.busy = true; renderBar();
     $('nextLabel').textContent = T('sending');
+    var items = [];
+    S.photos.forEach(function (p) {
+      if (!p.id) return;
+      p.lines.forEach(function (l) {
+        items.push({ photo_id: p.id, size_id: l.sizeId, qty: l.qty, addons: l.addons, fit_mode: l.fit, crop: l.fit === 'fill' ? cropOf(p, l) : null });
+      });
+    });
     var body = {
-      size_id: S.sizeId, fit_mode: S.fit, laminate: S.laminate,
-      photos: S.photos.filter(function (p) { return p.id; }).map(function (p) { return { id: p.id, qty: p.qty, crop: S.fit === 'fill' ? cropOf(p) : null }; }),
+      items: items, coupon: S.coupon ? S.coupon.code : '',
       method: S.method, zone_id: S.zoneId, address: $('address').value.trim(), slot: S.slot,
       name: $('name').value.trim(), phone: $('phone').value.trim(), note: $('note').value.trim()
     };
@@ -467,7 +706,8 @@
         if (f.zone) inlineErr('errZone', T('err_zone'));
         if (f.method) inlineErr('errMethod', T('err_method'));
         if (f.note) fieldErr('fNote', T('err_note'));
-        if (f.size) { inlineErr('formErr', T('err_size')); }
+        if (f.coupon) { S.coupon = null; couponMsg(couponErrText(f.coupon)); renderBar(); $('coupon').focus(); }
+        if (f.size || f.addon) { inlineErr('formErr', T('err_size')); }
         if (f.photos) { inlineErr('formErr', T('err_photos')); }
         return;
       }
@@ -488,6 +728,7 @@
     document.querySelectorAll('.steps [data-s]').forEach(function (el) { el.classList.toggle('on', +el.getAttribute('data-s') <= n); });
     if (n === 2) {
       if (!fromPop) history.pushState({ step: 2 }, '', '#nhan-anh');
+      if (S.select) { S.select = false; renderPhotos(); }
       renderMethods(); loadSlots();
     }
     inlineErr('formErr', '');
@@ -496,15 +737,15 @@
   }
   window.addEventListener('popstate', function () { if (S.step === 2) goStep(1, true); });
 
-  /* ---------- cửa sổ căn khung ---------- */
-  function openCrop(p) {
-    if (!p.url || !p.w || S.fit === 'fit') return;
-    var s = size(), o = orient(p.w, p.h, s.w, s.h);
+  /* ---------- cửa sổ căn khung (một dòng) ---------- */
+  function openCrop(p, l, after) {
+    if (!p.url || !p.w || l.fit === 'fit') return;
+    var s = lineSize(l), o = orient(p.w, p.h, s.w, s.h);
     var m = document.createElement('div');
-    m.className = 'modal';
+    m.className = 'modal crop';
     m.setAttribute('role', 'dialog'); m.setAttribute('aria-modal', 'true'); m.setAttribute('aria-label', T('crop_title'));
-    m.innerHTML = '<div class="box"><div class="modal-head"><h2>' + esc(T('crop_title')) + '</h2>' +
-      '<button type="button" class="icon-btn" data-close aria-label="' + esc(T('cancel')) + '"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>' +
+    m.innerHTML = '<div class="box"><div class="modal-head"><h2>' + esc(T('crop_title')) + ' · ' + esc(s.name) + '</h2>' +
+      '<button type="button" class="icon-btn" data-close aria-label="' + esc(T('cancel')) + '">' + ICON.x + '</button></div>' +
       '<div class="stage" data-stage><img alt="" src="' + esc(p.url) + '"><span class="grid3"></span><span class="frame"></span></div>' +
       '<p class="hint" style="margin:0;text-align:center">' + esc(T('crop_hint')) + '</p>' +
       '<label class="zoom"><span class="label">' + esc(T('zoom')) + '</span><input type="range" min="1" max="4" step="0.01" value="1" data-zoom></label>' +
@@ -518,7 +759,7 @@
     W = Math.round(W); H = Math.round(H);
     stage.style.width = W + 'px'; stage.style.height = H + 'px';
     var base = Math.max(W / p.w, H / p.h);
-    var c = cropOf(p);
+    var c = cropOf(p, l);
     var z = Math.max(1, Math.min(4, (W / (c.w / 100)) / (p.w * base)));
     var dw, dh, ox, oy;
     function setZoom(nz, fx, fy) {
@@ -569,46 +810,68 @@
     }, { passive: false });
     zoomEl.addEventListener('input', function () { setZoom(parseFloat(zoomEl.value)); });
 
-    function close() { document.body.style.overflow = ''; m.remove(); document.removeEventListener('keydown', onKey); trigger && trigger.focus(); }
-    function onKey(e) { if (e.key === 'Escape') close(); }
     var trigger = document.activeElement;
+    function close() { m.remove(); if (!document.querySelector('.modal')) document.body.style.overflow = ''; document.removeEventListener('keydown', onKey); if (trigger && trigger.focus) trigger.focus(); }
+    function onKey(e) { if (e.key === 'Escape') close(); }
     document.addEventListener('keydown', onKey);
     m.addEventListener('click', function (e) {
       if (e.target === m || e.target.closest('[data-close]')) { close(); return; }
       if (e.target.closest('[data-reset]')) { var d = defaultCrop(p.w, p.h, s.w, s.h); z = Math.max(1, (W / (d.w / 100)) / (p.w * base)); dw = p.w * base * z; dh = p.h * base * z; ox = -d.x / 100 * dw; oy = -d.y / 100 * dh; clamp(); paint(); return; }
       if (e.target.closest('[data-done]')) {
-        p.crop = { x: Math.max(0, -ox / dw * 100), y: Math.max(0, -oy / dh * 100), w: Math.min(100, W / dw * 100), h: Math.min(100, H / dh * 100) };
-        renderPhoto(p); save(); close();
+        l.crop = { x: Math.max(0, -ox / dw * 100), y: Math.max(0, -oy / dh * 100), w: Math.min(100, W / dw * 100), h: Math.min(100, H / dh * 100) };
+        renderPhoto(p); save(); close(); if (after) after();
       }
     });
     m.querySelector('[data-done]').focus();
   }
 
   /* ---------- sự kiện ---------- */
+  // Chọn khổ ở bảng trên = đổi khổ dòng chính của mọi ảnh (và khổ mặc định cho ảnh thêm sau)
   $('sizes').addEventListener('click', function (e) {
     var b = e.target.closest('.size'); if (!b) return;
     var id = +b.getAttribute('data-id');
-    if (id === S.sizeId) return;
-    S.sizeId = id;
-    var s = size();
-    S.photos.forEach(function (p) { if (p.crop && p.w) p.crop = adaptCrop(p.crop, p.w, p.h, s.w, s.h); });
+    S.defSize = id;
+    S.photos.forEach(function (p) { setSize(p, p.lines[0], id); });
     renderSizes(); renderPhotos(); renderBar(); save();
   });
-  $('modeFill').addEventListener('click', function () { S.fit = 'fill'; renderMode(); renderPhotos(); save(); });
-  $('modeFit').addEventListener('click', function () { S.fit = 'fit'; renderMode(); renderPhotos(); save(); });
-  $('lam').addEventListener('click', function () { S.laminate = !S.laminate; $('lam').setAttribute('aria-checked', S.laminate); renderBar(); save(); });
-  $('lamPrice').textContent = T('laminate_price', { p: num(B.laminatePrice) });
+  function setFitAll(f) { S.fit = f; S.photos.forEach(function (p) { p.lines.forEach(function (l) { l.fit = f; }); }); renderMode(); renderPhotos(); save(); }
+  $('modeFill').addEventListener('click', function () { setFitAll('fill'); });
+  $('modeFit').addEventListener('click', function () { setFitAll('fit'); });
+  $('lam').addEventListener('click', function () {
+    S.laminate = !S.laminate;
+    $('lam').setAttribute('aria-checked', S.laminate);
+    if (LAM) S.photos.forEach(function (p) {
+      p.lines.forEach(function (l) {
+        var i = l.addons.indexOf(LAM.id);
+        if (S.laminate && i === -1 && addonsFor(l.sizeId).indexOf(LAM) !== -1) l.addons.push(LAM.id);
+        if (!S.laminate && i !== -1) l.addons.splice(i, 1);
+      });
+    });
+    renderBar(); save();
+  });
+  if (LAM) $('lamPrice').textContent = T('laminate_price', { p: num(LAM.price) }); else $('lamRow').hidden = true;
   $('pickBtn').addEventListener('click', function () { $('file').click(); });
   $('file').addEventListener('change', function () { addFiles(this.files); this.value = ''; });
+  $('selBtn').addEventListener('click', function () {
+    S.select = !S.select;
+    if (!S.select) S.photos.forEach(function (p) { p.sel = false; });
+    renderPhotos();
+  });
   $('photos').addEventListener('click', function (e) {
     if (e.target.closest('#addMore')) { $('file').click(); return; }
     var el = e.target.closest('.ph'); if (!el) return;
     var p = S.photos.find(function (x) { return x.key === +el.getAttribute('data-key'); }); if (!p) return;
     if (e.target.closest('[data-remove]')) { removePhoto(p); return; }
     if (e.target.closest('[data-retry]')) { p.status = 'uploading'; renderPhoto(p); enqueue(p); renderBar(); return; }
-    if (e.target.closest('[data-inc]')) { p.qty = Math.min(99, p.qty + 1); el.querySelector('[data-qty]').textContent = p.qty; renderBar(); save(); return; }
-    if (e.target.closest('[data-dec]')) { p.qty = Math.max(1, p.qty - 1); el.querySelector('[data-qty]').textContent = p.qty; renderBar(); save(); return; }
-    if (e.target.closest('[data-crop]')) openCrop(p);
+    var l = p.lines[0];
+    if (e.target.closest('[data-inc]')) { l.qty = Math.min(99, l.qty + 1); el.querySelector('[data-qty]').textContent = l.qty; renderBar(); save(); return; }
+    if (e.target.closest('[data-dec]')) { l.qty = Math.max(1, l.qty - 1); el.querySelector('[data-qty]').textContent = l.qty; renderBar(); save(); return; }
+    if (e.target.closest('[data-lines]')) { openLines(p); return; }
+    if (e.target.closest('[data-crop]')) {
+      if (S.select) { if (p.status === 'done') { p.sel = !p.sel; renderPhoto(p); renderApply(); } return; }
+      if (l.fit === 'fit') { openLines(p); return; }
+      openCrop(p, l);
+    }
   });
   ['dragenter', 'dragover'].forEach(function (ev) {
     app.addEventListener(ev, function (e) { if (S.step !== 1) return; e.preventDefault(); $('picker').classList.add('drag'); });
@@ -653,6 +916,7 @@
   $('shopAddr').textContent = B.shopAddress;
   $('shopHours').textContent = T('hours', { open: B.open, close: B.close });
   if (B.mapUrl) { $('mapLink').href = B.mapUrl; $('mapLink').hidden = false; }
+  $('couponWrap').hidden = !B.coupons;
   renderSizes(); renderMode(); renderPhotos(); renderBar();
   if (location.hash === '#nhan-anh') history.replaceState(null, '', location.pathname);
 
@@ -660,7 +924,7 @@
   try { saved = JSON.parse(sessionStorage.getItem(STORE) || 'null'); } catch (e) {}
   if (saved && saved.draft) {
     S.draft = saved.draft;
-    if (B.sizes.some(function (s) { return s.id === saved.sizeId; })) S.sizeId = saved.sizeId;
+    if (sizeById(saved.defSize)) S.defSize = saved.defSize;
     S.fit = saved.fit === 'fit' ? 'fit' : 'fill';
     S.laminate = !!saved.laminate;
     S.method = saved.method || null;
@@ -676,9 +940,15 @@
       j.photos.sort(function (a, b) { return (order[a.id] != null ? order[a.id] : 1e6 + a.id) - (order[b.id] != null ? order[b.id] : 1e6 + b.id); });
       S.photos = j.photos.map(function (p) {
         var m = meta[p.id] || {};
-        return { key: ++keySeq, id: p.id, name: p.name, w: p.w, h: p.h, qty: m.qty || 1, crop: m.crop || null, url: p.thumb, status: 'done' };
+        var lines = (m.lines || []).filter(function (l) { return sizeById(l.sizeId); }).map(function (l) {
+          var ok = addonsFor(l.sizeId).map(function (a) { return a.id; });
+          return { key: ++keySeq, sizeId: l.sizeId, qty: Math.max(1, Math.min(99, l.qty | 0)), fit: l.fit === 'fit' ? 'fit' : 'fill',
+            addons: (l.addons || []).filter(function (id) { return ok.indexOf(id) !== -1; }), crop: l.crop || null };
+        });
+        return { key: ++keySeq, id: p.id, name: p.name, w: p.w, h: p.h, lines: lines.length ? lines : [newLine()], url: p.thumb, status: 'done' };
       });
       renderSizes(); renderMode(); renderPhotos(); renderBar();
+      if (saved.coupon && B.coupons) { $('coupon').value = saved.coupon; applyCoupon(saved.coupon); }
     }, function () { /* mạng lỗi: giữ nguyên */ });
   }
   app.setAttribute('data-ready', '1');

@@ -3,12 +3,16 @@ declare(strict_types=1);
 
 namespace App\Controllers;
 
+use App\Catalog;
 use App\Clock;
+use App\Coupons;
 use App\Http;
 use App\HttpException;
 use App\Images;
 use App\Orders;
 use App\Payments;
+use App\Phone;
+use App\Pricing;
 use App\RateLimit;
 use App\Schedule;
 use App\Settings;
@@ -33,10 +37,68 @@ final class Api
         ];
     }
 
+    /**
+     * Khung giờ còn nhận. ?mix=<id khổ>:<số tấm>,… — số tờ A4 của đơn được ước tính bằng thuật toán ghép khổ.
+     * (?qty=n kiểu cũ: coi như n tờ.)
+     */
     public static function slots(): never
     {
-        $qty = max(1, min(999, (int) ($_GET['qty'] ?? 1)));
-        Http::json(['ok' => true, 'accepting' => Settings::get('accepting') === '1', 'slots' => Schedule::current($qty)]);
+        $sheets = isset($_GET['mix']) ? self::sheetsOf((string) $_GET['mix']) : max(1, min(999, (int) ($_GET['qty'] ?? 1)));
+        Http::json(['ok' => true, 'accepting' => Settings::get('accepting') === '1', 'sheets' => $sheets, 'slots' => Schedule::current(max(1, $sheets))]);
+    }
+
+    private static function sheetsOf(string $mix): int
+    {
+        $pieces = [];
+        foreach (array_slice(explode(',', $mix), 0, 50) as $part) {
+            if (!preg_match('/^(\d{1,6}):(\d{1,4})$/', trim($part), $m)) {
+                continue;
+            }
+            $s = Catalog::size((int) $m[1]);
+            $q = min(Orders::MAX_QTY_TOTAL, (int) $m[2]);
+            if ($s !== null && $q > 0) {
+                $pieces[] = ['key' => (string) $s['id'], 'w' => (int) $s['w_mm'], 'h' => (int) $s['h_mm'], 'qty' => $q, 'media' => (int) ($s['media_id'] ?? 1)];
+            }
+        }
+        return $pieces ? Orders::estimateSheets($pieces) : 1;
+    }
+
+    /**
+     * Thử mã giảm giá cho giỏ hiện tại (có giới hạn số lần thử). Máy chủ tính lại toàn bộ khi chốt đơn.
+     * Body: {code, items:[{size_id, qty, addons[]}], phone?, zone_id?}
+     */
+    public static function coupon(): never
+    {
+        RateLimit::guard('coupon:' . Http::ip(), 20, 600);
+        $b = Http::jsonBody();
+        $lines = [];
+        foreach (array_slice((array) ($b['items'] ?? []), 0, Orders::MAX_LINES) as $l) {
+            $s = is_array($l) ? Catalog::size((int) ($l['size_id'] ?? 0)) : null;
+            $q = (int) ($l['qty'] ?? 0);
+            if ($s === null || $q < 1 || $q > Pricing::MAX_LINE_QTY) {
+                continue;
+            }
+            $known = array_map(fn ($a) => (int) $a['id'], Catalog::addons());
+            $lines[] = ['size_id' => (int) $s['id'], 'qty' => $q, 'addons' => array_values(array_intersect(array_map('intval', (array) ($l['addons'] ?? [])), $known)), 'type' => 'print'];
+        }
+        $code = Coupons::normalize((string) ($b['code'] ?? ''));
+        if ($code === '' || !$lines) {
+            Http::json(['ok' => true, 'valid' => false, 'error' => $code === '' ? 'not_found' : 'not_applicable']);
+        }
+        $catalog = Catalog::pricing();
+        $c = Coupons::find($code);
+        $zone = isset($b['zone_id']) ? \App\Db::one('SELECT fee FROM zones WHERE id = ? AND enabled = 1', [(int) $b['zone_id']]) : null;
+        $q = Pricing::compute($lines, $catalog, $c ? Coupons::forPricing($c) : null, $zone ? (int) $zone['fee'] : null, Settings::int('free_ship_from'));
+        $phone = isset($b['phone']) ? Phone::normalize((string) $b['phone']) : null;
+        $chk = Coupons::check($code, $q['subtotal'], $q['eligible'], $phone);
+        if (!$chk['ok']) {
+            Http::json(['ok' => true, 'valid' => false, 'error' => $chk['error'], 'min' => $chk['min'] ?? null]);
+        }
+        Http::json([
+            'ok' => true, 'valid' => true, 'code' => $code, 'kind' => $chk['coupon']['kind'],
+            'discount' => $q['discount'], 'ship_discount' => $q['ship_discount'], 'eligible' => $q['eligible'],
+            'coupon' => Coupons::forPricing($chk['coupon']),
+        ]);
     }
 
     public static function createDraft(): never

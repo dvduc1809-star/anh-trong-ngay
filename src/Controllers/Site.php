@@ -21,7 +21,8 @@ final class Site
         I18n::detect();
         View::send('home', [
             'title' => Settings::get('shop_name'),
-            'sizes' => Settings::sizes(),
+            'sizes' => \App\Catalog::sizes(),
+            'notice' => \App\Schedule::todayNotice(),
             'lookupError' => $_GET['tra-cuu'] ?? null,
         ]);
     }
@@ -29,17 +30,18 @@ final class Site
     public static function order(): never
     {
         $lang = I18n::detect();
-        $sizes = array_map(fn ($s) => [
-            'id' => (int) $s['id'], 'name' => $s['name'], 'w' => (int) $s['w_mm'], 'h' => (int) $s['h_mm'], 'price' => (int) $s['price'],
-        ], Settings::sizes());
         $zones = array_map(fn ($z) => ['id' => (int) $z['id'], 'name' => $z['name'], 'fee' => (int) $z['fee']], Settings::zones());
+        $cat = \App\Catalog::boot($lang);
         View::send('order', [
             'title' => t('order.title') . ' · ' . Settings::get('shop_name'),
+            'notice' => \App\Schedule::todayNotice(),
             'boot' => [
                 'lang' => $lang,
-                'sizes' => $sizes,
+                'sizes' => $cat['sizes'],
+                'addons' => $cat['addons'],
+                'defaultSize' => $cat['defaultSize'],
                 'zones' => $zones,
-                'laminatePrice' => Settings::int('laminate_price'),
+                'coupons' => Settings::get('coupons_enabled') !== '0',
                 'freeShipFrom' => Settings::int('free_ship_from'),
                 'maxPhotos' => Settings::int('max_photos'),
                 'accepting' => Settings::get('accepting') === '1',
@@ -69,9 +71,14 @@ final class Site
         if ($o['status'] === 'pending' && Settings::bankReady()) {
             $qr = VietQR::payload(Settings::get('bank_bin'), Settings::get('bank_account'), (int) $o['total'], (string) $o['code']);
         }
+        $due = in_array($o['status'], ['paid', 'printing', 'printed', 'ready', 'shipping', 'done'], true) ? Orders::amountDue($o) : 0;
+        $dueQr = $due > 0 && Settings::bankReady() ? VietQR::payload(Settings::get('bank_bin'), Settings::get('bank_account'), $due, (string) $o['code']) : null;
         View::send('track', [
             'title' => \App\Orders::displayCode($o['code']) . ' · ' . Settings::get('shop_name'),
             'o' => $o,
+            'orderItems' => Orders::items((int) $o['id']),
+            'due' => $due,
+            'dueQr' => $dueQr,
             'photos' => Orders::photos((int) $o['id']),
             'events' => Orders::events((int) $o['id']),
             'qr' => $qr,

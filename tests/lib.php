@@ -93,6 +93,12 @@ function fresh_db(): void
             $pdo->exec($stmt);
         }
     }
+    // Dữ liệu mặc định do các migration sau nạp (danh mục sản phẩm…)
+    foreach (glob(APP_ROOT . '/database/seeds/*.sql') ?: [] as $f) {
+        foreach (App\Migrator::splitSql((string) file_get_contents($f)) as $stmt) {
+            $pdo->exec($stmt);
+        }
+    }
     $set = ['bank_bin' => '970436', 'bank_account' => '1234567890', 'bank_name' => 'Vietcombank', 'bank_holder' => 'DAO VAN DUC', 'webhook_key' => 'k-test-123'];
     foreach ($set as $k => $v) {
         App\Settings::set($k, $v);

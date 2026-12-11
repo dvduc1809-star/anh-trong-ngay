@@ -12,6 +12,7 @@
     </div>
 
     <noscript><p class="notice">Vui lòng bật JavaScript để đặt in. · Please enable JavaScript to place an order.</p></noscript>
+    <?php if (!empty($notice)): ?><p class="notice" data-testid="day-notice"><?= h($notice['closed'] ? t('notice.closed_today') : t('notice.hours_today', ['open' => $notice['open'], 'close' => $notice['close']])) ?><?= !empty($notice['note']) ? ' · ' . h($notice['note']) : '' ?></p><?php endif; ?>
 
     <section id="step1">
       <div class="panel">
@@ -21,6 +22,7 @@
           <button type="button" id="modeFit" aria-pressed="false"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="2" y="1" width="12" height="14" rx="1" stroke="currentColor" stroke-width="1.3"/><rect x="4" y="5" width="8" height="6" fill="currentColor"/></svg><?= h(t('js.fit')) ?></button>
         </div>
         <p class="hint" id="modeHint"><?= h(t('js.fill_hint')) ?></p>
+        <p class="hint"><?= h(t('js.size_all_hint')) ?></p>
       </div>
 
       <div class="panel">
@@ -34,14 +36,16 @@
         <div id="photosWrap" hidden>
           <div class="panel-head" style="margin-bottom:12px">
             <h2 id="photoCount"></h2>
-            <span class="label" id="cropLabel"><?= h(t('js.tap_to_crop')) ?></span>
+            <button type="button" class="btn ghost sm" id="selBtn" aria-pressed="false" data-testid="select"><?= h(t('js.select_many')) ?></button>
           </div>
           <div class="photos" id="photos"></div>
         </div>
         <p class="notice err" id="photoErr" role="alert" hidden></p>
       </div>
 
-      <div class="panel">
+      <div class="panel applybox" id="applyBox" hidden></div>
+
+      <div class="panel" id="lamRow">
         <button type="button" class="switch-row" id="lam" role="switch" aria-checked="false">
           <span><b><?= h(t('js.laminate')) ?></b><small id="lamPrice"></small></span>
           <span class="track-sw"><i></i></span>
@@ -50,6 +54,19 @@
     </section>
 
     <section id="step2" hidden>
+      <div class="panel">
+        <h2><?= h(t('js.cart_title')) ?></h2>
+        <div class="cart" id="cart" data-testid="cart"></div>
+        <div id="couponWrap">
+          <form class="coupon" id="couponForm" novalidate>
+            <label class="field" style="flex-grow:1;min-width:0"><span class="label"><?= h(t('js.coupon')) ?></span>
+              <input class="input mono" id="coupon" maxlength="32" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+            <button type="submit" class="btn ghost" id="couponBtn" data-testid="coupon-apply"><?= h(t('js.coupon_apply')) ?></button>
+          </form>
+          <p class="notice" id="couponMsg" role="status" hidden></p>
+        </div>
+      </div>
+
       <div class="panel">
         <div class="methods" role="group">
           <button type="button" class="method" id="mPickup" aria-pressed="false" data-testid="pickup">
@@ -113,6 +130,7 @@
 
     <aside class="side">
       <div class="bar-bottom">
+        <p class="tier" id="tierHint" data-testid="tier-hint" hidden></p>
         <div class="in" id="bar">
           <div class="lines" id="barLines" hidden></div>
           <div class="sum" id="barSum">
@@ -128,4 +146,5 @@
   </div>
 </div>
 <input type="file" id="file" accept="image/*,.heic,.heif" multiple hidden>
+<script src="<?= asset('js/calc.js') ?>" defer></script>
 <script src="<?= asset('js/order.js') ?>" defer></script>
