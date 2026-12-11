@@ -93,11 +93,13 @@ function fresh_db(): void
             $pdo->exec($stmt);
         }
     }
+    App\Seed::defaults($pdo);
     $set = ['bank_bin' => '970436', 'bank_account' => '1234567890', 'bank_name' => 'Vietcombank', 'bank_holder' => 'DAO VAN DUC', 'webhook_key' => 'k-test-123'];
     foreach ($set as $k => $v) {
         App\Settings::set($k, $v);
     }
     App\Settings::flush();
+    App\Catalog::flush();
     App\Telegram::$sent = [];
     App\Clock::fix(new DateTimeImmutable('2026-12-10 10:00:00'));
 }
@@ -115,7 +117,25 @@ function make_jpeg(int $w, int $h, ?string $path = null): string
     return $path;
 }
 
-/** Tạo một đơn đã chốt (chờ tiền), trả về bản ghi đơn. */
+/**
+ * Dòng mặc định cho các ảnh của đơn: mỗi ảnh 1 tấm khổ $sizeId (3 = 10×15), in tràn.
+ * @return list<array>
+ */
+function lines_for(int $orderId, int $sizeId = 3, int $qty = 1, array $addons = []): array
+{
+    return array_map(fn ($p) => ['photo_id' => (int) $p['id'], 'size_id' => $sizeId, 'qty' => $qty, 'addons' => $addons, 'fit' => 'fill'], App\Orders::photos($orderId));
+}
+
+/** Id của tuỳ chọn "ép plastic". */
+function laminate_id(): int
+{
+    return (int) App\Db::value("SELECT id FROM addons WHERE code = 'laminate'");
+}
+
+/**
+ * Tạo một đơn đã chốt (chờ tiền), trả về bản ghi đơn.
+ * $over['lines'] có thể là mảng dòng hoặc hàm nhận danh sách ảnh và trả về mảng dòng.
+ */
 function make_order(array $over = [], array $photoSizes = [[3000, 2000]]): array
 {
     $o = App\Orders::createDraft($over['lang'] ?? 'vi');
@@ -124,10 +144,13 @@ function make_order(array $over = [], array $photoSizes = [[3000, 2000]]): array
         App\Orders::addPhoto($o, App\Images::store($tmp), 'IMG_' . $w . '.jpg');
         @unlink($tmp);
     }
+    $lines = $over['lines'] ?? lines_for((int) $o['id']);
+    if (is_callable($lines)) {
+        $lines = $lines(App\Orders::photos((int) $o['id']));
+    }
     $slots = App\Schedule::current(1);
-    $in = $over + [
-        'size_id' => 3, 'fit_mode' => 'fill', 'laminate' => false, 'photos' => [], 'method' => 'pickup',
-        'slot' => $slots[0]['value'] ?? '', 'name' => 'Khách Test', 'phone' => '0905123456', 'note' => '',
+    $in = ['lines' => $lines] + $over + [
+        'coupon' => '', 'method' => 'pickup', 'slot' => $slots[0]['value'] ?? '', 'name' => 'Khách Test', 'phone' => '0905123456', 'note' => '',
     ];
     $r = App\Orders::submit(App\Orders::find((int) $o['id']), $in);
     if ($r['errors']) {

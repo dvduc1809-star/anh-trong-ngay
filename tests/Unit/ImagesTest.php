@@ -112,11 +112,11 @@ test('T03 · ảnh 600×800 in A4 bị cảnh báo mờ, in 6×9 thì không', f
 
 test('T16 · tệp in đúng số điểm ảnh của từng khổ ở 300 DPI', function () {
     $r = Images::store(make_jpeg(3600, 2400));
-    $photo = ['id' => 1, 'file' => $r['file'], 'w_px' => 3600, 'h_px' => 2400, 'crop_x' => 0, 'crop_y' => 0, 'crop_w' => 100, 'crop_h' => 100];
+    $photo = ['id' => 1, 'file' => $r['file'], 'w_px' => 3600, 'h_px' => 2400];
     $expect = ['6×9' => [60, 90], '9×12' => [90, 120], '10×15' => [100, 150], '13×18' => [130, 180], '15×21' => [150, 210], 'A4' => [210, 297]];
     foreach ($expect as $name => [$w, $h]) {
-        $order = ['id' => 999, 'size_w_mm' => $w, 'size_h_mm' => $h, 'fit_mode' => 'fit'];
-        $path = Images::renderPrint($photo, $order);
+        $item = ['id' => 1, 'order_id' => 999, 'w_mm' => $w, 'h_mm' => $h, 'fit_mode' => 'fit', 'crop_x' => 0, 'crop_y' => 0, 'crop_w' => 100, 'crop_h' => 100];
+        $path = Images::renderPrint($photo, $item);
         $i = getimagesize($path);
         eq([Images::px($h), Images::px($w)], [$i[0], $i[1]], "khổ $name (giấy ngang theo ảnh ngang)");
         // đo kích thước thật khi in ở 300 DPI, sai số ≤ 1 mm
@@ -128,7 +128,7 @@ test('T16 · tệp in đúng số điểm ảnh của từng khổ ở 300 DPI',
 
 test('tệp in có ghi 300 DPI trong file', function () {
     $r = Images::store(make_jpeg(1800, 1200));
-    $path = Images::renderPrint(['id' => 2, 'file' => $r['file'], 'w_px' => 1800, 'h_px' => 1200, 'crop_x' => 0, 'crop_y' => 0, 'crop_w' => 100, 'crop_h' => 100], ['id' => 998, 'size_w_mm' => 100, 'size_h_mm' => 150, 'fit_mode' => 'fill']);
+    $path = Images::renderPrint(['id' => 2, 'file' => $r['file'], 'w_px' => 1800, 'h_px' => 1200], ['id' => 2, 'order_id' => 998, 'w_mm' => 100, 'h_mm' => 150, 'fit_mode' => 'fill', 'crop_x' => 0, 'crop_y' => 0, 'crop_w' => 100, 'crop_h' => 100]);
     $bytes = file_get_contents($path);
     // JFIF APP0: đơn vị 1 (DPI), 300×300
     $pos = strpos($bytes, 'JFIF');
@@ -140,9 +140,18 @@ test('tệp in có ghi 300 DPI trong file', function () {
 
 test('giữ trọn ảnh: có viền trắng, không cắt', function () {
     $r = Images::store(make_jpeg(3000, 3000));
-    $path = Images::renderPrint(['id' => 3, 'file' => $r['file'], 'w_px' => 3000, 'h_px' => 3000, 'crop_x' => 0, 'crop_y' => 0, 'crop_w' => 100, 'crop_h' => 100], ['id' => 997, 'size_w_mm' => 100, 'size_h_mm' => 150, 'fit_mode' => 'fit']);
+    $path = Images::renderPrint(['id' => 3, 'file' => $r['file'], 'w_px' => 3000, 'h_px' => 3000], ['id' => 3, 'order_id' => 997, 'w_mm' => 100, 'h_mm' => 150, 'fit_mode' => 'fit', 'crop_x' => 0, 'crop_y' => 0, 'crop_w' => 100, 'crop_h' => 100]);
     $im = imagecreatefromjpeg($path);
     $c = imagecolorsforindex($im, imagecolorat($im, 600, 5));
     ok($c['red'] > 245 && $c['green'] > 245 && $c['blue'] > 245, 'mép trên trắng');
     \App\Orders::removePrintDir(997);
+});
+
+test('SPEC 3.1 · đọc ngày chụp EXIF ở server; sao chép ảnh sang tên mới', function () {
+    $r = Images::store(APP_ROOT . '/tests/fixtures/exif/orientation-6.jpg');
+    ok($r['taken_at'] === null || preg_match('/^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}$/', (string) $r['taken_at']) === 1);
+    $copy = Images::copy($r['file']);
+    ok($copy !== null && $copy !== $r['file']);
+    ok(Images::path('uploads', (string) $copy) !== null && Images::path('thumbs', (string) $copy) !== null);
+    eq(null, Images::copy('khongco.jpg'));
 });

@@ -9,12 +9,16 @@ Các mục dưới đây cần thông tin thật của anh. Code đã có chỗ 
 | Mục | Điền ở đâu | Có từ giai đoạn |
 | --- | --- | --- |
 | Thông tin CSDL, `base_url`, `app_key` | `config.php` (chép từ `config.example.php`) | v1 |
-| Tài khoản nhận tiền: mã BIN ngân hàng, số tài khoản, chủ tài khoản | Admin › Bảng giá & cài đặt › Tài khoản nhận tiền | v1 |
+| Tài khoản nhận tiền: mã BIN ngân hàng, số tài khoản, chủ tài khoản | Admin › Cài đặt › Tài khoản nhận tiền | v1 |
 | Khoá webhook SePay | Admin › Tài khoản nhận tiền (tick "Tạo khoá ngẫu nhiên mới") + dán vào SePay | v1 |
 | Bot token và chat ID Telegram | Admin › Báo đơn mới qua Telegram | v1 |
 | Địa chỉ tiệm, số Zalo, link bản đồ | Admin › Thông tin tiệm | v1 |
 | Zalo OA / mẫu tin ZNS, nhà cung cấp SMS, SMTP, khoá VAPID (Web Push) | Admin (giai đoạn 8) | 8 |
-| Link đánh giá Google | Admin (giai đoạn 5/8) | 5 |
+| Link đánh giá Google (hiện cho khách sau khi nhận ảnh) | Admin › Cài đặt › Thông tin tiệm › Link đánh giá | 2 |
+| Giá vốn mỗi tờ, tồn kho, ngưỡng cảnh báo của từng chất liệu | Admin › Sản phẩm & giá › Chất liệu | 2 |
+| Giá theo bậc cho các khổ khác 10×15 (nếu muốn) | Admin › Sản phẩm & giá › Khổ & giá | 2 |
+| Ngày nghỉ, giờ lễ Tết | Admin › Cài đặt › Ngày nghỉ & giờ đặc biệt | 2 |
+| Công suất mỗi ngày theo **tờ A4** (bản mới tự đổi từ số tấm của v1 ÷ 3) và số phút chuẩn bị mỗi tờ | Admin › Cài đặt › Giờ & công suất | 2 |
 | Thông số các mẫu ảnh thẻ (kiểm lại theo quy định hiện hành) | Admin › Sản phẩm (giai đoạn 6) | 6 |
 | Bản PHP và loại CSDL (MariaDB hay MySQL) của gói hosting AZDIGI | Báo lại để chỉnh CI cho khớp (DECISIONS D-006) | 1 |
 
@@ -24,7 +28,9 @@ Các mục dưới đây cần thông tin thật của anh. Code đã có chỗ 
 
 ## 3. Việc còn lại
 
-- Giai đoạn 1: commit `composer.lock` vào repo (CI đã tạo sẵn thành artifact `composer-lock`; xem `docs/PROGRESS.md`).
+- Giai đoạn 2: ảnh HEIC chia sẻ thẳng từ thư viện ảnh (PWA, Android) bị bỏ qua vì server không đọc HEIC; khách chọn ảnh trong trang vẫn dùng HEIC bình thường (chuyển đổi trong trình duyệt).
+- Giai đoạn 2: phông chữ đơn cách (mono) đang lấy từ Google Fonts như v1 nên dấu tiếng Việt hiện lỗi khi Google bị chặn; giai đoạn 5 tự host phông chữ.
+
 
 ## 4. Thứ tự gợi ý khi lên chạy thật
 

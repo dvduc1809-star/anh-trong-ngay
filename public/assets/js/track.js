@@ -6,6 +6,16 @@
   var track = root.getAttribute('data-track');
   var status = root.getAttribute('data-status');
   var FINAL = { done: 1, cancelled: 1 };
+  var updated = root.getAttribute('data-updated');
+
+  /* "Đơn của tôi": nhớ các đơn đã mở trên thiết bị này (tối đa 10), trang chủ hiện lại */
+  try {
+    var KEY = 'atn_orders', list = JSON.parse(localStorage.getItem(KEY) || '[]');
+    if (!Array.isArray(list)) list = [];
+    list = list.filter(function (x) { return x && x.t !== track; });
+    list.unshift({ t: track, c: root.getAttribute('data-code'), at: Date.now() });
+    localStorage.setItem(KEY, JSON.stringify(list.slice(0, 10)));
+  } catch (e) { /* trình duyệt chặn bộ nhớ: bỏ qua */ }
 
   /* Mã QR */
   var cv = document.getElementById('qr');
@@ -51,7 +61,7 @@
     var text = b.getAttribute('data-copy'), label = b.textContent;
     function ok() {
       b.classList.add('done');
-      b.textContent = document.documentElement.lang === 'en' ? 'Copied' : 'Đã chép';
+      b.textContent = b.getAttribute('data-done') || (document.documentElement.lang === 'vi' ? 'Đã chép' : 'Copied');
       setTimeout(function () { b.classList.remove('done'); b.textContent = label; }, 1800);
     }
     if (navigator.clipboard && window.isSecureContext) {
@@ -85,7 +95,7 @@
     if (document.hidden) { timer = setTimeout(poll, every); return; }
     fetch('/api/orders/' + track, { headers: { Accept: 'application/json' }, cache: 'no-store' })
       .then(function (r) { return r.json(); })
-      .then(function (j) { if (j.ok && j.status !== status) location.reload(); else timer = setTimeout(poll, every); })
+      .then(function (j) { if (j.ok && (j.status !== status || (updated && j.updated !== updated))) location.reload(); else timer = setTimeout(poll, every); })
       .catch(function () { timer = setTimeout(poll, every * 2); });
   }
   timer = setTimeout(poll, every);

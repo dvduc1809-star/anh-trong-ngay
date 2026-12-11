@@ -6,24 +6,28 @@ use App\Orders;
 
 $code = Orders::displayCode($o['code']);
 $slot = $o['slot_at'] ? new DateTimeImmutable($o['slot_at']) : null;
-$canZip = in_array($o['status'], ['paid', 'printing', 'ready', 'done', 'review'], true);
-$photosGone = $photos && $photos[0]['file'] === '';
+$canZip = in_array($o['status'], Admin::PRINTABLE, true);
+$photosGone = $photos && !array_filter($photos, fn ($p) => $p['file'] !== '');
+$due = Orders::amountDue($o);
+$next = Orders::nextStatus($o);
+$editable = $isOwner && in_array($o['status'], Orders::EDITABLE, true);
+$langs = ['vi' => 'Tiếng Việt', 'en' => 'English', 'zh' => '中文', 'ru' => 'Русский', 'ko' => '한국어'];
 ?>
 <div class="adm-head">
   <div style="display:grid;gap:6px">
     <a href="/admin" class="label" style="text-decoration:none">← ĐƠN HÀNG</a>
     <h1><?= h($code) ?> · <?= h($o['name']) ?></h1>
-    <span><span class="pill <?= h($o['status']) ?>"><?= h(Admin::STATUS_LABEL[$o['status']]) ?></span></span>
+    <span><span class="pill <?= h($o['status']) ?>"><?= h(Admin::STATUS_LABEL[$o['status']] ?? $o['status']) ?></span></span>
   </div>
   <div class="acts" style="flex-wrap:wrap">
     <?php if ($canZip && !$photosGone): ?>
       <a class="btn ghost sm" href="/admin/don/<?= (int) $o['id'] ?>/zip?copies=0">Zip mỗi ảnh 1 tệp</a>
       <a class="btn ghost sm" href="/admin/don/<?= (int) $o['id'] ?>/zip" data-testid="zip">Tải file in (đủ số tấm)</a>
     <?php endif; ?>
-    <?php if (isset(Orders::NEXT[$o['status']])): ?>
+    <?php if ($next !== null): ?>
       <form method="post" action="/admin/don/<?= (int) $o['id'] ?>/trang-thai">
         <?= Csrf::field() ?><input type="hidden" name="action" value="next"><input type="hidden" name="from" value="<?= h($o['status']) ?>">
-        <button class="btn sm" type="submit" data-testid="next"<?= in_array($o['status'], ['pending', 'review', 'expired'], true) ? ' onclick="return confirm(\'Xác nhận đã nhận đủ ' . num($o['total']) . 'đ?\')"' : '' ?>><?= h(Admin::NEXT_LABEL[$o['status']]) ?></button>
+        <button class="btn sm" type="submit" data-testid="next"<?= $next === 'paid' ? ' onclick="return confirm(\'Xác nhận đã nhận đủ ' . num($o['total']) . 'đ?\')"' : '' ?>><?= h(Admin::nextLabel($o)) ?></button>
       </form>
     <?php endif; ?>
   </div>
@@ -37,16 +41,20 @@ $photosGone = $photos && $photos[0]['file'] === '';
     <header><h2>Thông tin đơn</h2><span class="label">ĐẶT <?= h(date('H:i d/m', strtotime((string) $o['submitted_at']))) ?></span></header>
     <div class="bd kv" style="font-size:13px">
       <div><span>KHÁCH</span><span><?= h($o['name']) ?></span></div>
-      <div><span>ĐIỆN THOẠI</span><span><a href="tel:<?= h($o['phone']) ?>"><?= h($o['phone']) ?></a> · <a href="https://zalo.me/<?= h(ltrim($o['phone'], '+')) ?>" target="_blank" rel="noopener">Zalo</a></span></div>
-      <div><span>NGÔN NGỮ</span><span><?= $o['lang'] === 'en' ? 'English' : 'Tiếng Việt' ?></span></div>
-      <div><span>KHỔ</span><span><?= h($o['size_name']) ?> · <?= $o['fit_mode'] === 'fit' ? 'giữ trọn (viền trắng)' : 'in tràn' ?><?= $o['laminate'] ? ' · ÉP PLASTIC' : '' ?></span></div>
-      <div><span>SỐ TẤM</span><span><?= (int) $o['qty_total'] ?></span></div>
+      <div><span>ĐIỆN THOẠI</span><span><a href="tel:<?= h($o['phone']) ?>"><?= h($o['phone']) ?></a> · <a href="https://zalo.me/<?= h(ltrim((string) $o['phone'], '+')) ?>" target="_blank" rel="noopener">Zalo</a></span></div>
+      <div><span>NGÔN NGỮ</span><span><?= h($langs[$o['lang']] ?? $o['lang']) ?></span></div>
+      <div><span>CÁC KHỔ</span><span data-testid="summary"><?= h($o['summary']) ?></span></div>
+      <div><span>SỐ TẤM · TỜ A4</span><span><?= (int) $o['qty_total'] ?> tấm · ~<?= (int) $o['sheets'] ?> tờ</span></div>
       <div><span>NHẬN</span><span><?= $o['method'] === 'ship' ? 'Giao · ' . h($o['zone_name']) : 'Tại tiệm' ?><?= $slot ? ' · ' . h($slot->format('H:i d/m')) : '' ?></span></div>
       <?php if ($o['method'] === 'ship'): ?><div><span>ĐỊA CHỈ</span><span><?= h($o['address']) ?></span></div><?php endif; ?>
-      <div><span>TIỀN ẢNH</span><span><?= num($o['subtotal']) ?> (<?= num($o['unit_price']) ?>/tấm)</span></div>
+      <div><span>TẠM TÍNH</span><span><?= num($o['subtotal']) ?></span></div>
+      <?php if ($o['coupon_code']): ?><div><span>MÃ GIẢM GIÁ</span><span><?= h($o['coupon_code']) ?> · −<?= num((int) $o['discount'] + (int) $o['ship_discount']) ?></span></div><?php endif; ?>
       <div><span>PHÍ GIAO</span><span><?= num($o['ship_fee']) ?></span></div>
-      <div><span>TỔNG</span><span style="font-weight:600"><?= num($o['total']) ?></span></div>
-      <div><span>ĐÃ NHẬN QUA NGÂN HÀNG</span><span><?= num($o['paid_amount']) ?></span></div>
+      <div><span>TỔNG</span><span style="font-weight:600" data-testid="total"><?= num($o['total']) ?></span></div>
+      <div><span>ĐÃ NHẬN</span><span><?= num($o['paid_amount']) ?><?= (int) $o['refunded_amount'] ? ' · đã hoàn ' . num($o['refunded_amount']) : '' ?></span></div>
+      <?php if ((int) $o['paid_amount'] > 0 && $due !== 0): ?>
+        <div><span><?= $due > 0 ? 'CẦN THU THÊM' : 'CẦN HOÀN' ?></span><span style="font-weight:600;color:var(--warn)" data-testid="due"><?= num(abs($due)) ?></span></div>
+      <?php endif; ?>
     </div>
   </section>
 
@@ -56,10 +64,13 @@ $photosGone = $photos && $photos[0]['file'] === '';
       <div class="tbl"><table style="min-width:0">
         <tbody>
         <?php foreach ($events as $e): ?>
-          <tr><td class="mono" style="font-size:12px;white-space:nowrap"><?= h(date('H:i d/m', strtotime($e['created_at']))) ?></td><td><?= h(Admin::STATUS_LABEL[$e['to_status']] ?? $e['to_status']) ?><?php if ($e['note']): ?><div class="sub"><?= h($e['note']) ?></div><?php endif; ?></td><td class="sub"><?= h($e['actor']) ?></td></tr>
+          <tr><td class="mono" style="font-size:12px;white-space:nowrap"><?= h(date('H:i d/m', strtotime($e['created_at']))) ?></td><td><?= h($e['from_status'] === $e['to_status'] ? 'Ghi chú' : (Admin::STATUS_LABEL[$e['to_status']] ?? $e['to_status'])) ?><?php if ($e['note']): ?><div class="sub"><?= h($e['note']) ?></div><?php endif; ?></td><td class="sub"><?= h($e['actor']) ?></td></tr>
         <?php endforeach; ?>
         <?php foreach ($payments as $p): ?>
           <tr><td class="mono" style="font-size:12px;white-space:nowrap"><?= h(date('H:i d/m', strtotime($p['received_at']))) ?></td><td>Tiền vào <?= num($p['amount']) ?><div class="sub"><?= h($p['content']) ?></div></td><td class="sub">ngân hàng</td></tr>
+        <?php endforeach; ?>
+        <?php foreach ($refunds as $r): ?>
+          <tr><td class="mono" style="font-size:12px;white-space:nowrap"><?= h(date('d/m', strtotime($r['refunded_at']))) ?></td><td>Hoàn <?= num($r['amount']) ?><div class="sub"><?= h($r['reason']) ?><?= $r['txn_ref'] ? ' · ' . h($r['txn_ref']) : '' ?></div></td><td class="sub"><?= h($r['actor']) ?></td></tr>
         <?php endforeach; ?>
         </tbody>
       </table></div>
@@ -68,33 +79,93 @@ $photosGone = $photos && $photos[0]['file'] === '';
 </div>
 
 <section class="box">
-  <header><h2><?= count($photos) ?> ảnh</h2><span class="label">KHUNG CẮT KHÁCH ĐÃ CHỌN</span></header>
+  <header><h2><?= count($items) ?> dòng · <?= count($photos) ?> ảnh</h2><span class="label">KHUNG CẮT KHÁCH ĐÃ CHỌN</span></header>
   <div class="bd">
-    <?php if ($photosGone): ?><p class="muted" style="margin:0">Ảnh của đơn này đã được tự xoá sau 7 ngày.</p><?php else: ?>
+    <?php if ($photosGone): ?><p class="muted" style="margin:0">Ảnh của đơn này đã được tự xoá sau 7 ngày.</p><?php endif; ?>
     <div class="ph-grid">
-      <?php foreach ($photos as $i => $p):
-          [$pw, $ph] = Images::orientPaper((int) $p['w_px'], (int) $p['h_px'], (int) $o['size_w_mm'], (int) $o['size_h_mm']);
-          $fit = $o['fit_mode'] === 'fit';
+      <?php
+      $no = [];
+      foreach ($items as $it):
+          $p = $photos[(int) $it['photo_id']] ?? null;
+          if ($p === null) continue;
+          $no[(int) $p['id']] ??= count($no) + 1;
+          [$pw, $ph] = Images::orientPaper((int) $p['w_px'], (int) $p['h_px'], (int) $it['w_mm'], (int) $it['h_mm']);
+          $fit = $it['fit_mode'] === 'fit';
+          $addons = array_map(fn ($a) => mb_strtoupper((string) $a['name']), Orders::itemAddons($it));
       ?>
-        <div class="cell">
+        <div class="cell" data-testid="item">
+          <?php if ($p['file'] !== ''): ?>
           <a class="proofbox" href="/admin/anh/<?= (int) $p['id'] ?>?full=1" target="_blank" rel="noopener" style="height:170px">
             <span class="sheet<?= $fit ? ' fit' : '' ?>" style="aspect-ratio:<?= $pw ?>/<?= $ph ?>;height:130px"><span class="in">
               <?php if ($fit): ?><img src="/admin/anh/<?= (int) $p['id'] ?>" alt=""><?php else: ?>
-              <img src="/admin/anh/<?= (int) $p['id'] ?>" alt="" style="width:<?= 10000 / (float) $p['crop_w'] ?>%;height:<?= 10000 / (float) $p['crop_h'] ?>%;left:<?= -(float) $p['crop_x'] / (float) $p['crop_w'] * 100 ?>%;top:<?= -(float) $p['crop_y'] / (float) $p['crop_h'] * 100 ?>%">
+              <img src="/admin/anh/<?= (int) $p['id'] ?>" alt="" style="width:<?= 10000 / (float) $it['crop_w'] ?>%;height:<?= 10000 / (float) $it['crop_h'] ?>%;left:<?= -(float) $it['crop_x'] / (float) $it['crop_w'] * 100 ?>%;top:<?= -(float) $it['crop_y'] / (float) $it['crop_h'] * 100 ?>%">
               <?php endif; ?>
             </span><i class="cm tl"></i><i class="cm tr"></i><i class="cm bl"></i><i class="cm br"></i></span>
-            <?php if ($p['low_res']): ?><span class="badge-warn">ẢNH NHỎ · CÓ THỂ MỜ</span><?php endif; ?>
+            <?php if ($it['low_res']): ?><span class="badge-warn">ẢNH NHỎ · CÓ THỂ MỜ</span><?php endif; ?>
           </a>
-          <span><b><?= str_pad((string) ($i + 1), 2, '0', STR_PAD_LEFT) ?> · <?= (int) $p['qty'] ?> tấm</b></span>
-          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><?= h($p['orig_name']) ?> · <?= (int) $p['w_px'] ?>×<?= (int) $p['h_px'] ?></span>
+          <?php endif; ?>
+          <span><b>Ảnh <?= str_pad((string) $no[(int) $p['id']], 2, '0', STR_PAD_LEFT) ?> · <?= h($it['size_name']) ?> · <?= (int) $it['qty'] ?> tấm</b></span>
+          <span class="sub"><?= $fit ? 'giữ trọn' : 'in tràn' ?><?= $addons ? ' · ' . h(implode(', ', $addons)) : '' ?> · <?= num((int) $it['unit_price'] + (int) $it['addons_price']) ?>/tấm = <?= num($it['line_total']) ?></span>
+          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" class="sub"><?= h($p['orig_name']) ?> · <?= (int) $p['w_px'] ?>×<?= (int) $p['h_px'] ?></span>
         </div>
       <?php endforeach; ?>
     </div>
-    <?php endif; ?>
   </div>
 </section>
 
-<?php if (!in_array($o['status'], ['done', 'cancelled'], true) && isset(Orders::TRANSITIONS[$o['status']]) && in_array('cancelled', Orders::TRANSITIONS[$o['status']], true)): ?>
+<?php if ($editable): ?>
+<section class="box" id="sua">
+  <header><h2>Sửa đơn</h2><span class="label">CHỈ CHỦ TIỆM · TRƯỚC KHI IN</span></header>
+  <form class="bd" method="post" action="/admin/don/<?= (int) $o['id'] ?>/sua" data-testid="edit-form">
+    <?= Csrf::field() ?>
+    <div class="tbl"><table style="min-width:620px">
+      <thead><tr><th>Ảnh</th><th>Khổ</th><th>Số tấm (0 = bỏ)</th><th>Chế độ</th><th>Tuỳ chọn</th></tr></thead>
+      <tbody>
+      <?php $i = 0; foreach ($items as $it): $p = $photos[(int) $it['photo_id']] ?? null; if ($p === null) continue; $chosen = array_map(fn ($a) => (int) $a['id'], Orders::itemAddons($it)); ?>
+        <tr>
+          <td class="sub">Ảnh <?= str_pad((string) ($no[(int) $p['id']] ?? 0), 2, '0', STR_PAD_LEFT) ?><input type="hidden" name="line[<?= $i ?>][item_id]" value="<?= (int) $it['id'] ?>"></td>
+          <td><select class="input sm" name="line[<?= $i ?>][size_id]" aria-label="Khổ">
+            <?php foreach ($sizes as $s): if ($s['product_type'] !== $it['product_type'] || (!$s['enabled'] && (int) $s['id'] !== (int) $it['size_id'])) continue; ?>
+              <option value="<?= (int) $s['id'] ?>"<?= (int) $s['id'] === (int) $it['size_id'] ? ' selected' : '' ?>><?= h($s['name']) ?><?= $s['enabled'] ? '' : ' (đã tắt)' ?></option>
+            <?php endforeach; ?></select></td>
+          <td><input class="input sm mono" style="width:80px" name="line[<?= $i ?>][qty]" value="<?= (int) $it['qty'] ?>" inputmode="numeric" aria-label="Số tấm"></td>
+          <td><select class="input sm" name="line[<?= $i ?>][fit]" aria-label="Chế độ"><option value="fill"<?= $it['fit_mode'] === 'fill' ? ' selected' : '' ?>>In tràn</option><option value="fit"<?= $it['fit_mode'] === 'fit' ? ' selected' : '' ?>>Giữ trọn</option></select></td>
+          <td><?php foreach ($addons as $a): ?><label class="check" style="white-space:nowrap"><input type="checkbox" name="line[<?= $i ?>][addons][]" value="<?= (int) $a['id'] ?>"<?= in_array((int) $a['id'], $chosen, true) ? ' checked' : '' ?>> <?= h($a['name']) ?></label> <?php endforeach; ?></td>
+        </tr>
+      <?php $i++; endforeach; ?>
+        <tr>
+          <td><select class="input sm" name="line[<?= $i ?>][photo_id]" aria-label="Ảnh cho dòng mới"><option value="0">+ Dòng mới…</option>
+            <?php foreach ($photos as $pid => $p): if ($p['file'] === '') continue; ?><option value="<?= (int) $pid ?>">Ảnh <?= str_pad((string) ($no[$pid] ?? 0), 2, '0', STR_PAD_LEFT) ?> · <?= h(mb_substr((string) $p['orig_name'], 0, 24)) ?></option><?php endforeach; ?></select></td>
+          <td><select class="input sm" name="line[<?= $i ?>][size_id]" aria-label="Khổ dòng mới"><?php foreach ($sizes as $s): if (!$s['enabled']) continue; ?><option value="<?= (int) $s['id'] ?>"><?= h($s['name']) ?></option><?php endforeach; ?></select></td>
+          <td><input class="input sm mono" style="width:80px" name="line[<?= $i ?>][qty]" value="0" inputmode="numeric" aria-label="Số tấm dòng mới"></td>
+          <td><select class="input sm" name="line[<?= $i ?>][fit]" aria-label="Chế độ dòng mới"><option value="fill">In tràn</option><option value="fit">Giữ trọn</option></select></td>
+          <td></td>
+        </tr>
+      </tbody>
+    </table></div>
+    <label class="field"><span class="label">LÝ DO (BẮT BUỘC) — VD: KHÁCH NHỜ ĐỔI KHỔ</span><input class="input sm" name="reason" maxlength="200" required></label>
+    <p class="muted" style="margin:0;font-size:12.5px">Giá tính lại theo bảng giá hiện tại. Đơn đã trả tiền: nếu tổng tăng, trang theo dõi đơn của khách hiện mã QR phần còn thiếu; nếu giảm, ghi khoản hoàn bên dưới sau khi chuyển trả.</p>
+    <div><button class="btn sm" type="submit">Lưu thay đổi</button></div>
+  </form>
+</section>
+<?php endif; ?>
+
+<?php if ($isOwner && (int) $o['paid_amount'] > (int) $o['refunded_amount']): ?>
+<section class="box" id="hoan-tien">
+  <header><h2>Ghi nhận hoàn tiền</h2><span class="label">ANH CHUYỂN TAY CHO KHÁCH, Ở ĐÂY CHỈ GHI LẠI</span></header>
+  <form class="bd" method="post" action="/admin/don/<?= (int) $o['id'] ?>/hoan-tien" onsubmit="return confirm('Ghi nhận khoản hoàn tiền này?')">
+    <?= Csrf::field() ?>
+    <div class="grid3c">
+      <label class="field"><span class="label">SỐ TIỀN</span><input class="input sm mono" name="amount" inputmode="numeric" value="<?= $due < 0 ? num(-$due) : '' ?>" required></label>
+      <label class="field"><span class="label">MÃ GIAO DỊCH (NẾU CÓ)</span><input class="input sm mono" name="txn_ref" maxlength="64"></label>
+      <label class="field"><span class="label">LÝ DO</span><input class="input sm" name="reason" maxlength="300" required></label>
+    </div>
+    <div><button class="btn ghost sm" type="submit">Ghi nhận hoàn tiền</button></div>
+  </form>
+</section>
+<?php endif; ?>
+
+<?php if (!in_array($o['status'], ['done', 'cancelled'], true) && in_array('cancelled', Orders::TRANSITIONS[$o['status']] ?? [], true)): ?>
 <section class="box">
   <header><h2>Huỷ đơn</h2></header>
   <form class="bd" method="post" action="/admin/don/<?= (int) $o['id'] ?>/trang-thai" onsubmit="return confirm('Huỷ đơn <?= h($code) ?>? Không hoàn tác được.')">

@@ -5,34 +5,44 @@ namespace App;
 
 final class Orders
 {
-    public const STATUSES = ['draft', 'pending', 'expired', 'review', 'paid', 'printing', 'ready', 'done', 'cancelled'];
+    public const STATUSES = ['draft', 'pending', 'pending_cash', 'expired', 'review', 'paid', 'printing', 'printed', 'ready', 'shipping', 'done', 'cancelled'];
 
-    /** Các bước chuyển trạng thái hợp lệ. */
+    /** Các bước chuyển trạng thái hợp lệ (SPEC 2). */
     public const TRANSITIONS = [
-        'draft' => ['pending'],
+        'draft' => ['pending', 'pending_cash'],
         'pending' => ['paid', 'review', 'expired', 'cancelled'],
+        'pending_cash' => ['paid', 'cancelled'],
         'expired' => ['paid', 'review', 'cancelled'],
         'review' => ['paid', 'cancelled'],
         'paid' => ['printing', 'cancelled'],
-        'printing' => ['ready', 'cancelled'],
-        'ready' => ['done'],
+        'printing' => ['printed', 'cancelled'],
+        'printed' => ['ready', 'cancelled'],
+        'ready' => ['shipping', 'done'],
+        'shipping' => ['done'],
         'done' => [],
         'cancelled' => [],
     ];
 
-    /** Bước kế tiếp admin bấm được ở mỗi trạng thái. */
-    public const NEXT = [
-        'pending' => 'paid',
-        'expired' => 'paid',
-        'review' => 'paid',
-        'paid' => 'printing',
-        'printing' => 'ready',
-        'ready' => 'done',
-    ];
+    /** Trạng thái còn được sửa đơn (trước khi in). */
+    public const EDITABLE = ['pending', 'pending_cash', 'review', 'paid'];
 
     public static function canTransition(string $from, string $to): bool
     {
         return in_array($to, self::TRANSITIONS[$from] ?? [], true);
+    }
+
+    /** Bước kế tiếp admin bấm được (đơn giao đi qua "đang giao"). */
+    public static function nextStatus(array $o): ?string
+    {
+        return match ($o['status']) {
+            'pending', 'expired', 'review', 'pending_cash' => 'paid',
+            'paid' => 'printing',
+            'printing' => 'printed',
+            'printed' => 'ready',
+            'ready' => $o['method'] === 'ship' ? 'shipping' : 'done',
+            'shipping' => 'done',
+            default => null,
+        };
     }
 
     public static function token(): string
@@ -93,7 +103,35 @@ final class Orders
         return Db::all('SELECT * FROM order_photos WHERE order_id = ? ORDER BY sort, id', [$orderId]);
     }
 
-    public static function addPhoto(array $order, array $stored, string $origName): array
+    /** @return array<int, array> */
+    public static function photosById(int $orderId): array
+    {
+        $out = [];
+        foreach (self::photos($orderId) as $p) {
+            $out[(int) $p['id']] = $p;
+        }
+        return $out;
+    }
+
+    public static function items(int $orderId): array
+    {
+        return Db::all('SELECT * FROM order_items WHERE order_id = ? ORDER BY sort, id', [$orderId]);
+    }
+
+    /** Danh sách tuỳ chọn thêm đã lưu ở một dòng. */
+    public static function itemAddons(array $item): array
+    {
+        $a = json_decode((string) ($item['addons'] ?? ''), true);
+        return is_array($a) ? $a : [];
+    }
+
+    /** Số tiền khách còn phải trả (dương) hoặc tiệm cần hoàn (âm). */
+    public static function amountDue(array $o): int
+    {
+        return (int) $o['total'] - ((int) $o['paid_amount'] - (int) $o['refunded_amount']);
+    }
+
+    public static function addPhoto(array $order, array $stored, string $origName, ?string $takenAt = null): array
     {
         if ($order['status'] !== 'draft') {
             Images::delete($stored['file']);
@@ -110,8 +148,7 @@ final class Orders
             'orig_name' => mb_substr($origName !== '' ? $origName : 'anh.jpg', 0, 200),
             'w_px' => $stored['w'],
             'h_px' => $stored['h'],
-            'qty' => 1,
-            'landscape' => $stored['w'] > $stored['h'] ? 1 : 0,
+            'taken_at' => $takenAt ?? ($stored['taken_at'] ?? null),
             'sort' => $count,
             'created_at' => Clock::sql(),
         ]);
@@ -128,8 +165,24 @@ final class Orders
         if ($p === null) {
             throw new HttpException(404, 'not_found');
         }
+        Db::run('DELETE FROM order_items WHERE order_id = ? AND photo_id = ?', [$order['id'], $photoId]);
         Db::run('DELETE FROM order_photos WHERE id = ?', [$photoId]);
         Images::delete($p['file']);
+    }
+
+    /**
+     * Báo giá cho bản nháp (trang đặt in gọi mỗi khi giỏ thay đổi / khách nhập mã giảm giá).
+     * @return array{items:array, errors:array, quote:array}
+     */
+    public static function quoteDraft(array $order, array $in): array
+    {
+        $cart = Cart::items($in['lines'] ?? [], self::photosById((int) $order['id']));
+        $zoneFee = null;
+        if (($in['method'] ?? '') === 'ship') {
+            $zone = Db::one('SELECT * FROM zones WHERE id = ? AND enabled = 1', [(int) ($in['zone_id'] ?? 0)]);
+            $zoneFee = $zone ? (int) $zone['fee'] : null;
+        }
+        return ['items' => $cart['items'], 'errors' => $cart['errors'], 'quote' => Cart::quote($cart['items'], (string) ($in['coupon'] ?? ''), null, $zoneFee)];
     }
 
     /**
@@ -141,50 +194,16 @@ final class Orders
         if ($order['status'] !== 'draft') {
             throw new HttpException(409, 'already_submitted');
         }
-        $errors = [];
         if (Settings::get('accepting') !== '1') {
             throw new HttpException(503, 'not_accepting');
         }
         if (!Settings::bankReady()) {
             throw new HttpException(503, 'payment_not_configured');
         }
-        $size = Db::one('SELECT * FROM sizes WHERE id = ? AND enabled = 1', [(int) ($in['size_id'] ?? 0)]);
-        if ($size === null) {
-            $errors['size'] = 'invalid';
-        }
-        $fit = ($in['fit_mode'] ?? 'fill') === 'fit' ? 'fit' : 'fill';
-        $laminate = !empty($in['laminate']);
-
-        $photos = self::photos((int) $order['id']);
-        $byId = [];
-        foreach ($photos as $p) {
-            $byId[(int) $p['id']] = $p;
-        }
-        $lines = [];
-        foreach ((array) ($in['photos'] ?? []) as $line) {
-            $pid = (int) ($line['id'] ?? 0);
-            if (!isset($byId[$pid])) {
-                continue;
-            }
-            $q = (int) ($line['qty'] ?? 0);
-            if ($q < 0 || $q > 99) {
-                $errors['photos'] = 'qty';
-                continue;
-            }
-            $lines[$pid] = ['qty' => $q, 'crop' => $line['crop'] ?? null];
-        }
-        foreach ($byId as $pid => $_) {
-            if (!isset($lines[$pid])) {
-                $lines[$pid] = ['qty' => 1, 'crop' => null];
-            }
-        }
-        $qtys = array_column($lines, 'qty');
-        $qtyTotal = array_sum($qtys);
-        if ($qtyTotal < 1) {
-            $errors['photos'] = 'empty';
-        } elseif ($qtyTotal > 999) {
-            $errors['photos'] = 'too_many';
-        }
+        $photos = self::photosById((int) $order['id']);
+        $cart = Cart::items($in['lines'] ?? [], $photos);
+        $errors = $cart['errors'];
+        $items = $cart['items'];
 
         $method = ($in['method'] ?? '') === 'ship' ? 'ship' : (($in['method'] ?? '') === 'pickup' ? 'pickup' : '');
         if ($method === '') {
@@ -203,11 +222,6 @@ final class Orders
         } else {
             $address = '';
         }
-
-        $slot = (string) ($in['slot'] ?? '');
-        if (!Schedule::isValid($slot, Schedule::current(max(1, $qtyTotal)))) {
-            $errors['slot'] = 'unavailable';
-        }
         $name = trim(preg_replace('/\s+/u', ' ', (string) ($in['name'] ?? '')) ?? '');
         if (mb_strlen($name) < 2 || mb_strlen($name) > 120) {
             $errors['name'] = 'invalid';
@@ -220,38 +234,44 @@ final class Orders
         if (mb_strlen($note) > 500) {
             $errors['note'] = 'too_long';
         }
+        $quote = Cart::quote($items, (string) ($in['coupon'] ?? ''), $phone, $zone ? (int) $zone['fee'] : null);
+        if ($quote['coupon'] !== null && !$quote['coupon']['ok']) {
+            $errors['coupon'] = (string) $quote['coupon']['reason'];
+        }
+        $slot = (string) ($in['slot'] ?? '');
+        if (!Schedule::isValid($slot, Schedule::current(max(1, $quote['sheets'])))) {
+            $errors['slot'] = 'unavailable';
+        }
+        // Giữ thứ tự lỗi giống v1 để giao diện cuộn tới ô lỗi đầu tiên
+        $orderKeys = ['size', 'lines', 'photos', 'method', 'zone', 'address', 'slot', 'name', 'phone', 'note', 'coupon'];
+        uksort($errors, fn ($a, $b) => array_search($a, $orderKeys, true) <=> array_search($b, $orderKeys, true));
         if ($errors) {
             return ['order' => $order, 'errors' => $errors];
         }
 
-        $quote = Pricing::quote(
-            (int) $size['price'],
-            $laminate,
-            Settings::int('laminate_price'),
-            $qtys,
-            $zone ? (int) $zone['fee'] : null,
-            Settings::int('free_ship_from')
-        );
-
-        $order = Db::tx(function () use ($order, $size, $fit, $laminate, $lines, $byId, $quote, $method, $zone, $address, $slot, $name, $phone, $note): array {
+        $p = $quote['pricing'];
+        $couponRow = $quote['couponRow'];
+        $result = Db::tx(function () use ($order, $items, $photos, $p, $quote, $couponRow, $method, $zone, $address, $slot, $name, $phone, $note): array {
             $locked = Db::one('SELECT * FROM orders WHERE id = ? FOR UPDATE', [$order['id']]);
             if ($locked['status'] !== 'draft') {
                 throw new HttpException(409, 'already_submitted');
             }
-            $sort = 0;
-            foreach ($lines as $pid => $line) {
-                $p = $byId[$pid];
-                if ($line['qty'] === 0) {
-                    Db::run('DELETE FROM order_photos WHERE id = ?', [$pid]);
-                    Images::delete($p['file']);
-                    continue;
+            if ($couponRow !== null) {
+                // Khoá dòng mã để hai đơn cùng lúc không vượt tổng lượt dùng
+                $c = Db::one('SELECT * FROM coupons WHERE id = ? FOR UPDATE', [$couponRow['id']]);
+                $why = $c === null ? 'not_found' : Coupons::validate($c, Coupons::context($c, $phone, (int) $order['id']));
+                if ($why !== null) {
+                    return ['errors' => ['coupon' => $why]];
                 }
-                $crop = Images::sanitizeCrop($line['crop'], (int) $p['w_px'], (int) $p['h_px'], (int) $size['w_mm'], (int) $size['h_mm'], $fit);
-                $low = Images::isLowRes((int) $p['w_px'], (int) $p['h_px'], $crop, (int) $size['w_mm'], (int) $size['h_mm']);
-                Db::run(
-                    'UPDATE order_photos SET qty = ?, crop_x = ?, crop_y = ?, crop_w = ?, crop_h = ?, low_res = ?, sort = ? WHERE id = ?',
-                    [$line['qty'], round($crop['x'], 4), round($crop['y'], 4), round($crop['w'], 4), round($crop['h'], 4), $low ? 1 : 0, $sort++, $pid]
-                );
+            }
+            self::writeItems((int) $order['id'], $items, $p['lines']);
+            // Ảnh không nằm trong dòng nào bị bỏ khỏi đơn
+            $used = array_flip(array_map(fn ($it) => (int) $it['photo']['id'], $items));
+            foreach ($photos as $pid => $ph) {
+                if (!isset($used[$pid])) {
+                    Db::run('DELETE FROM order_photos WHERE id = ?', [$pid]);
+                    Images::delete($ph['file']);
+                }
             }
             Db::run("UPDATE counters SET v = LAST_INSERT_ID(v + 1) WHERE k = 'order_no'");
             $n = (int) Db::value('SELECT LAST_INSERT_ID()');
@@ -259,22 +279,157 @@ final class Orders
             $now = Clock::now();
             Db::run(
                 'UPDATE orders SET code = ?, status = ?, name = ?, phone = ?, note = ?, method = ?, zone_id = ?, zone_name = ?, address = ?,
-                 slot_at = ?, size_id = ?, size_name = ?, size_w_mm = ?, size_h_mm = ?, fit_mode = ?, laminate = ?, unit_price = ?,
-                 laminate_price = ?, qty_total = ?, subtotal = ?, ship_fee = ?, total = ?, expires_at = ?, submitted_at = ?, updated_at = ?
-                 WHERE id = ?',
+                 slot_at = ?, qty_total = ?, sheets = ?, summary = ?, subtotal = ?, coupon_code = ?, discount = ?, ship_fee = ?, ship_discount = ?,
+                 total = ?, expires_at = ?, submitted_at = ?, updated_at = ? WHERE id = ?',
                 [
                     $code, 'pending', $name, $phone, $note !== '' ? $note : null, $method, $zone['id'] ?? null, $zone['name'] ?? null,
-                    $address !== '' ? $address : null, $slot . ':00', $size['id'], $size['name'], $size['w_mm'], $size['h_mm'], $fit,
-                    $laminate ? 1 : 0, $quote['unit'], $laminate ? Settings::int('laminate_price') : 0, $quote['qty'], $quote['subtotal'],
-                    $quote['ship_fee'], $quote['total'],
+                    $address !== '' ? $address : null, $slot . ':00', $p['qty'], min(65535, $quote['sheets']), Cart::summary($items), $p['subtotal'],
+                    $couponRow['code'] ?? null, $p['discount'], $p['ship_fee'], $p['ship_discount'], $p['total'],
                     Clock::sql($now->modify('+' . max(1, Settings::int('hold_minutes')) . ' minutes')),
                     Clock::sql($now), Clock::sql($now), $order['id'],
                 ]
             );
+            if ($couponRow !== null) {
+                Coupons::hold((int) $couponRow['id'], (int) $order['id'], (string) $phone, $p['discount'] + $p['ship_discount']);
+            }
             self::event((int) $order['id'], 'draft', 'pending', 'khách');
-            return self::find((int) $order['id']);
+            return ['errors' => []];
         });
-        return ['order' => $order, 'errors' => []];
+        if ($result['errors']) {
+            return ['order' => $order, 'errors' => $result['errors']];
+        }
+        $after = self::find((int) $order['id']);
+        if ((int) $after['total'] === 0) {
+            // Mã giảm giá 100%: không có gì để chuyển khoản, đơn được xác nhận luôn
+            $after = self::transition((int) $order['id'], 'paid', 'hệ thống', 'Đơn 0đ (giảm giá toàn bộ)');
+            Telegram::orderPaid($after);
+        }
+        return ['order' => $after, 'errors' => []];
+    }
+
+    /** Ghi lại toàn bộ dòng của đơn (xoá dòng cũ). $priced: kết quả Pricing::quote()['lines'] cùng thứ tự. */
+    private static function writeItems(int $orderId, array $items, array $priced): void
+    {
+        Db::run('DELETE FROM order_items WHERE order_id = ?', [$orderId]);
+        $now = Clock::sql();
+        foreach ($items as $i => $it) {
+            $pr = $priced[$i] ?? ['unit' => 0, 'addon_unit' => 0, 'line_total' => 0];
+            Db::insert('order_items', [
+                'order_id' => $orderId,
+                'photo_id' => (int) $it['photo']['id'],
+                'product_type' => (string) $it['size']['product_type'],
+                'size_id' => (int) $it['size']['id'],
+                'size_name' => (string) $it['size']['name'],
+                'w_mm' => (int) $it['size']['w_mm'],
+                'h_mm' => (int) $it['size']['h_mm'],
+                'media_id' => (int) $it['size']['media_id'],
+                'qty' => (int) $it['qty'],
+                'unit_price' => $pr['unit'],
+                'addons_price' => $pr['addon_unit'],
+                'line_total' => $pr['line_total'],
+                'addons' => $it['addons'] ? json_encode(array_map(fn ($a) => [
+                    'id' => (int) $a['id'], 'code' => $a['code'], 'name' => $a['name'], 'price' => (int) $a['price'],
+                ], $it['addons']), JSON_UNESCAPED_UNICODE) : null,
+                'fit_mode' => $it['fit'],
+                'crop_x' => round($it['crop']['x'], 4),
+                'crop_y' => round($it['crop']['y'], 4),
+                'crop_w' => round($it['crop']['w'], 4),
+                'crop_h' => round($it['crop']['h'], 4),
+                'low_res' => $it['low_res'] ? 1 : 0,
+                'sort' => $i,
+                'created_at' => $now,
+            ]);
+        }
+    }
+
+    /**
+     * Chủ tiệm sửa đơn trước khi in (SPEC 2): tính lại giá theo bảng giá hiện tại, ghi lịch sử.
+     * Chênh lệch tiền hiện ở đơn: còn thiếu → khách quét VietQR (cùng nội dung mã đơn) để trả thêm; thừa → chủ tiệm ghi khoản hoàn.
+     * @param mixed $rawLines dòng mới (cùng định dạng khách gửi)
+     * @return array{order:array, errors:array<string,string>}
+     */
+    public static function edit(int $orderId, mixed $rawLines, string $actor, string $reason): array
+    {
+        $o = self::find($orderId);
+        if ($o === null) {
+            throw new HttpException(404, 'not_found');
+        }
+        if (!in_array($o['status'], self::EDITABLE, true)) {
+            throw new HttpException(409, 'not_editable');
+        }
+        $reason = trim($reason);
+        if ($reason === '') {
+            return ['order' => $o, 'errors' => ['reason' => 'required']];
+        }
+        $cart = Cart::items($rawLines, self::photosById($orderId));
+        if ($cart['errors']) {
+            return ['order' => $o, 'errors' => $cart['errors']];
+        }
+        $zoneFee = null;
+        if ($o['method'] === 'ship') {
+            $zone = $o['zone_id'] ? Db::one('SELECT * FROM zones WHERE id = ?', [$o['zone_id']]) : null;
+            $zoneFee = $zone ? (int) $zone['fee'] : (int) $o['ship_fee'] + (int) $o['ship_discount'];
+        }
+        // Mã giảm giá đã gắn với đơn vẫn giữ (không kiểm lại hạn dùng / lượt dùng), chỉ tính lại số tiền giảm.
+        $quote = Cart::quote($cart['items'], (string) ($o['coupon_code'] ?? ''), null, $zoneFee, $orderId, false);
+        $p = $quote['pricing'];
+        $before = sprintf('%s · %s', $o['summary'], Pricing::vnd((int) $o['total']));
+        return Db::tx(function () use ($o, $cart, $quote, $p, $actor, $reason, $before): array {
+            $locked = Db::one('SELECT * FROM orders WHERE id = ? FOR UPDATE', [$o['id']]);
+            if (!in_array($locked['status'], self::EDITABLE, true)) {
+                throw new HttpException(409, 'not_editable');
+            }
+            self::writeItems((int) $o['id'], $cart['items'], $p['lines']);
+            Db::run(
+                'UPDATE orders SET qty_total = ?, sheets = ?, summary = ?, subtotal = ?, discount = ?, ship_fee = ?, ship_discount = ?, total = ?, updated_at = ? WHERE id = ?',
+                [$p['qty'], min(65535, $quote['sheets']), Cart::summary($cart['items']), $p['subtotal'], $p['discount'], $p['ship_fee'], $p['ship_discount'], $p['total'], Clock::sql(), $o['id']]
+            );
+            Db::run('UPDATE coupon_uses SET discount = ?, updated_at = ? WHERE order_id = ?', [$p['discount'] + $p['ship_discount'], Clock::sql(), $o['id']]);
+            $after = self::find((int) $o['id']);
+            $due = self::amountDue($after);
+            $note = sprintf('Sửa đơn (%s): %s → %s · %s', $reason, $before, $after['summary'] . ' · ' . Pricing::vnd((int) $after['total']),
+                $due > 0 && $after['status'] !== 'pending' ? 'cần thu thêm ' . Pricing::vnd($due) : ($due < 0 ? 'cần hoàn ' . Pricing::vnd(-$due) : 'không chênh lệch'));
+            if ($after['status'] !== 'pending' && $due !== 0) {
+                Db::run('UPDATE orders SET review_note = ? WHERE id = ?', [mb_substr($note, 0, 300), $o['id']]);
+            }
+            self::event((int) $o['id'], $after['status'], $after['status'], $actor, $note);
+            return ['order' => self::find((int) $o['id']), 'errors' => []];
+        });
+    }
+
+    /** Ghi nhận khoản hoàn tiền (chủ tiệm đã chuyển tay ngoài hệ thống). */
+    public static function refund(int $orderId, int $amount, string $reason, string $txnRef, string $actor): array
+    {
+        $reason = trim($reason);
+        if ($amount <= 0 || $reason === '') {
+            throw new HttpException(422, 'invalid');
+        }
+        return Db::tx(function () use ($orderId, $amount, $reason, $txnRef, $actor): array {
+            $o = Db::one('SELECT * FROM orders WHERE id = ? FOR UPDATE', [$orderId]);
+            if ($o === null || $o['status'] === 'draft') {
+                throw new HttpException(404, 'not_found');
+            }
+            if ($amount > (int) $o['paid_amount'] - (int) $o['refunded_amount']) {
+                throw new HttpException(422, 'more_than_paid');
+            }
+            Db::insert('refunds', [
+                'order_id' => $orderId, 'amount' => $amount, 'reason' => mb_substr($reason, 0, 300),
+                'txn_ref' => trim($txnRef) !== '' ? mb_substr(trim($txnRef), 0, 64) : null, 'actor' => mb_substr($actor, 0, 60),
+                'refunded_at' => Clock::now()->format('Y-m-d'), 'created_at' => Clock::sql(),
+            ]);
+            Db::run('UPDATE orders SET refunded_amount = refunded_amount + ?, updated_at = ? WHERE id = ?', [$amount, Clock::sql(), $orderId]);
+            $after = self::find($orderId);
+            if (self::amountDue($after) === 0 && $after['review_note'] !== null) {
+                Db::run('UPDATE orders SET review_note = NULL WHERE id = ?', [$orderId]);
+            }
+            self::event($orderId, $o['status'], $o['status'], $actor, 'Hoàn ' . Pricing::vnd($amount) . ': ' . $reason . (trim($txnRef) !== '' ? ' (mã GD ' . trim($txnRef) . ')' : ''));
+            return self::find($orderId);
+        });
+    }
+
+    public static function refunds(int $orderId): array
+    {
+        return Db::all('SELECT * FROM refunds WHERE order_id = ? ORDER BY id', [$orderId]);
     }
 
     /** Đổi trạng thái có kiểm tra. Trả về đơn sau khi đổi. */
@@ -288,12 +443,16 @@ final class Orders
             if (!self::canTransition($o['status'], $to)) {
                 throw new HttpException(409, 'bad_transition');
             }
+            if ($to === 'shipping' && $o['method'] !== 'ship') {
+                throw new HttpException(409, 'bad_transition');
+            }
             $set = ['status' => $to, 'updated_at' => Clock::sql()] + $extra;
             if ($to === 'paid' && $o['paid_at'] === null) {
                 $set['paid_at'] = Clock::sql();
             }
             $cols = implode(', ', array_map(fn ($k) => "$k = :$k", array_keys($set)));
             Db::run("UPDATE orders SET $cols WHERE id = :id", $set + ['id' => $orderId]);
+            Coupons::onOrderStatus($orderId, $to);
             self::event($orderId, $o['status'], $to, $actor, $note);
             return self::find($orderId);
         });
@@ -316,7 +475,7 @@ final class Orders
         return Db::all('SELECT * FROM order_events WHERE order_id = ? ORDER BY id', [$orderId]);
     }
 
-    /** Đơn chờ tiền quá hạn → hết hạn. */
+    /** Đơn chờ tiền quá hạn → hết hạn (trả lượt mã giảm giá). */
     public static function expireStale(): int
     {
         $ids = Db::all("SELECT id FROM orders WHERE status = 'pending' AND expires_at < ?", [Clock::sql()]);
@@ -330,6 +489,64 @@ final class Orders
             }
         }
         return $n;
+    }
+
+    /** Ảnh còn lưu (chưa tới hạn xoá) để khách "In lại đơn này". */
+    public static function photosKept(int $orderId): bool
+    {
+        return (bool) Db::value("SELECT 1 FROM order_photos WHERE order_id = ? AND file <> '' LIMIT 1", [$orderId]);
+    }
+
+    /**
+     * "In lại đơn này" (SPEC 3.9): tạo bản nháp mới từ ảnh còn lưu, giữ các dòng (khổ còn bật).
+     * Ảnh được sao chép sang tệp mới để hạn xoá của hai đơn độc lập nhau.
+     */
+    public static function reorder(array $order): array
+    {
+        if (in_array($order['status'], ['draft', 'pending'], true) || !self::photosKept((int) $order['id'])) {
+            throw new HttpException(409, 'cannot_reorder');
+        }
+        if (Settings::get('accepting') !== '1') {
+            throw new HttpException(503, 'not_accepting');
+        }
+        $draft = self::createDraft((string) $order['lang']);
+        $map = [];
+        foreach (self::photos((int) $order['id']) as $i => $p) {
+            $copy = Images::copy($p['file']);
+            if ($copy === null) {
+                continue;
+            }
+            $map[(int) $p['id']] = Db::insert('order_photos', [
+                'order_id' => $draft['id'], 'file' => $copy, 'orig_name' => $p['orig_name'], 'w_px' => $p['w_px'], 'h_px' => $p['h_px'],
+                'taken_at' => $p['taken_at'], 'sort' => $i, 'created_at' => Clock::sql(),
+            ]);
+        }
+        $enabled = [];
+        foreach (Catalog::sizes() as $s) {
+            $enabled[(int) $s['id']] = true;
+        }
+        foreach (self::items((int) $order['id']) as $i => $it) {
+            if (!isset($map[(int) $it['photo_id']]) || !isset($enabled[(int) $it['size_id']])) {
+                continue;
+            }
+            $row = $it;
+            unset($row['id']);
+            $row['order_id'] = $draft['id'];
+            $row['photo_id'] = $map[(int) $it['photo_id']];
+            $row['created_at'] = Clock::sql();
+            Db::insert('order_items', $row);
+        }
+        return self::find((int) $draft['id']);
+    }
+
+    /** Dòng gợi ý của bản nháp (vd sau "In lại đơn này") cho trang đặt in. */
+    public static function draftLines(int $orderId): array
+    {
+        return array_map(fn ($it) => [
+            'photo_id' => (int) $it['photo_id'], 'size_id' => (int) $it['size_id'], 'qty' => (int) $it['qty'],
+            'addons' => array_map(fn ($a) => (int) $a['id'], self::itemAddons($it)), 'fit' => $it['fit_mode'],
+            'crop' => ['x' => (float) $it['crop_x'], 'y' => (float) $it['crop_y'], 'w' => (float) $it['crop_w'], 'h' => (float) $it['crop_h']],
+        ], self::items($orderId));
     }
 
     /** Ảnh gốc và tệp in được xoá sau 7 ngày; bản nháp bỏ dở bị xoá sau 1 ngày. */

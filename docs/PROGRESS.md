@@ -5,8 +5,8 @@ Mỗi phiên chat làm một giai đoạn (xem mục 5 của chỉ dẫn project
 | GĐ | Nội dung | Trạng thái |
 | --- | --- | --- |
 | 1 | Nền tảng: import v1, môi trường, test v1 xanh, CI, migration, CLAUDE.md, V1-AUDIT | **Xong** (11/12/2026) |
-| 2 | Mô hình đơn mới: danh mục, khổ, chất liệu, tuỳ chọn, đơn nhiều dòng, giá bậc, mã giảm giá, công suất theo tờ | Chưa làm — **làm tiếp theo** |
-| 3 | Ghép khổ A4, PDF in, vạch cắt, trang canh chỉnh | Chưa làm |
+| 2 | Mô hình đơn mới: danh mục, khổ, chất liệu, tuỳ chọn, đơn nhiều dòng, giá bậc, mã giảm giá, công suất theo tờ | **Xong** (11/12/2026) |
+| 3 | Ghép khổ A4, PDF in, vạch cắt, trang canh chỉnh | Chưa làm — **làm tiếp theo** (thuật toán ghép đã có từ GĐ 2) |
 | 4 | Chất lượng ảnh: màu, cắt thông minh, chỉnh ảnh, xem trước bản in | Chưa làm |
 | 5 | 5 ngôn ngữ, font, khách nước ngoài, trả tiền mặt | Chưa làm |
 | 6 | Ảnh thẻ | Chưa làm |
@@ -18,6 +18,33 @@ Mỗi phiên chat làm một giai đoạn (xem mục 5 của chỉ dẫn project
 | 12 | Vận hành: gói phát hành, cài/cập nhật AZDIGI, cron, sao lưu mã hoá, RUNBOOK | Chưa làm |
 | 13 | QA độc lập (không sửa code) | Chưa làm |
 | 14 | Sửa lỗi theo QA, hoàn thiện HANDOFF/ADMIN-GUIDE, báo cáo cuối | Chưa làm |
+
+---
+
+## Giai đoạn 2 · Mô hình đơn mới (xong)
+
+### Đã làm (SPEC 1, 2, 3 — trừ phần thuộc giai đoạn khác)
+- Migration 0004 (bảng mới), 0005 (cột mới + `Seed::defaults`), 0006 (chuyển đơn v1 sang `order_items`, bỏ cột cũ). Đúng trên dữ liệu mẫu v1, chạy lại được.
+- `Catalog`, `Pricing` (giá bậc, tuỳ chọn thêm, mã giảm giá, miễn phí giao sau giảm), `Coupons` (kiểm hạn, lượt, giữ/trả lượt, chống dò mã), `Cart`, `Imposition` (ghép khổ guillotine, đạt bảng 8.3, ≤ lưới đơn giản), `Schedule` theo tờ A4 + ngày nghỉ/giờ đặc biệt.
+- Đơn nhiều dòng; trạng thái `printed`, `shipping`, `pending_cash`; sửa đơn (chủ tiệm) + thu thêm qua VietQR + ghi hoàn tiền; "In lại đơn này"; "Đơn của tôi"; PWA + Web Share Target; ngày chụp EXIF (trình duyệt + server).
+- Trang đặt in viết lại thành ES module: nhiều khổ mỗi ảnh, chọn nhiều ảnh, gợi ý bậc giá, cảnh báo ảnh trùng, giỏ hàng sửa tại bảng, ô mã giảm giá.
+- Admin: trang Sản phẩm & giá, Mã giảm giá (chỉ chủ tiệm), sửa đơn, hoàn tiền, tab/trạng thái mới, ngày nghỉ, công suất theo tờ, link đánh giá.
+- Tài liệu: DECISIONS D-010…D-021, CHANGELOG, HANDOFF, CLAUDE.md.
+
+### Kết quả test (sandbox)
+- `php tests/run.php`: **161 test đạt, 0 lỗi** (10.519 phép kiểm).
+- `php scripts/check-i18n.php`: OK, 2 ngôn ngữ × 249 khoá.
+- `npx playwright test`: **89 đạt**, 21 bỏ qua (chụp màn hình; test chạy một lần) ở 5 cỡ màn hình — gồm `e2e/order-model.spec.js` (SPEC 19.2: đơn 3 khổ JPEG/PNG/HEIC + mã giảm giá + VietQR + webhook ở 375 px) và `e2e/unit.spec.js` (JS khớp PHP qua ca mẫu chung).
+- PHPStan 2.1.17 tại chỗ (tải phar): mã mới không lỗi.
+- CI GitHub Actions (PR #2, commit db23928): **xanh toàn bộ** — PHP 8.1/8.4/8.5 + MariaDB/MySQL, PHPStan, khoá dịch, audit, Playwright 5 cỡ màn hình, gói phát hành.
+- **PR #2 chưa merge**: lệnh merge tự động bị chặn bởi bước kiểm tra an toàn của phiên làm việc. Chủ dự án merge tay (Squash and merge) trên GitHub. Phiên sau: nếu `main` chưa có giai đoạn 2 thì tạo nhánh giai đoạn 3 từ `feat/stage-2-order-model` và mở PR vào nhánh đó.
+- Đã commit `composer.lock` (PHPStan 2.4.0) — việc dở của giai đoạn 1 xong.
+
+### Lưu ý cho phiên sau
+- Migration tiếp theo: **0007**.
+- Giai đoạn 3 dùng `Imposition::pack()` (toạ độ mm tính từ góc trên trái VÙNG IN; tấm `full` = in không lề cả tờ) để dựng PDF, vạch cắt, phần tràn, dải nhãn; viết `docs/IMPOSITION.md` có hình PNG sinh từ test. Bảng tờ in (trạng thái từng tờ, in lại có lý do) cũng làm ở giai đoạn 3.
+- Phông chữ mono lấy từ Google Fonts (như v1) nên dấu tiếng Việt hiển thị sai khi bị chặn — giai đoạn 5 tự host phông.
+- Ô chọn khổ trong hộp thoại dùng nhãn `"<tên> · <giá>"` (test e2e chọn theo nhãn này).
 
 ---
 

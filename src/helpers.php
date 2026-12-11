@@ -21,7 +21,7 @@ function vnd(int|string $n): string
 
 function num(int|string $n): string
 {
-    return I18n::lang() === 'en' ? number_format((int) $n, 0, '.', ',') : number_format((int) $n, 0, ',', '.');
+    return I18n::lang() === 'vi' ? number_format((int) $n, 0, ',', '.') : number_format((int) $n, 0, '.', ',');
 }
 
 function asset(string $path): string
@@ -34,4 +34,18 @@ function asset(string $path): string
 function json_attr(mixed $v): string
 {
     return h(json_encode($v, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP));
+}
+
+/**
+ * Import map cho các module JavaScript (ES module): mỗi tệp được gắn số phiên bản theo thời gian sửa,
+ * để trình duyệt không dùng bản cũ trong bộ nhớ đệm (tệp .js được lưu đệm 1 năm, xem public/.htaccess).
+ * @param list<string> $modules đường dẫn trong public/assets/js, vd 'geometry.js'
+ */
+function import_map(array $modules): string
+{
+    $map = [];
+    foreach ($modules as $m) {
+        $map['/assets/js/' . $m] = asset('js/' . $m);
+    }
+    return '<script type="importmap">' . json_encode(['imports' => $map], JSON_UNESCAPED_SLASHES | JSON_HEX_TAG) . '</script>';
 }

@@ -1,0 +1,278 @@
+{
+    "_note": "Ca mẫu tính tiền dùng chung cho App\\Pricing (PHP) và public/assets/js/pricing.js. Sinh lại: php scripts/gen-fixtures.php",
+    "catalog": {
+        "sizes": {
+            "1": {
+                "price": 3000,
+                "tiers": []
+            },
+            "3": {
+                "price": 5000,
+                "tiers": [
+                    [
+                        20,
+                        4500
+                    ],
+                    [
+                        50,
+                        4000
+                    ]
+                ]
+            },
+            "4": {
+                "price": 10000,
+                "tiers": [
+                    [
+                        10,
+                        9000
+                    ]
+                ]
+            }
+        },
+        "addons": {
+            "1": {
+                "price": 2000
+            },
+            "2": {
+                "price": 3500
+            }
+        }
+    },
+    "cases": [
+        {
+            "name": "1 tấm 10×15",
+            "lines": [
+                {
+                    "size_id": 3,
+                    "qty": 1
+                }
+            ],
+            "zoneFee": null,
+            "freeShipFrom": 0,
+            "expect": {
+                "subtotal": 5000,
+                "ship_fee": 0,
+                "total": 5000,
+                "units": [
+                    5000
+                ],
+                "hint": {
+                    "size_id": 3,
+                    "need": 19,
+                    "price": 4500
+                }
+            }
+        },
+        {
+            "name": "19 tấm 10×15 chia hai dòng",
+            "lines": [
+                {
+                    "size_id": 3,
+                    "qty": 10
+                },
+                {
+                    "size_id": 3,
+                    "qty": 9
+                }
+            ],
+            "zoneFee": null,
+            "freeShipFrom": 0,
+            "expect": {
+                "subtotal": 95000,
+                "ship_fee": 0,
+                "total": 95000,
+                "units": [
+                    5000,
+                    5000
+                ],
+                "hint": {
+                    "size_id": 3,
+                    "need": 1,
+                    "price": 4500
+                }
+            }
+        },
+        {
+            "name": "20 tấm 10×15 chia hai dòng",
+            "lines": [
+                {
+                    "size_id": 3,
+                    "qty": 10
+                },
+                {
+                    "size_id": 3,
+                    "qty": 10,
+                    "addon_ids": [
+                        1
+                    ]
+                }
+            ],
+            "zoneFee": null,
+            "freeShipFrom": 0,
+            "expect": {
+                "subtotal": 110000,
+                "ship_fee": 0,
+                "total": 110000,
+                "units": [
+                    4500,
+                    4500
+                ],
+                "hint": {
+                    "size_id": 3,
+                    "need": 30,
+                    "price": 4000
+                }
+            }
+        },
+        {
+            "name": "50 tấm + ép + giao",
+            "lines": [
+                {
+                    "size_id": 3,
+                    "qty": 50,
+                    "addon_ids": [
+                        1,
+                        2
+                    ]
+                }
+            ],
+            "zoneFee": 15000,
+            "freeShipFrom": 300000,
+            "expect": {
+                "subtotal": 475000,
+                "ship_fee": 0,
+                "total": 475000,
+                "units": [
+                    4000
+                ],
+                "hint": null
+            }
+        },
+        {
+            "name": "nhiều khổ, gần bậc",
+            "lines": [
+                {
+                    "size_id": 4,
+                    "qty": 8
+                },
+                {
+                    "size_id": 3,
+                    "qty": 18
+                },
+                {
+                    "size_id": 1,
+                    "qty": 2
+                }
+            ],
+            "zoneFee": 25000,
+            "freeShipFrom": 0,
+            "expect": {
+                "subtotal": 176000,
+                "ship_fee": 25000,
+                "total": 201000,
+                "units": [
+                    10000,
+                    5000,
+                    3000
+                ],
+                "hint": {
+                    "size_id": 3,
+                    "need": 2,
+                    "price": 4500
+                }
+            }
+        },
+        {
+            "name": "miễn phí giao đúng ngưỡng",
+            "lines": [
+                {
+                    "size_id": 4,
+                    "qty": 10
+                }
+            ],
+            "zoneFee": 15000,
+            "freeShipFrom": 90000,
+            "expect": {
+                "subtotal": 90000,
+                "ship_fee": 0,
+                "total": 90000,
+                "units": [
+                    9000
+                ],
+                "hint": null
+            }
+        },
+        {
+            "name": "dưới ngưỡng miễn phí giao 1 đồng",
+            "lines": [
+                {
+                    "size_id": 1,
+                    "qty": 29
+                }
+            ],
+            "zoneFee": 15000,
+            "freeShipFrom": 87001,
+            "expect": {
+                "subtotal": 87000,
+                "ship_fee": 15000,
+                "total": 102000,
+                "units": [
+                    3000
+                ],
+                "hint": null
+            }
+        },
+        {
+            "name": "hai khổ cùng cần 2 tấm nữa: chọn khổ có số nhỏ hơn",
+            "lines": [
+                {
+                    "size_id": 4,
+                    "qty": 8
+                },
+                {
+                    "size_id": 3,
+                    "qty": 18
+                }
+            ],
+            "zoneFee": null,
+            "freeShipFrom": 0,
+            "expect": {
+                "subtotal": 170000,
+                "ship_fee": 0,
+                "total": 170000,
+                "units": [
+                    10000,
+                    5000
+                ],
+                "hint": {
+                    "size_id": 3,
+                    "need": 2,
+                    "price": 4500
+                }
+            }
+        },
+        {
+            "name": "99 tấm một dòng",
+            "lines": [
+                {
+                    "size_id": 3,
+                    "qty": 99,
+                    "addon_ids": [
+                        2
+                    ]
+                }
+            ],
+            "zoneFee": 0,
+            "freeShipFrom": 0,
+            "expect": {
+                "subtotal": 742500,
+                "ship_fee": 0,
+                "total": 742500,
+                "units": [
+                    4000
+                ],
+                "hint": null
+            }
+        }
+    ]
+}

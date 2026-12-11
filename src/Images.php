@@ -16,7 +16,7 @@ final class Images
     /**
      * Kiểm tra và lưu ảnh khách gửi. Ảnh luôn được giải mã rồi mã hoá lại thành JPEG,
      * nên file giả dạng ảnh (ví dụ .php đổi đuôi) không thể lọt qua.
-     * @return array{file:string, w:int, h:int}
+     * @return array{file:string, w:int, h:int, taken_at:?string}
      */
     public static function store(string $tmpPath): array
     {
@@ -50,8 +50,10 @@ final class Images
         if (!$img) {
             throw new HttpException(415, 'not_an_image');
         }
+        $takenAt = null;
         if ($info[2] === IMAGETYPE_JPEG) {
             $img = self::applyExifOrientation($img, $tmpPath);
+            $takenAt = self::exifDate($tmpPath);
         }
         $img = self::flatten($img);
         $img = self::fitWithin($img, self::MAX_EDGE);
@@ -69,7 +71,48 @@ final class Images
             imagedestroy($thumb);
         }
         imagedestroy($img);
-        return ['file' => $name, 'w' => $w, 'h' => $h];
+        return ['file' => $name, 'w' => $w, 'h' => $h, 'taken_at' => $takenAt];
+    }
+
+    /** Ngày chụp (EXIF DateTimeOriginal) dạng 'Y-m-d H:i:s', null nếu không có. */
+    public static function exifDate(string $path): ?string
+    {
+        if (!function_exists('exif_read_data')) {
+            return null;
+        }
+        $exif = @exif_read_data($path, 'EXIF');
+        return self::normalizeTakenAt((string) ($exif['DateTimeOriginal'] ?? $exif['DateTimeDigitized'] ?? ''));
+    }
+
+    /** Chuẩn hoá ngày chụp ('2024:05:01 12:34:56' hoặc '2024-05-01 12:34:56'); năm 1990 → năm sau. */
+    public static function normalizeTakenAt(string $v): ?string
+    {
+        if (!preg_match('/^(\d{4})[:\-](\d{2})[:\-](\d{2})[ T](\d{2}):(\d{2}):(\d{2})/', trim($v), $m)) {
+            return null;
+        }
+        [$y, $mo, $d, $h, $mi, $se] = array_map('intval', array_slice($m, 1));
+        if ($y < 1990 || $y > (int) Clock::now()->format('Y') + 1 || !checkdate($mo, $d, $y) || $h > 23 || $mi > 59 || $se > 59) {
+            return null;
+        }
+        return sprintf('%04d-%02d-%02d %02d:%02d:%02d', $y, $mo, $d, $h, $mi, $se);
+    }
+
+    /** Sao chép ảnh đã lưu (cả thumbnail) sang tên mới. Trả về tên mới, null nếu ảnh gốc không còn. */
+    public static function copy(string $file): ?string
+    {
+        $src = self::path('uploads', $file);
+        if ($src === null) {
+            return null;
+        }
+        $name = bin2hex(random_bytes(16)) . '.jpg';
+        if (!copy($src, Config::storage('uploads') . '/' . $name)) {
+            return null;
+        }
+        $thumb = self::path('thumbs', $file);
+        if ($thumb !== null) {
+            copy($thumb, Config::storage('thumbs') . '/' . $name);
+        }
+        return $name;
     }
 
     public static function delete(string $file): void
@@ -139,12 +182,14 @@ final class Images
         if (!is_array($c)) {
             return $def;
         }
+        $n = [];
         foreach (['x', 'y', 'w', 'h'] as $k) {
             if (!isset($c[$k]) || !is_numeric($c[$k])) {
                 return $def;
             }
-            $c[$k] = (float) $c[$k];
+            $n[$k] = (float) $c[$k];
         }
+        $c = $n;
         if ($c['w'] < 5 || $c['h'] < 5 || $c['x'] < -0.01 || $c['y'] < -0.01 || $c['x'] + $c['w'] > 100.01 || $c['y'] + $c['h'] > 100.01) {
             return $def;
         }
@@ -166,15 +211,18 @@ final class Images
         return $dpi < self::WARN_DPI;
     }
 
-    /** Tạo tệp in đúng kích thước pixel ở 300 DPI. Trả về đường dẫn. */
-    public static function renderPrint(array $photo, array $order): string
+    /**
+     * Tạo tệp in của một dòng (một ảnh, một khổ) đúng kích thước pixel ở 300 DPI. Trả về đường dẫn.
+     * $item: dòng order_items (w_mm, h_mm, fit_mode, crop_*, id, order_id); $photo: dòng order_photos.
+     */
+    public static function renderPrint(array $photo, array $item): string
     {
         $src = self::path('uploads', $photo['file']);
         if ($src === null) {
             throw new \RuntimeException('missing upload ' . $photo['file']);
         }
         @ini_set('memory_limit', '384M');
-        [$pwMm, $phMm] = self::orientPaper((int) $photo['w_px'], (int) $photo['h_px'], (int) $order['size_w_mm'], (int) $order['size_h_mm']);
+        [$pwMm, $phMm] = self::orientPaper((int) $photo['w_px'], (int) $photo['h_px'], (int) $item['w_mm'], (int) $item['h_mm']);
         $W = self::px($pwMm);
         $H = self::px($phMm);
         $img = imagecreatefromjpeg($src);
@@ -183,24 +231,24 @@ final class Images
         $out = imagecreatetruecolor($W, $H);
         $white = imagecolorallocate($out, 255, 255, 255);
         imagefill($out, 0, 0, $white);
-        if ($order['fit_mode'] === 'fit') {
+        if ($item['fit_mode'] === 'fit') {
             $scale = min($W / $iw, $H / $ih);
             $dw = (int) round($iw * $scale);
             $dh = (int) round($ih * $scale);
             imagecopyresampled($out, $img, (int) (($W - $dw) / 2), (int) (($H - $dh) / 2), 0, 0, $dw, $dh, $iw, $ih);
         } else {
-            $sx = (int) round($iw * (float) $photo['crop_x'] / 100);
-            $sy = (int) round($ih * (float) $photo['crop_y'] / 100);
-            $sw = max(1, min($iw - $sx, (int) round($iw * (float) $photo['crop_w'] / 100)));
-            $sh = max(1, min($ih - $sy, (int) round($ih * (float) $photo['crop_h'] / 100)));
+            $sx = (int) round($iw * (float) $item['crop_x'] / 100);
+            $sy = (int) round($ih * (float) $item['crop_y'] / 100);
+            $sw = max(1, min($iw - $sx, (int) round($iw * (float) $item['crop_w'] / 100)));
+            $sh = max(1, min($ih - $sy, (int) round($ih * (float) $item['crop_h'] / 100)));
             imagecopyresampled($out, $img, 0, 0, $sx, $sy, $W, $H, $sw, $sh);
         }
         imageresolution($out, self::PRINT_DPI, self::PRINT_DPI);
-        $dir = Config::storage('print') . '/' . (int) $order['id'];
+        $dir = Config::storage('print') . '/' . (int) $item['order_id'];
         if (!is_dir($dir)) {
             mkdir($dir, 0750, true);
         }
-        $path = $dir . '/' . (int) $photo['id'] . '.jpg';
+        $path = $dir . '/' . (int) $item['id'] . '.jpg';
         imagejpeg($out, $path, 95);
         imagedestroy($img);
         imagedestroy($out);
