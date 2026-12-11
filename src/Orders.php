@@ -168,9 +168,73 @@ final class Orders
         if ($p === null) {
             throw new HttpException(404, 'not_found');
         }
-        Db::run('DELETE FROM order_items WHERE order_id = ? AND photo_id = ?', [$order['id'], $photoId]);
-        Db::run('DELETE FROM order_photos WHERE id = ?', [$photoId]);
-        Images::delete($p['file']);
+        // Ảnh thẻ: ảnh gốc và ảnh đã xử lý luôn đi cùng nhau
+        $ids = [$photoId];
+        if (($p['kind'] ?? 'photo') === IdPhoto::KIND_OUT && $p['src_id'] !== null) {
+            $ids[] = (int) $p['src_id'];
+        } elseif (($p['kind'] ?? 'photo') === IdPhoto::KIND_SRC) {
+            foreach (Db::all('SELECT id FROM order_photos WHERE order_id = ? AND src_id = ?', [$order['id'], $photoId]) as $r) {
+                $ids[] = (int) $r['id'];
+            }
+        }
+        foreach ($ids as $id) {
+            $row = Db::one('SELECT * FROM order_photos WHERE id = ? AND order_id = ?', [$id, $order['id']]);
+            if ($row === null) {
+                continue;
+            }
+            Db::run('DELETE FROM order_items WHERE order_id = ? AND photo_id = ?', [$order['id'], $id]);
+            Db::run('DELETE FROM order_photos WHERE id = ?', [$id]);
+            Images::delete($row['file']);
+        }
+    }
+
+    /**
+     * Ảnh thẻ (SPEC 4 bước 5): lưu ảnh gốc (đã mã hoá lại) và ảnh đã xử lý (đúng điểm ảnh của mẫu ở 300 DPI) cùng tham số.
+     * $replace: id ảnh đã xử lý cũ (khách chỉnh lại) — cặp ảnh cũ bị xoá sau khi lưu cặp mới.
+     * @return array dòng order_photos của ảnh đã xử lý
+     */
+    public static function addIdPhoto(array $order, array $src, array $out, string $origName, array $meta, ?int $replace = null): array
+    {
+        $files = [$src['file'], $out['file']];
+        if ($order['status'] !== 'draft') {
+            array_map([Images::class, 'delete'], $files);
+            throw new HttpException(409, 'not_draft');
+        }
+        $old = null;
+        if ($replace !== null) {
+            $old = Db::one('SELECT * FROM order_photos WHERE id = ? AND order_id = ? AND kind = ?', [$replace, $order['id'], IdPhoto::KIND_OUT]);
+            if ($old === null) {
+                array_map([Images::class, 'delete'], $files);
+                throw new HttpException(404, 'not_found');
+            }
+        }
+        $count = (int) Db::value('SELECT COUNT(*) FROM order_photos WHERE order_id = ?', [$order['id']]) - ($old !== null ? 2 : 0);
+        if ($count + 2 > Settings::int('max_photos')) {
+            array_map([Images::class, 'delete'], $files);
+            throw new HttpException(422, 'too_many_photos');
+        }
+        $now = Clock::sql();
+        $row = fn (array $st, string $kind, ?int $srcId, ?string $metaJson, string $name): array => [
+            'order_id' => $order['id'], 'kind' => $kind, 'src_id' => $srcId, 'file' => $st['file'], 'orig_name' => mb_substr($name, 0, 200),
+            'w_px' => $st['w'], 'h_px' => $st['h'], 'taken_at' => $st['taken_at'] ?? null, 'icc' => $st['icc'] ?? null,
+            'color' => $st['color'] ?? 'srgb', 'meta' => $metaJson, 'sort' => $count, 'created_at' => $now,
+        ];
+        $name = $origName !== '' ? $origName : 'anh-the.jpg';
+        $srcId = Db::insert('order_photos', $row($src, IdPhoto::KIND_SRC, null, null, $name));
+        $outId = Db::insert('order_photos', $row($out, IdPhoto::KIND_OUT, $srcId, (string) json_encode($meta), $name));
+        if ($old !== null) {
+            // giữ số bộ / tuỳ chọn của dòng cũ (nếu bản nháp đã có dòng, vd sau "In lại đơn này")
+            Db::run('UPDATE order_items SET photo_id = ? WHERE order_id = ? AND photo_id = ?', [$outId, $order['id'], $old['id']]);
+            self::removePhoto($order, (int) $old['id']);
+        }
+        Db::run('UPDATE orders SET updated_at = ? WHERE id = ?', [$now, $order['id']]);
+        return Db::one('SELECT * FROM order_photos WHERE id = ?', [$outId]);
+    }
+
+    /** Tổng số tấm in của một dòng (ảnh thẻ: số bộ × số tấm mỗi bộ). */
+    public static function pieceCount(array $item): int
+    {
+        return (int) $item['qty'] * max(1, (int) ($item['pieces'] ?? 1));
     }
 
     /**
@@ -288,8 +352,13 @@ final class Orders
                 }
             }
             self::writeItems((int) $order['id'], $items, $p['lines']);
-            // Ảnh không nằm trong dòng nào bị bỏ khỏi đơn
+            // Ảnh không nằm trong dòng nào bị bỏ khỏi đơn (giữ ảnh gốc của ảnh thẻ đang dùng: chủ tiệm cần để đối chiếu / chỉnh lại)
             $used = array_flip(array_map(fn ($it) => (int) $it['photo']['id'], $items));
+            foreach ($items as $it) {
+                if (!empty($it['photo']['src_id'])) {
+                    $used[(int) $it['photo']['src_id']] = true;
+                }
+            }
             foreach ($photos as $pid => $ph) {
                 if (!isset($used[$pid])) {
                     Db::run('DELETE FROM order_photos WHERE id = ?', [$pid]);
@@ -357,6 +426,7 @@ final class Orders
                 'h_mm' => (int) $it['size']['h_mm'],
                 'media_id' => (int) $it['size']['media_id'],
                 'qty' => (int) $it['qty'],
+                'pieces' => max(1, (int) ($it['pieces'] ?? 1)),
                 'unit_price' => $pr['unit'],
                 'addons_price' => $pr['addon_unit'],
                 'line_total' => $pr['line_total'],
@@ -368,7 +438,7 @@ final class Orders
                 'crop_y' => round($it['crop']['y'], 4),
                 'crop_w' => round($it['crop']['w'], 4),
                 'crop_h' => round($it['crop']['h'], 4),
-                'params' => Images::paramsJson($it['params'] ?? []),
+                'params' => $it['size']['product_type'] === IdPhoto::TYPE ? null : Images::paramsJson($it['params'] ?? []),
                 'low_res' => $it['low_res'] ? 1 : 0,
                 'sort' => $i,
                 'created_at' => $now,
@@ -558,10 +628,23 @@ final class Orders
                 continue;
             }
             $map[(int) $p['id']] = Db::insert('order_photos', [
-                'order_id' => $draft['id'], 'file' => $copy, 'orig_name' => $p['orig_name'], 'w_px' => $p['w_px'], 'h_px' => $p['h_px'],
-                'taken_at' => $p['taken_at'], 'icc' => $p['icc'] ?? null, 'color' => $p['color'] ?? 'srgb', 'faces' => $p['faces'] ?? null,
-                'sort' => $i, 'created_at' => Clock::sql(),
+                'order_id' => $draft['id'], 'kind' => $p['kind'] ?? 'photo', 'src_id' => null, 'file' => $copy, 'orig_name' => $p['orig_name'],
+                'w_px' => $p['w_px'], 'h_px' => $p['h_px'], 'taken_at' => $p['taken_at'], 'icc' => $p['icc'] ?? null, 'color' => $p['color'] ?? 'srgb',
+                'faces' => $p['faces'] ?? null, 'meta' => $p['meta'] ?? null, 'sort' => $i, 'created_at' => Clock::sql(),
             ]);
+        }
+        // ảnh thẻ: nối lại ảnh đã xử lý với bản sao ảnh gốc; thiếu ảnh gốc thì bỏ cả ảnh đã xử lý
+        foreach (self::photos((int) $order['id']) as $p) {
+            if (($p['kind'] ?? 'photo') !== IdPhoto::KIND_OUT || !isset($map[(int) $p['id']])) {
+                continue;
+            }
+            $src = $map[(int) $p['src_id']] ?? null;
+            if ($src === null) {
+                self::removePhoto(self::find((int) $draft['id']) ?? $draft, $map[(int) $p['id']]);
+                unset($map[(int) $p['id']]);
+                continue;
+            }
+            Db::run('UPDATE order_photos SET src_id = ? WHERE id = ?', [$src, $map[(int) $p['id']]]);
         }
         $enabled = [];
         foreach (Catalog::sizes() as $s) {
@@ -616,7 +699,34 @@ final class Orders
             Db::run("UPDATE orders SET print_state = 'deleted' WHERE id = ? AND print_state <> ''", [$o['id']]);
             Jobs::cancel('print_file', (int) $o['id']);
         }
-        return ['drafts' => count($drafts), 'photos' => count($old)];
+        $id = self::cleanupIdPhotos();
+        return ['drafts' => count($drafts), 'photos' => count($old), 'id_photos' => $id];
+    }
+
+    /**
+     * Ảnh thẻ là dữ liệu cá nhân nhạy cảm hơn (SPEC 4, 14): xoá sớm hơn ảnh thường — id_keep_days ngày (mặc định 3) sau khi
+     * đơn xong hoặc bị huỷ. Tệp in của đơn (có chứa ảnh thẻ) bị xoá cùng. Đơn chưa xong vẫn theo hạn 7 ngày chung.
+     */
+    public static function cleanupIdPhotos(): int
+    {
+        $days = max(0, Settings::int('id_keep_days'));
+        $cut = Clock::sql(Clock::now()->modify('-' . $days . ' days'));
+        $rows = Db::all(
+            "SELECT DISTINCT o.id FROM orders o JOIN order_photos p ON p.order_id = o.id
+             WHERE o.status IN ('done', 'cancelled') AND p.kind IN ('id_src', 'id_out') AND p.file <> ''
+               AND COALESCE((SELECT MAX(e.created_at) FROM order_events e WHERE e.order_id = o.id AND e.to_status = o.status), o.updated_at) < ?",
+            [$cut]
+        );
+        foreach ($rows as $o) {
+            foreach (Db::all("SELECT file FROM order_photos WHERE order_id = ? AND kind IN ('id_src', 'id_out') AND file <> ''", [$o['id']]) as $p) {
+                Images::delete($p['file']);
+            }
+            Db::run("UPDATE order_photos SET file = '' WHERE order_id = ? AND kind IN ('id_src', 'id_out')", [$o['id']]);
+            self::removePrintDir((int) $o['id']);
+            Db::run("UPDATE orders SET print_state = 'deleted' WHERE id = ? AND print_state <> ''", [$o['id']]);
+            Jobs::cancel('print_file', (int) $o['id']);
+        }
+        return count($rows);
     }
 
     public static function removePrintDir(int $orderId): void

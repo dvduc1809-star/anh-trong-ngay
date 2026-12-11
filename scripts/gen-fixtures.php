@@ -8,6 +8,8 @@ require $root . '/src/Pricing.php';
 require $root . '/src/Catalog.php';
 require $root . '/src/Images.php';
 require $root . '/src/Settings.php';
+require $root . '/src/IdPhoto.php';
+require $root . '/src/Seed.php';
 use App\Images;
 use App\Pricing;
 $catalog = ['sizes' => ['1' => ['price' => 3000, 'tiers' => []], '3' => ['price' => 5000, 'tiers' => [[20, 4500], [50, 4000]]], '4' => ['price' => 10000, 'tiers' => [[10, 9000]]]], 'addons' => ['1' => ['price' => 2000], '2' => ['price' => 3500]]];
@@ -61,5 +63,30 @@ foreach ([[4032, 3024], [3024, 4032], [1800, 700], [600, 800]] as [$iw, $ih]) {
         }
     }
 }
-file_put_contents($root . '/tests/fixtures/geometry.json', json_encode(['_note' => 'Ca mẫu hình học dùng chung cho App\\Images (PHP) và public/assets/js/geometry.js. Sinh lại: php scripts/gen-fixtures.php', 'cases' => $g, 'lines' => $lines], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n");
+// Giai đoạn 6: ảnh thẻ (App\IdPhoto ↔ idgeo.js) — mẫu lấy từ Seed::ID_PRESETS, điểm mốc theo tỉ lệ ảnh
+$ids = [];
+$ptSets = [
+    ['eyeL' => [0.42, 0.40], 'eyeR' => [0.58, 0.40], 'chin' => [0.50, 0.62], 'crown' => [0.50, 0.18]],
+    ['eyeL' => [0.30, 0.36], 'eyeR' => [0.44, 0.39], 'chin' => [0.36, 0.58], 'crown' => [0.38, 0.17]],
+    ['eyeL' => [0.55, 0.30], 'eyeR' => [0.66, 0.27], 'chin' => [0.62, 0.45], 'crown' => [0.59, 0.12]],
+    ['eyeL' => [0.47, 0.52], 'eyeR' => [0.53, 0.52], 'chin' => [0.50, 0.60], 'crown' => [0.50, 0.44]],
+];
+$k = 0;
+foreach ([[3024, 4032], [4032, 3024], [1200, 1600], [640, 480]] as [$iw, $ih]) {
+    foreach (App\Seed::ID_PRESETS as [$name, , $w, $h, , , $head, $top]) {
+        $pr = ['w' => $w, 'h' => $h, 'head' => $head, 'top' => $top];
+        $pts = $ptSets[$k++ % count($ptSets)];
+        $t = App\IdPhoto::autoLayout($iw, $ih, $pts, $pr);
+        $moved = ['cx' => $t['cx'] + 0.013, 'cy' => $t['cy'] - 0.02, 's' => $t['s'] * 1.17, 'a' => $t['a'] + 2.5];
+        $ids[] = ['img' => [$iw, $ih], 'preset' => $pr, 'pts' => $pts, 'out' => [
+            'auto' => $t, 'default' => App\IdPhoto::defaultTransform($iw, $ih, $pr), 'guides' => App\IdPhoto::guides($pr),
+            'px' => App\IdPhoto::outPx($pr), 'measure' => App\IdPhoto::measure($t, $iw, $ih, $pts, $pr),
+            'checks' => App\IdPhoto::geometryChecks($t, $iw, $ih, $pts, $pr), 'dpi' => round(App\IdPhoto::dpi($t, $ih, $pr), 4),
+            'moved' => $moved, 'moved_measure' => App\IdPhoto::measure($moved, $iw, $ih, $pts, $pr),
+            'moved_checks' => App\IdPhoto::geometryChecks($moved, $iw, $ih, $pts, $pr),
+            'corner' => array_map(fn ($v) => round($v, 6), App\IdPhoto::fromOutput($moved, $iw, $ih, $pr, [0, 0])),
+        ]];
+    }
+}
+file_put_contents($root . '/tests/fixtures/geometry.json', json_encode(['_note' => 'Ca mẫu hình học dùng chung cho App\\Images, App\\IdPhoto (PHP) và public/assets/js/geometry.js, idgeo.js. Sinh lại: php scripts/gen-fixtures.php', 'cases' => $g, 'lines' => $lines, 'id_photo' => $ids], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n");
 echo "Đã ghi tests/fixtures/pricing.json và tests/fixtures/geometry.json\n";

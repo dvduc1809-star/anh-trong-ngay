@@ -53,6 +53,13 @@ function start() {
   const CAT = { sizes: {}, addons: {} };
   B.sizes.forEach((s) => { CAT.sizes[s.id] = { price: s.price, tiers: s.tiers }; });
   B.addons.forEach((a) => { CAT.addons[a.id] = { price: a.price }; });
+  // Ảnh thẻ (SPEC 4): mẫu tính giá như một khổ (giá mỗi bộ); tuỳ chọn thêm (ép plastic) áp dụng cho cả mẫu ảnh thẻ
+  const PRESET = {};
+  (B.idPresets || []).forEach((p) => { PRESET[p.id] = p; CAT.sizes[p.id] = { price: p.price, tiers: [] }; });
+  (B.idAddons || []).forEach((a) => {
+    if (ADDON[a.id]) ADDON[a.id].sizes = ADDON[a.id].sizes.concat(a.sizes.filter((x) => ADDON[a.id].sizes.indexOf(x) === -1));
+    else { ADDON[a.id] = Object.assign({}, a); CAT.addons[a.id] = { price: a.price }; }
+  });
   const defaultSizeId = SIZE[B.defaultSize] ? B.defaultSize : (B.sizes[0] ? B.sizes[0].id : null);
   const applies = (aid, sid) => !!ADDON[aid] && ADDON[aid].sizes.indexOf(sid) !== -1;
 
@@ -62,6 +69,7 @@ function start() {
     def: { sizeId: defaultSizeId, fit: 'fill', addons: [] },
     method: null, zoneId: null, slot: null, slots: [], day: null, draft: null, busy: false,
     coupon: '', q: null, qv: 0, sheets: 1, pay: B.bank === false && B.cash ? 'cash' : 'bank',
+    ids: [],
   };
   let keySeq = 0;
 
@@ -114,7 +122,9 @@ function start() {
     S.photos.forEach((p) => { if (isDone(p)) p.lines.forEach((l) => out.push({ p, l })); });
     return out;
   }
-  const pricingLines = () => allLines().map(({ l }) => ({ size_id: l.sizeId, qty: l.qty, addon_ids: l.addons }));
+  const idItems = () => S.ids.filter((x) => x.id && PRESET[x.preset]);
+  const pricingLines = () => allLines().map(({ l }) => ({ size_id: l.sizeId, qty: l.qty, addon_ids: l.addons }))
+    .concat(idItems().map((x) => ({ size_id: x.preset, qty: x.qty, addon_ids: x.addons })));
   function zoneFee() {
     if (S.method !== 'ship') return null;
     const z = B.zones.find((x) => x.id === S.zoneId);
@@ -125,19 +135,26 @@ function start() {
 
   /* ---------- lưu tạm trong phiên ---------- */
   let saveTimer = null;
+  let savePending = false;
   function save() {
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => {
-      if (!S.draft) return;
-      try {
-        sessionStorage.setItem(STORE, JSON.stringify({
-          draft: S.draft, def: S.def, method: S.method, zoneId: S.zoneId, coupon: S.coupon,
-          photos: S.photos.filter((p) => p.id).map((p) => ({ id: p.id, lines: p.lines.map((l) => ({ sizeId: l.sizeId, qty: l.qty, fit: l.fit, addons: l.addons, crop: l.crop, rotate: l.rotate, landscape: l.landscape, filter: l.filter, border: l.border, date: l.date })) })),
-          name: $('name').value, phone: $('phone').value, address: $('address').value, note: $('note').value,
-          email: $('email').value, app: $('contactApp').value, appId: $('contactId').value, pay: S.pay,
-        }));
-      } catch (e) { /* bộ nhớ đầy hoặc chế độ riêng tư */ }
-    }, 200);
+    savePending = true;
+    saveTimer = setTimeout(writeSaved, 200);
+  }
+  // rời trang ngay sau khi sửa (vd tải lại trang): ghi luôn, không chờ hẹn giờ
+  window.addEventListener('pagehide', () => { if (savePending) { clearTimeout(saveTimer); writeSaved(); } });
+  function writeSaved() {
+    savePending = false;
+    if (!S.draft) return;
+    try {
+      sessionStorage.setItem(STORE, JSON.stringify({
+        draft: S.draft, def: S.def, method: S.method, zoneId: S.zoneId, coupon: S.coupon,
+        photos: S.photos.filter((p) => p.id).map((p) => ({ id: p.id, lines: p.lines.map((l) => ({ sizeId: l.sizeId, qty: l.qty, fit: l.fit, addons: l.addons, crop: l.crop, rotate: l.rotate, landscape: l.landscape, filter: l.filter, border: l.border, date: l.date })) })),
+        ids: S.ids.filter((x) => x.id).map((x) => ({ id: x.id, qty: x.qty, addons: x.addons })),
+        name: $('name').value, phone: $('phone').value, address: $('address').value, note: $('note').value,
+        email: $('email').value, app: $('contactApp').value, appId: $('contactId').value, pay: S.pay,
+      }));
+    } catch (e) { /* bộ nhớ đầy hoặc chế độ riêng tư */ }
   }
   function clearSaved() { try { sessionStorage.removeItem(STORE); } catch (e) { /* bỏ qua */ } }
 
@@ -186,10 +203,10 @@ function start() {
   }
   const isHeic = (f) => /hei[cf]/i.test(f.type) || /\.(heic|heif)$/i.test(f.name || '');
   const canvasBlob = (c, q) => new Promise((res, rej) => { c.toBlob((b) => (b ? res(b) : rej(new Error('toBlob'))), 'image/jpeg', q); });
-  function prepare(file) {
-    return profileOfFile(file).then((icc) => prepareWith(file, isSrgb(icc)));
+  function prepare(file, noFaces) {
+    return profileOfFile(file).then((icc) => prepareWith(file, isSrgb(icc), noFaces));
   }
-  function prepareWith(file, srgb) {
+  function prepareWith(file, srgb, noFaces) {
     return loadImage(file).catch((e) => {
       if (!isHeic(file)) throw e;
       return loadHeicLib().then((lib) => lib({ blob: file, toType: 'image/jpeg', quality: 0.92 }))
@@ -207,7 +224,7 @@ function start() {
       try { hash = signature(tc, w, h); } catch (e) { hash = null; }
       // Ảnh có hồ sơ màu khác sRGB (vd Display P3) luôn mã hoá lại qua canvas để trình duyệt đổi màu về sRGB (SPEC 9)
       const keepOriginal = srgb && scale === 1 && /jpe?g/i.test(file.type) && !isHeic(file) && file.size < 15 * 1024 * 1024;
-      const facesP = B.smartCrop ? detectFaces(tc) : Promise.resolve([]);
+      const facesP = B.smartCrop && !noFaces ? detectFaces(tc) : Promise.resolve([]);
       let up;
       if (keepOriginal) {
         up = Promise.resolve(file);
@@ -472,7 +489,8 @@ function start() {
 
   /* ---------- thanh tóm tắt ---------- */
   function sizeCounts(qtyBySize) {
-    return B.sizes.filter((s) => qtyBySize[s.id]).map((s) => T('size_count', { n: qtyBySize[s.id], size: s.name })).join(' · ');
+    return B.sizes.filter((s) => qtyBySize[s.id]).map((s) => T('size_count', { n: qtyBySize[s.id], size: s.name }))
+      .concat((B.idPresets || []).filter((p) => qtyBySize[p.id]).map((p) => T('id_set_count', { n: qtyBySize[p.id], name: p.name }))).join(' · ');
   }
   function serverFresh() { return S.q && S.q.v === S.qv && !S.q.stale; }
   function renderBar() {
@@ -488,7 +506,10 @@ function start() {
       const sq = serverFresh() ? S.q : null;
       const sub = sq ? sq.subtotal : q.subtotal, fee = sq ? sq.ship_fee : q.ship_fee, total = sq ? sq.total : q.total;
       const disc = sq ? sq.discount + sq.ship_discount : 0;
-      let rows = '<div><span>' + esc(T('items_line', { n: q.qty })) + '</span><span>' + vnd(sub) + '</span></div>';
+      // số tấm ảnh thường + số bộ ảnh thẻ
+      const sets = idItems().reduce((a, x) => a + x.qty, 0), prints = q.qty - sets;
+      const what = (prints ? [T('items_line', { n: prints })] : []).concat(sets ? [T('id_sets_line', { n: sets })] : []).join(' · ');
+      let rows = '<div><span>' + esc(what) + '</span><span>' + vnd(sub) + '</span></div>';
       if (disc) rows += '<div class="disc"><span>' + esc(T('discount_line', { code: S.q.coupon ? S.q.coupon.code : '' })) + '</span><span>−' + vnd(disc) + '</span></div>';
       rows += '<div><span>' + esc(S.method === 'ship' ? (zoneFee() !== null && fee === 0 ? T('free_ship') : T('fee')) : T('pickup_line')) + '</span><span>' + vnd(fee) + '</span></div>';
       $('barLines').hidden = false;
@@ -531,7 +552,18 @@ function start() {
         '<button type="button" data-cinc aria-label="' + esc(T('more')) + '">' + ICON.plus + '</button></span>' +
         '<b class="mono" data-testid="line-total">' + vnd(total) + '</b></span>' +
         '<button type="button" class="icon-btn" data-cdel aria-label="' + esc(T('remove_line')) + '">' + ICON.x + '</button></div>';
-    }).join('') || '<p class="hint">' + esc(T('cart_empty')) + '</p>';
+    }).concat(idItems().map((x, j) => {
+      const pr = priced[rows.length + j] || { unit: 0, addon_unit: 0, total: 0, line_total: 0 };
+      const total = pr.total != null ? pr.total : pr.line_total, pz = PRESET[x.preset];
+      const opts = [T('id_per_set', { n: pz.per_set })].concat(x.addons.map((a) => ADDON[a] ? ADDON[a].name : '')).filter(Boolean).join(' · ');
+      return '<div class="crow" data-ik="' + x.key + '" data-testid="id-cart-row">' +
+        '<img alt="" src="' + esc(x.thumb || '') + '">' +
+        '<span class="ct"><b>' + esc(pz.name) + '</b><small>' + esc(opts) + '</small><small class="mono">' + vnd(pr.unit + pr.addon_unit) + ' / ' + esc(T('id_set')) + '</small></span>' +
+        '<span class="cq"><span class="stepper sm"><button type="button" data-cdec aria-label="' + esc(T('less')) + '">' + ICON.minus + '</button><span data-cqty>' + x.qty + '</span>' +
+        '<button type="button" data-cinc aria-label="' + esc(T('more')) + '">' + ICON.plus + '</button></span>' +
+        '<b class="mono" data-testid="line-total">' + vnd(total) + '</b></span>' +
+        '<button type="button" class="icon-btn" data-cdel aria-label="' + esc(T('id_remove')) + '">' + ICON.x + '</button></div>';
+    })).join('') || '<p class="hint">' + esc(T('cart_empty')) + '</p>';
   }
   function renderCoupon() {
     const c = serverFresh() || (S.q && S.q.coupon && S.q.coupon.code === S.coupon) ? S.q.coupon : null;
@@ -587,7 +619,8 @@ function start() {
     }, () => { /* mạng lỗi: giữ giá tạm tính */ });
   }
   function submitLines() {
-    return allLines().map(({ p, l }) => submitLine(p, l));
+    return allLines().map(({ p, l }) => submitLine(p, l))
+      .concat(idItems().map((x) => ({ photo_id: x.id, size_id: x.preset, qty: x.qty, addons: x.addons })));
   }
   function submitLine(p, l) {
     return { photo_id: p.id, size_id: l.sizeId, qty: l.qty, addons: l.addons, fit: l.fit, crop: l.fit === 'fill' ? lineCrop(p, l) : null,
@@ -699,7 +732,7 @@ function start() {
     clearErrors();
     let first = null, ok = true;
     const bad = (el, fn) => { ok = false; fn(); if (!first) first = el; };
-    if (!allLines().length) bad($('cart'), () => inlineErr('formErr', T('err_photos')));
+    if (!allLines().length && !idItems().length) bad($('cart'), () => inlineErr('formErr', T('err_photos')));
     if (!S.method) bad($('mPickup'), () => inlineErr('errMethod', T('err_method')));
     if (S.method === 'ship') {
       if (!S.zoneId) bad($('zones'), () => inlineErr('errZone', T('err_zone')));
@@ -1084,6 +1117,17 @@ function start() {
   $('cart').addEventListener('click', (e) => {
     const row = e.target.closest('.crow');
     if (!row) return;
+    if (row.hasAttribute('data-ik')) {
+      const x = S.ids.find((i) => i.key === +row.getAttribute('data-ik'));
+      if (!x) return;
+      if (e.target.closest('[data-cinc]')) x.qty = Math.min(99, x.qty + 1);
+      else if (e.target.closest('[data-cdec]')) x.qty = Math.max(1, x.qty - 1);
+      else if (e.target.closest('[data-cdel]')) removeId(x);
+      else return;
+      renderIds();
+      cartChanged();
+      return;
+    }
     const p = S.photos.find((x) => x.key === +row.getAttribute('data-pk'));
     const l = p && p.lines.find((x) => x.key === +row.getAttribute('data-lk'));
     if (!l) return;
@@ -1139,6 +1183,104 @@ function start() {
   $('phone').addEventListener('blur', function () { if (this.value && !normPhone(this.value)) fieldErr('fPhone', T('err_phone')); });
   window.addEventListener('beforeunload', (e) => { if (pendingUploads()) { e.preventDefault(); e.returnValue = ''; } });
 
+  /* ---------- ảnh thẻ (SPEC 4) ---------- */
+  const idChecksText = (list) => (list || []).map((c) => T('id_chk_' + c)).join(' · ');
+  function renderIds() {
+    const panel = $('idPanel');
+    if (!panel || !B.idPresets || !B.idPresets.length) return;
+    $('idList').innerHTML = S.ids.filter((x) => PRESET[x.preset]).map((x) => {
+      const pz = PRESET[x.preset];
+      const adds = (B.idAddons || []).filter((a) => a.sizes.indexOf(x.preset) !== -1);
+      return '<div class="idcard" data-ik="' + x.key + '" data-testid="id-card">' +
+        '<img alt="' + esc(T('id_title') + ' · ' + pz.name) + '" src="' + esc(x.thumb || '') + '">' +
+        '<div class="ct"><b>' + esc(pz.name) + '</b><span class="hint">' + esc(T('id_per_set', { n: pz.per_set })) + ' · ' + vnd(pz.price) + ' / ' + esc(T('id_set')) + '</span>' +
+          (x.checks && x.checks.length ? '<span class="warn">' + ICON.warn + ' ' + esc(idChecksText(x.checks)) + '</span>' : '') +
+          '<div class="acts"><span class="stepper sm" role="group" aria-label="' + esc(T('id_sets_label')) + '"><button type="button" data-idec aria-label="' + esc(T('less')) + '">' + ICON.minus + '</button>' +
+          '<span data-testid="id-qty">' + x.qty + ' ' + esc(T('id_set')) + '</span><button type="button" data-iinc aria-label="' + esc(T('more')) + '">' + ICON.plus + '</button></span>' +
+          adds.map((a) => '<label class="check"><input type="checkbox" data-iaddon value="' + a.id + '"' + (x.addons.indexOf(a.id) !== -1 ? ' checked' : '') + '> ' + esc(a.name) + ' <small class="mono">+' + num(a.price) + '</small></label>').join('') +
+          '<button type="button" class="btn ghost sm" data-iedit data-testid="id-edit">' + esc(T('id_edit')) + '</button>' +
+          '<button type="button" class="icon-btn" data-idel aria-label="' + esc(T('id_remove')) + '">' + ICON.x + '</button></div></div></div>';
+    }).join('');
+  }
+  function removeId(x) {
+    S.ids = S.ids.filter((i) => i !== x);
+    if (x.id && S.draft) api('DELETE', '/api/drafts/' + S.draft.track + '/photos/' + x.id);
+  }
+  function idChanged() { renderIds(); if (S.step === 2) cartChanged(); else { renderBar(); save(); } }
+  /* Gửi ảnh gốc + ảnh đã xử lý + tham số; lỗi trả về câu cho khách */
+  function uploadId(r, replace) {
+    return ensureDraft().then(() => {
+      const fd = new FormData();
+      fd.append('original', r.original, (r.name || 'anh-the').replace(/\.(heic|heif|png|webp)$/i, '') + (/\.jpe?g$/i.test(r.name || '') ? '' : '.jpg'));
+      fd.append('processed', r.processed, 'anh-the.jpg');
+      fd.append('preset', String(r.presetId));
+      fd.append('params', JSON.stringify(r.params));
+      if (replace) fd.append('replace', String(replace));
+      return fetch('/api/drafts/' + S.draft.track + '/id-photos', {
+        method: 'POST', body: fd, credentials: 'same-origin', headers: { 'X-Draft-Token': S.draft.token, Accept: 'application/json' },
+      }).then((res) => res.json().catch(() => ({})).then((j) => {
+        if (res.status === 201 && j.ok) return j.id;
+        throw new Error(res.status === 429 ? T('err_rate') : j.error === 'too_many_photos' ? T('err_too_many', { n: B.maxPhotos })
+          : res.status === 413 || res.status === 415 ? T('id_photo_err') : T('id_save_error'));
+      }), (e) => { throw new Error(e && e.message ? e.message : T('err_network')); });
+    });
+  }
+  function sourceOf(x) {
+    if (x.srcBlob) return Promise.resolve(x.srcBlob);
+    return fetch('/api/drafts/' + S.draft.track + '/photos/' + x.src + '/file', { credentials: 'same-origin', headers: { 'X-Draft-Token': S.draft.token } })
+      .then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.blob(); });
+  }
+  let idTool = null;
+  function openId(x) {
+    if (idTool || !B.accepting) return;
+    idTool = import('./idphoto.js');
+    const go = (source) => idTool.then((m) => m.openIdTool({
+      T, presets: B.idPresets, ai: B.idAi, presetId: x ? x.preset : null,
+      decode: (f) => prepare(f, true).then((r) => { if (r.thumb) URL.revokeObjectURL(r.thumb); return r; }),
+      source: source ? { blob: source, name: x.name } : null,
+      state: x ? { preset: x.preset, bg: x.bg, mode: x.mode, t: x.t, pts: x.pts, feather: x.feather } : null,
+      saveLabel: x ? T('id_save') : null,
+      save: (r) => uploadId(r, x ? x.id : null).then((j) => {
+        const item = x || { key: ++keySeq, qty: 1, addons: [] };
+        Object.assign(item, { id: j.id, src: j.src, preset: j.preset, bg: j.bg, mode: j.mode, t: j.t, pts: j.pts, feather: j.feather,
+          checks: j.checks, thumb: j.thumb + '?v=' + j.id, name: r.name, srcBlob: r.original });
+        item.addons = item.addons.filter((a) => ADDON[a] && ADDON[a].sizes.indexOf(item.preset) !== -1);
+        if (!x) S.ids.push(item);
+        idChanged();
+      }),
+      onClose: () => { idTool = null; },
+    })).catch(() => { idTool = null; inlineErr('idErr', T('err_generic')); });
+    inlineErr('idErr', '');
+    if (x) {
+      sourceOf(x).then(go, () => { idTool = null; inlineErr('idErr', T('id_photo_err')); });
+    } else go(null);
+  }
+  if (B.idPresets && B.idPresets.length) {
+    $('idPanel').hidden = false;
+    $('idDesc').textContent = B.idDesc || '';
+    $('idOpen').addEventListener('click', () => openId(null));
+    $('idList').addEventListener('click', (e) => {
+      const card = e.target.closest('[data-ik]');
+      const x = card && S.ids.find((i) => i.key === +card.getAttribute('data-ik'));
+      if (!x) return;
+      if (e.target.closest('[data-iinc]')) x.qty = Math.min(99, x.qty + 1);
+      else if (e.target.closest('[data-idec]')) x.qty = Math.max(1, x.qty - 1);
+      else if (e.target.closest('[data-idel]')) removeId(x);
+      else if (e.target.closest('[data-iedit]')) { openId(x); return; }
+      else return;
+      idChanged();
+    });
+    $('idList').addEventListener('change', (e) => {
+      const el = e.target, card = el.closest('[data-ik]');
+      const x = card && S.ids.find((i) => i.key === +card.getAttribute('data-ik'));
+      if (!x || !el.hasAttribute('data-iaddon')) return;
+      const aid = +el.value;
+      x.addons = x.addons.filter((a) => a !== aid).concat(el.checked ? [aid] : []);
+      idChanged();
+    });
+  }
+  if (!B.sizes.length) { $('printOpts').hidden = true; $('printPhotos').hidden = true; }
+
   /* ---------- khôi phục bản nháp ---------- */
   function linesFrom(list) {
     return (list || []).filter((l) => SIZE[l.sizeId] && l.qty > 0).map((l) => ({
@@ -1164,7 +1306,14 @@ function start() {
         if (!lines.length) lines = [newLine(S.def.sizeId)];
         return { key: ++keySeq, id: p.id, name: p.name, w: p.w, h: p.h, taken: p.taken, faces: p.faces || [], lines, url: p.thumb, status: 'done' };
       });
-      renderPhotos(); renderBar(); save();
+      const idMeta = {};
+      ((saved && saved.ids) || []).forEach((x) => { idMeta[x.id] = x; });
+      S.ids = (j.ids || []).filter((x) => PRESET[x.preset]).map((x) => {
+        const m = idMeta[x.id] || (fromServer[x.id] && fromServer[x.id][0]) || {};
+        return { key: ++keySeq, id: x.id, src: x.src, preset: x.preset, bg: x.bg, mode: x.mode, t: x.t, pts: x.pts, feather: x.feather, checks: x.checks,
+          thumb: x.thumb, name: x.name, qty: Math.min(99, Math.max(1, m.qty | 0 || 1)), addons: (m.addons || []).filter((a) => ADDON[a] && ADDON[a].sizes.indexOf(x.preset) !== -1) };
+      });
+      renderPhotos(); renderIds(); renderBar(); save();
     }, () => { /* mạng lỗi: giữ nguyên */ });
   }
 
@@ -1199,6 +1348,10 @@ function start() {
     if (saved.pay === 'cash' && B.cash) S.pay = 'cash';
     $('address').value = saved.address || ''; $('note').value = saved.note || '';
     loadDraft(saved);
+  }
+  if (location.hash === '#anh-the' && B.idPresets && B.idPresets.length) {
+    history.replaceState(null, '', location.pathname);
+    setTimeout(() => openId(null), 0);
   }
   app.setAttribute('data-ready', '1');
   if (!B.accepting) { $('next').disabled = true; inlineErr('formErr', T('err_not_accepting')); $('pickBtn').disabled = true; }

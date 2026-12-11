@@ -6,7 +6,7 @@ let detectorP = null;
 
 /* MediaPipe ghi thông tin kỹ thuật (vd "INFO: Created TensorFlow Lite XNNPACK delegate") ra console.error —
    không phải lỗi; lọc bỏ trong lúc gọi thư viện để không làm khách / test hiểu nhầm. */
-function quiet(fn) {
+export function quiet(fn) {
   const orig = console.error;
   console.error = (...a) => { if (!/^(INFO|I\d{4}|W\d{4})\b|XNNPACK/.test(String(a[0]))) orig.apply(console, a); };
   const done = () => { console.error = orig; };

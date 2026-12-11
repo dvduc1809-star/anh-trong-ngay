@@ -279,6 +279,9 @@ final class Images
             throw new HttpException(410, 'photos_deleted');
         }
         @ini_set('memory_limit', '384M');
+        if (($item['product_type'] ?? '') === IdPhoto::TYPE) {
+            return self::idImage($src, $pw, $ph, $pb, $dpi);
+        }
         $p = self::params($item['params'] ?? null);
         $img = @imagecreatefromjpeg($src);
         if (!$img) {
@@ -345,6 +348,46 @@ final class Images
         return $out;
     }
 
+    /**
+     * Ảnh thẻ đã xử lý (đúng tỉ lệ mẫu) đặt KHÍT vùng pw×ph mm, không phóng, không cắt — để giữ đúng tỉ lệ đầu của mẫu.
+     * Phần tràn lấy bằng cách kéo dài hàng / cột điểm ảnh ở mép (mép ảnh thẻ là màu nền), nên cắt lệch dao vẫn ra màu nền.
+     * @param array{0:float,1:float,2:float,3:float} $pb
+     */
+    public static function idImage(string $src, float $pw, float $ph, array $pb, int $dpi): \GdImage
+    {
+        $img = @imagecreatefromjpeg($src);
+        if (!$img) {
+            throw new \RuntimeException('cannot read upload');
+        }
+        [$L, $T, $R, $B] = $pb;
+        $W = self::pxF($pw + $L + $R, $dpi);
+        $H = self::pxF($ph + $T + $B, $dpi);
+        $x = (int) round($L / 25.4 * $dpi);
+        $y = (int) round($T / 25.4 * $dpi);
+        $w = self::pxF($pw, $dpi);
+        $h = self::pxF($ph, $dpi);
+        $out = imagecreatetruecolor($W, $H);
+        imagefill($out, 0, 0, imagecolorallocate($out, 255, 255, 255));
+        $iw = imagesx($img);
+        $ih = imagesy($img);
+        self::resample($out, $img, $x, $y, 0, 0, $iw, $ih, $w, $h);
+        imagedestroy($img);
+        // kéo dài mép: trái, phải (cả chiều cao vùng ảnh), rồi trên, dưới (cả chiều rộng tờ, gồm góc)
+        if ($x > 0) {
+            imagecopyresized($out, $out, 0, $y, $x, $y, $x, $h, 1, $h);
+        }
+        if ($W - $x - $w > 0) {
+            imagecopyresized($out, $out, $x + $w, $y, $x + $w - 1, $y, $W - $x - $w, $h, 1, $h);
+        }
+        if ($y > 0) {
+            imagecopyresized($out, $out, 0, 0, 0, $y, $W, $y, $W, 1);
+        }
+        if ($H - $y - $h > 0) {
+            imagecopyresized($out, $out, 0, $y + $h, 0, $y + $h - 1, $W, $H - $y - $h, $W, 1);
+        }
+        return $out;
+    }
+
     public const PREVIEW_DPI = 80;
 
     /**
@@ -355,6 +398,7 @@ final class Images
     {
         $photo = $it['photo'];
         $item = [
+            'product_type' => (string) ($it['size']['product_type'] ?? 'print'),
             'fit_mode' => $it['fit'], 'w_mm' => $it['size']['w_mm'], 'h_mm' => $it['size']['h_mm'], 'params' => self::params($it['params'] ?? []),
             'crop_x' => $it['crop']['x'], 'crop_y' => $it['crop']['y'], 'crop_w' => $it['crop']['w'], 'crop_h' => $it['crop']['h'],
         ];

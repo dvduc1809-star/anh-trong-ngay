@@ -44,6 +44,8 @@ $routes = [
     ['GET', '#^/api/drafts/([0-9a-f]{32})$#', [Api::class, 'getDraft']],
     ['POST', '#^/api/drafts/([0-9a-f]{32})/photos$#', [Api::class, 'upload']],
     ['DELETE', '#^/api/drafts/([0-9a-f]{32})/photos/(\d+)$#', [Api::class, 'deletePhoto']],
+    ['GET', '#^/api/drafts/([0-9a-f]{32})/photos/(\d+)/file$#', [Api::class, 'photoFile']],
+    ['POST', '#^/api/drafts/([0-9a-f]{32})/id-photos$#', [Api::class, 'uploadId']],
     ['POST', '#^/api/drafts/([0-9a-f]{32})/quote$#', [Api::class, 'quote']],
 
     ['POST', '#^/api/drafts/([0-9a-f]{32})/preview$#', [Api::class, 'preview']],

@@ -126,7 +126,9 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci --no-fund
-      - name: MediaPipe tự host + model khuôn mặt (cắt thông minh)
+      - name: MediaPipe tự host + model (cắt thông minh, ảnh thẻ)
+        env:
+          REQUIRE_ID_MODELS: '1'
         run: bash scripts/vendor-mediapipe.sh
       - name: npm audit (lỗ hổng mức high trở lên)
         run: npm audit --audit-level=high

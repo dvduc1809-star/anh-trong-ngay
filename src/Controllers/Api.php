@@ -34,6 +34,18 @@ final class Api
         ];
     }
 
+    /** Ảnh thẻ của bản nháp cho trang đặt in (ảnh đã xử lý + tham số; ảnh gốc tải riêng khi khách chỉnh lại). */
+    private static function idJson(array $p, string $track): array
+    {
+        $m = \App\IdPhoto::meta($p) ?? [];
+        return [
+            'id' => (int) $p['id'], 'src' => (int) $p['src_id'], 'name' => $p['orig_name'], 'preset' => (int) ($m['preset'] ?? 0),
+            'bg' => $m['bg'] ?? null, 'mode' => $m['mode'] ?? 'manual', 't' => $m['t'] ?? null, 'pts' => $m['pts'] ?? null,
+            'feather' => (int) ($m['feather'] ?? 3), 'checks' => $m['checks'] ?? [], 'dpi' => $m['dpi'] ?? null,
+            'thumb' => '/api/thumb/' . $track . '/' . (int) $p['id'],
+        ];
+    }
+
     /** Khung giờ còn trống cho đơn cần ?sheets=N tờ A4 (số tờ do /quote trả về; server kiểm lại khi chốt đơn). */
     public static function slots(): never
     {
@@ -58,8 +70,10 @@ final class Api
         if ($o['status'] !== 'draft') {
             Http::json(['ok' => true, 'submitted' => true, 'track' => $track]);
         }
-        $photos = array_map(fn ($p) => self::photoJson($p, $track), Orders::photos((int) $o['id']));
-        Http::json(['ok' => true, 'submitted' => false, 'photos' => $photos, 'lines' => Orders::draftLines((int) $o['id'])]);
+        $all = Orders::photos((int) $o['id']);
+        $photos = array_map(fn ($p) => self::photoJson($p, $track), array_values(array_filter($all, fn ($p) => ($p['kind'] ?? 'photo') === 'photo')));
+        $ids = array_map(fn ($p) => self::idJson($p, $track), array_values(array_filter($all, fn ($p) => $p['kind'] === \App\IdPhoto::KIND_OUT)));
+        Http::json(['ok' => true, 'submitted' => false, 'photos' => $photos, 'ids' => $ids, 'lines' => Orders::draftLines((int) $o['id'])]);
     }
 
     public static function upload(string $track): never
@@ -87,6 +101,76 @@ final class Api
         $faces = Settings::get('smart_crop') === '1' ? Images::sanitizeFaces((string) ($_POST['faces'] ?? '')) : null;
         $p = Orders::addPhoto($o, $stored, (string) ($f['name'] ?? ''), $taken, $faces);
         Http::json(['ok' => true, 'photo' => self::photoJson($p, $track)], 201);
+    }
+
+    /**
+     * Ảnh thẻ (SPEC 4 bước 5): nhận ảnh gốc (đã mã hoá lại trong trình duyệt) + ảnh đã xử lý (đúng điểm ảnh của mẫu ở 300 DPI)
+     * + tham số. Server mã hoá lại cả hai, kiểm kích thước ảnh ra, tính lại các cảnh báo hình học. `replace`: ảnh cũ khách chỉnh lại.
+     */
+    public static function uploadId(string $track): never
+    {
+        RateLimit::guard('upload:' . Http::ip(), 600, 3600);
+        $o = self::draft($track);
+        $len = (int) ($_SERVER['CONTENT_LENGTH'] ?? 0);
+        if ($len > 0 && $len > \App\SystemCheck::bytes((string) ini_get('post_max_size'))) {
+            throw new HttpException(413, 'file_too_large');
+        }
+        $preset = null;
+        foreach (\App\IdPhoto::presets() as $pr) {
+            if ($pr['id'] === (int) ($_POST['preset'] ?? 0)) {
+                $preset = $pr;
+            }
+        }
+        if ($preset === null) {
+            throw new HttpException(422, 'invalid_preset');
+        }
+        $tmp = [];
+        foreach (['original', 'processed'] as $k) {
+            $f = $_FILES[$k] ?? null;
+            if (!is_array($f) || !isset($f['error'])) {
+                throw new HttpException(400, 'no_file');
+            }
+            if ($f['error'] === UPLOAD_ERR_INI_SIZE || $f['error'] === UPLOAD_ERR_FORM_SIZE) {
+                throw new HttpException(413, 'file_too_large');
+            }
+            if ($f['error'] !== UPLOAD_ERR_OK || !is_uploaded_file($f['tmp_name'])) {
+                throw new HttpException(400, 'upload_error');
+            }
+            $tmp[$k] = $f;
+        }
+        $src = Images::store($tmp['original']['tmp_name']);
+        try {
+            $out = Images::store($tmp['processed']['tmp_name']);
+        } catch (HttpException $e) {
+            Images::delete($src['file']);
+            throw $e;
+        }
+        $meta = \App\IdPhoto::sanitizeMeta((string) ($_POST['params'] ?? ''), $preset, (int) $src['w'], (int) $src['h']);
+        $why = !\App\IdPhoto::sizeMatches((int) $out['w'], (int) $out['h'], $preset) ? 'id_size_mismatch' : ($meta === null ? 'invalid_params' : null);
+        if ($why !== null) {
+            Images::delete($src['file']);
+            Images::delete($out['file']);
+            throw new HttpException(422, $why);
+        }
+        $replace = (int) ($_POST['replace'] ?? 0);
+        $p = Orders::addIdPhoto($o, $src, $out, (string) ($tmp['original']['name'] ?? ''), (array) $meta, $replace > 0 ? $replace : null);
+        Http::json(['ok' => true, 'id' => self::idJson($p, $track)], 201);
+    }
+
+    /** Ảnh gốc đầy đủ của bản nháp (công cụ ảnh thẻ mở lại sau khi tải lại trang). Cần khoá bản nháp. */
+    public static function photoFile(string $track, string $id): never
+    {
+        $o = self::draft($track);
+        $p = \App\Db::one('SELECT file FROM order_photos WHERE id = ? AND order_id = ?', [(int) $id, $o['id']]);
+        $path = $p ? Images::path('uploads', $p['file']) : null;
+        if ($path === null) {
+            throw new HttpException(404, 'not_found');
+        }
+        header('Content-Type: image/jpeg');
+        header('Content-Length: ' . filesize($path));
+        header('Cache-Control: private, no-store');
+        readfile($path);
+        exit;
     }
 
     public static function deletePhoto(string $track, string $id): never

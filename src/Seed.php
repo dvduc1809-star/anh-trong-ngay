@@ -12,10 +12,10 @@ use PDO;
  */
 final class Seed
 {
-    /** Loại sản phẩm. Chỉ "print" bật sẵn; các loại khác bật được khi đã làm xong (Catalog::IMPLEMENTED). */
+    /** Loại sản phẩm. "print" và "id_photo" bật sẵn; các loại khác bật được khi đã làm xong (Catalog::IMPLEMENTED). */
     public const PRODUCT_TYPES = [
         ['print', 'In ảnh', ['en' => 'Photo prints', 'zh' => '照片冲印', 'ru' => 'Печать фото', 'ko' => '사진 인화'], 1, 1],
-        ['id_photo', 'Ảnh thẻ', ['en' => 'ID photos', 'zh' => '证件照', 'ru' => 'Фото на документы', 'ko' => '증명사진'], 0, 2],
+        ['id_photo', 'Ảnh thẻ', ['en' => 'ID photos', 'zh' => '证件照', 'ru' => 'Фото на документы', 'ko' => '증명사진'], 1, 2],
         ['polaroid', 'Ảnh kiểu Polaroid', ['en' => 'Polaroid-style prints', 'zh' => '拍立得风格照片', 'ru' => 'Фото в стиле полароид', 'ko' => '폴라로이드 스타일 사진'], 0, 3],
         ['collage', 'Ghép nhiều ảnh', ['en' => 'Photo collage', 'zh' => '拼贴照片', 'ru' => 'Коллаж', 'ko' => '콜라주'], 0, 4],
         ['sticker', 'Sticker / decal ảnh', ['en' => 'Photo stickers', 'zh' => '照片贴纸', 'ru' => 'Фотонаклейки', 'ko' => '사진 스티커'], 0, 5],
@@ -34,6 +34,7 @@ final class Seed
         if (Schema::hasColumn($pdo, 'zones', 'names')) {
             self::translations($pdo);
         }
+        self::idPresets($pdo);
     }
 
     /** Tên khu vực giao mặc định (database/seed.sql) bằng 4 ngôn ngữ còn lại. */
@@ -138,6 +139,48 @@ final class Seed
         $pdo->prepare('INSERT INTO printers (name, is_default, margin_mm, label_mm, gap_mm, bleed_mm, borderless, created_at, updated_at)
                        VALUES (?, 1, ?, ?, ?, ?, 1, ?, ?)')
             ->execute(['Epson L8050', $get('imp_margin_mm', 3), $get('imp_label_mm', 5), $get('imp_gap_mm', 2), $get('imp_bleed_mm', 1), $now, $now]);
+    }
+
+    /** Lưu ý mẫu ảnh thẻ dùng chung (5 ngôn ngữ). */
+    private const ID_NOTES = [
+        'doc' => ['vi' => 'Ảnh hồ sơ, giấy tờ thông dụng. Nhìn thẳng, không đeo kính râm, không đội mũ.', 'en' => 'For common documents and applications. Look straight ahead, no sunglasses, no hat.', 'zh' => '用于常见证件和资料。正视镜头，不戴墨镜，不戴帽子。', 'ru' => 'Для обычных документов и анкет. Смотрите прямо, без солнцезащитных очков и головного убора.', 'ko' => '일반 서류·신청서용. 정면을 보고, 선글라스와 모자는 벗어 주세요.'],
+        'passport' => ['vi' => 'Nền trắng, nhìn thẳng, không đeo kính, để lộ rõ hai tai và trán.', 'en' => 'White background, look straight ahead, no glasses, ears and forehead clearly visible.', 'zh' => '白色背景，正视镜头，不戴眼镜，露出双耳和额头。', 'ru' => 'Белый фон, смотрите прямо, без очков, уши и лоб открыты.', 'ko' => '흰색 배경, 정면 응시, 안경 착용 불가, 양쪽 귀와 이마가 보이게.'],
+        'visa' => ['vi' => 'Theo kích thước visa thông dụng. Nền sáng, nhìn thẳng, biểu cảm tự nhiên, miệng khép.', 'en' => 'Common visa size. Light background, look straight ahead, neutral expression, mouth closed.', 'zh' => '常用签证尺寸。浅色背景，正视镜头，表情自然，嘴巴闭合。', 'ru' => 'Стандартный размер для визы. Светлый фон, смотрите прямо, нейтральное выражение, рот закрыт.', 'ko' => '일반 비자 규격. 밝은 배경, 정면 응시, 자연스러운 표정, 입을 다문 상태.'],
+    ];
+
+    /**
+     * Mẫu ảnh thẻ mặc định (SPEC 4). Thông số lấy theo quy định thông dụng tại thời điểm viết; mọi mẫu có "checked": false
+     * để admin hiện nhãn "Cần chủ tiệm kiểm tra thông số". Chỉ nạp một lần (cài đặt id_presets_seeded).
+     * Mỗi mẫu: [tên, tên 4 ngôn ngữ, rộng, cao, giá/bộ, tấm/bộ, tỉ lệ đầu, khoảng đỉnh đầu (mm), màu nền, lưu ý].
+     */
+    public const ID_PRESETS = [
+        ['Ảnh thẻ 3×4', ['en' => 'ID photo 3×4 cm', 'zh' => '证件照 3×4', 'ru' => 'Фото 3×4', 'ko' => '증명사진 3×4'], 30, 40, 30000, 8, [0.60, 0.72], [2, 5], ['#ffffff', '#d6e6f5', '#3f7fcf'], 'doc'],
+        ['Ảnh thẻ 4×6', ['en' => 'ID photo 4×6 cm', 'zh' => '证件照 4×6', 'ru' => 'Фото 4×6', 'ko' => '증명사진 4×6'], 40, 60, 30000, 6, [0.55, 0.65], [4, 8], ['#ffffff', '#d6e6f5', '#3f7fcf'], 'doc'],
+        ['Hộ chiếu VN 4×6', ['en' => 'Vietnam passport 4×6 cm', 'zh' => '越南护照 4×6', 'ru' => 'Паспорт Вьетнама 4×6', 'ko' => '베트남 여권 4×6'], 40, 60, 40000, 4, [0.53, 0.60], [4, 6], ['#ffffff'], 'passport'],
+        ['Visa Trung Quốc 33×48', ['en' => 'China visa 33×48 mm', 'zh' => '中国签证 33×48', 'ru' => 'Виза в Китай 33×48', 'ko' => '중국 비자 33×48'], 33, 48, 50000, 4, [0.58, 0.69], [3, 5], ['#ffffff'], 'visa'],
+        ['Visa Hàn Quốc 35×45', ['en' => 'Korea visa 35×45 mm', 'zh' => '韩国签证 35×45', 'ru' => 'Виза в Корею 35×45', 'ko' => '한국 비자 35×45'], 35, 45, 50000, 4, [0.62, 0.78], [3, 5], ['#ffffff'], 'visa'],
+        ['Visa Nga 35×45', ['en' => 'Russia visa 35×45 mm', 'zh' => '俄罗斯签证 35×45', 'ru' => 'Виза в Россию 35×45', 'ko' => '러시아 비자 35×45'], 35, 45, 50000, 4, [0.70, 0.80], [2, 6], ['#ffffff', '#e8e8e8'], 'visa'],
+        ['Visa Schengen 35×45', ['en' => 'Schengen visa 35×45 mm', 'zh' => '申根签证 35×45', 'ru' => 'Шенгенская виза 35×45', 'ko' => '솅겐 비자 35×45'], 35, 45, 50000, 4, [0.70, 0.80], [2, 6], ['#ffffff', '#e8e8e8'], 'visa'],
+        ['Visa Nhật 35×45', ['en' => 'Japan visa 35×45 mm', 'zh' => '日本签证 35×45', 'ru' => 'Виза в Японию 35×45', 'ko' => '일본 비자 35×45'], 35, 45, 50000, 4, [0.70, 0.80], [2, 6], ['#ffffff'], 'visa'],
+        ['Visa Mỹ 5×5', ['en' => 'US visa 2×2 in (51×51 mm)', 'zh' => '美国签证 51×51', 'ru' => 'Виза в США 51×51', 'ko' => '미국 비자 51×51'], 51, 51, 60000, 2, [0.50, 0.69], [3, 8], ['#ffffff'], 'visa'],
+    ];
+
+    public static function idPresets(PDO $pdo): void
+    {
+        if (!Schema::hasColumn($pdo, 'sizes', 'spec')) {
+            return;
+        }
+        if ((int) $pdo->query("SELECT COUNT(*) FROM settings WHERE k = 'id_presets_seeded'")->fetchColumn() > 0) {
+            return;
+        }
+        $sort = (int) $pdo->query('SELECT COALESCE(MAX(sort), 0) FROM sizes')->fetchColumn();
+        $st = $pdo->prepare("INSERT INTO sizes (product_type, name, names, w_mm, h_mm, media_id, spec, price, enabled, sort)
+                             VALUES ('id_photo', ?, ?, ?, ?, 1, ?, ?, 1, ?)");
+        foreach (self::ID_PRESETS as [$name, $names, $w, $h, $price, $perSet, $head, $top, $bgs, $note]) {
+            $spec = ['head' => $head, 'top' => $top, 'bgs' => $bgs, 'per_set' => $perSet, 'notes' => self::ID_NOTES[$note], 'checked' => false];
+            $st->execute([$name, json_encode($names, JSON_UNESCAPED_UNICODE), $w, $h, json_encode($spec, JSON_UNESCAPED_UNICODE), $price, ++$sort]);
+        }
+        $pdo->exec("INSERT IGNORE INTO settings (k, v) VALUES ('id_presets_seeded', '1'), ('id_keep_days', '3')");
     }
 
     public static function round500(float $v): int

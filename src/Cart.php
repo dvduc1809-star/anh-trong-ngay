@@ -13,9 +13,10 @@ final class Cart
     public const MAX_QTY_TOTAL = 999;
 
     /**
-     * @param mixed $raw danh sách dòng: [{photo_id, size_id, qty, addons:[id…], fit:'fill'|'fit', crop:{x,y,w,h}, rotate, landscape, filter, border, date}]
+     * @param mixed $raw danh sách dòng: [{photo_id, size_id, qty, addons:[id…], fit:'fill'|'fit', crop:{x,y,w,h}, rotate, landscape, filter, border, date}].
+     *        Dòng ảnh thẻ: {photo_id (ảnh đã xử lý), size_id (mẫu), qty (số bộ), addons}; mỗi bộ in 'pieces' tấm.
      * @param array<int, array> $photosById ảnh của đơn theo id
-     * @return array{items: list<array{photo:array, size:array, qty:int, addons:list<array>, fit:string, crop:array, low_res:bool}>, errors: array<string,string>}
+     * @return array{items: list<array{photo:array, size:array, qty:int, addons:list<array>, fit:string, crop:array, params:array, low_res:bool, pieces:int}>, errors: array<string,string>}
      */
     public static function items(mixed $raw, array $photosById): array
     {
@@ -53,7 +54,14 @@ final class Cart
                 continue;
             }
             $sid = (int) ($line['size_id'] ?? 0);
-            if (!isset($enabledSizes[$sid])) {
+            $photo = $photosById[$pid];
+            $kind = (string) ($photo['kind'] ?? 'photo');
+            $isId = isset($enabledSizes[$sid]) && $enabledSizes[$sid]['product_type'] === IdPhoto::TYPE;
+            // Ảnh thẻ: dòng phải trỏ tới ảnh ĐÃ XỬ LÝ và đúng mẫu đã dùng để xử lý (ảnh đã đúng điểm ảnh của mẫu đó).
+            // Ảnh thường không dùng khổ ảnh thẻ; ảnh gốc của ảnh thẻ không thành dòng.
+            $meta = $kind === IdPhoto::KIND_OUT ? IdPhoto::meta($photo) : null;
+            if (!isset($enabledSizes[$sid]) || $kind === IdPhoto::KIND_SRC
+                || ($kind === IdPhoto::KIND_OUT) !== $isId || ($isId && (int) ($meta['preset'] ?? 0) !== $sid)) {
                 $errors['size'] = 'invalid';
                 continue;
             }
@@ -65,7 +73,17 @@ final class Cart
                     $chosen[$aid] = $addons[$aid];
                 }
             }
-            $photo = $photosById[$pid];
+            if ($isId) {
+                // Ảnh đã xử lý đúng tỉ lệ mẫu: in nguyên ảnh, không chỉnh thêm (SPEC 4)
+                $spec = IdPhoto::spec($size);
+                $items[] = [
+                    'photo' => $photo, 'size' => $size, 'qty' => $q, 'addons' => array_values($chosen), 'fit' => 'fill',
+                    'crop' => ['x' => 0.0, 'y' => 0.0, 'w' => 100.0, 'h' => 100.0], 'params' => [],
+                    'low_res' => in_array('low_res', (array) ($meta['checks'] ?? []), true), 'pieces' => $spec['per_set'],
+                ];
+                $qtyTotal += $q;
+                continue;
+            }
             $fit = ($line['fit'] ?? 'fill') === 'fit' ? 'fit' : 'fill';
             // Chỉnh ảnh (SPEC 3.3): xoay, hướng giấy, lọc màu, viền trắng, ghi ngày chụp (chỉ khi ảnh có ngày chụp)
             $params = Images::params(is_array($line['params'] ?? null) ? $line['params'] : $line);
@@ -76,7 +94,7 @@ final class Cart
                 is_array($line['crop'] ?? null) ? $line['crop'] : null, Settings::get('smart_crop') === '1');
             $items[] = [
                 'photo' => $photo, 'size' => $size, 'qty' => $q, 'addons' => array_values($chosen), 'fit' => $fit, 'crop' => $g['crop'],
-                'params' => $params, 'low_res' => $g['low'],
+                'params' => $params, 'low_res' => $g['low'], 'pieces' => 1,
             ];
             $qtyTotal += $q;
         }
@@ -103,7 +121,7 @@ final class Cart
     {
         $pieces = [];
         foreach ($items as $i => $it) {
-            $pieces[] = ['key' => $i, 'w' => (int) $it['size']['w_mm'], 'h' => (int) $it['size']['h_mm'], 'qty' => (int) $it['qty'], 'media' => (int) $it['size']['media_id']];
+            $pieces[] = ['key' => $i, 'w' => (int) $it['size']['w_mm'], 'h' => (int) $it['size']['h_mm'], 'qty' => (int) $it['qty'] * max(1, (int) ($it['pieces'] ?? 1)), 'media' => (int) $it['size']['media_id']];
         }
         return $pieces ? Imposition::count($pieces, Imposition::spec()) : 0;
     }

@@ -36,5 +36,5 @@ if ((int) Clock::now()->format('H') >= 2 && (!is_file($marker) || trim((string) 
     echo 'backup ' . basename($path) . "\n";
 }
 file_put_contents(App\Config::storage('logs') . '/cron.last', Clock::sql());
-echo sprintf("webhooks_from_queue=%d expired=%d cash_released=%d drafts_removed=%d photo_sets_removed=%d jobs_done=%d jobs_partial=%d jobs_failed=%d%s\n",
-    $queued, $expired, $cash, $clean['drafts'], $clean['photos'], $jobs['done'], $jobs['partial'], $jobs['failed'], $jobs['skipped'] ? ' (hàng đợi đang chạy ở lượt khác)' : '');
+echo sprintf("webhooks_from_queue=%d expired=%d cash_released=%d drafts_removed=%d photo_sets_removed=%d id_photo_sets_removed=%d jobs_done=%d jobs_partial=%d jobs_failed=%d%s\n",
+    $queued, $expired, $cash, $clean['drafts'], $clean['photos'], $clean['id_photos'], $jobs['done'], $jobs['partial'], $jobs['failed'], $jobs['skipped'] ? ' (hàng đợi đang chạy ở lượt khác)' : '');

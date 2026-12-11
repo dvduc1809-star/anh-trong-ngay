@@ -39,7 +39,8 @@ final class PrintPack
             }
             $n = str_pad((string) $photoNo[(int) $p['id']], 2, '0', STR_PAD_LEFT);
             $size = self::slug((string) $it['size_name']);
-            $qty = (int) $it['qty'];
+            $qty = Orders::pieceCount($it);
+            $isId = ($it['product_type'] ?? '') === IdPhoto::TYPE;
             $addons = array_map(fn ($a) => (string) $a['name'], Orders::itemAddons($it));
             if ($copies) {
                 for ($k = 1; $k <= $qty; $k++) {
@@ -55,8 +56,9 @@ final class PrintPack
                 $files++;
             }
             $lines[] = sprintf(
-                'Ảnh %s · %s · %d tấm · %s%s — %s%s',
-                $n, $it['size_name'], $qty, $it['fit_mode'] === 'fit' ? 'giữ trọn (viền trắng)' : 'in tràn',
+                'Ảnh %s · %s · %s · %s%s — %s%s',
+                $n, $it['size_name'], $isId ? sprintf('%d bộ × %d = %d tấm', (int) $it['qty'], (int) $it['pieces'], $qty) : $qty . ' tấm',
+                $isId ? 'ảnh thẻ (đã xử lý)' : ($it['fit_mode'] === 'fit' ? 'giữ trọn (viền trắng)' : 'in tràn'),
                 $addons ? ' · ' . mb_strtoupper(implode(', ', $addons)) : '', $p['orig_name'], $it['low_res'] ? '  (ẢNH NHỎ, CÓ THỂ MỜ)' : ''
             );
         }

@@ -17,13 +17,17 @@ if [ -f composer.lock ]; then
   COMPOSER_VENDOR_DIR="$VENDOR_DIR/vendor" composer install --no-dev --no-interaction --no-progress --optimize-autoloader
 fi
 
-# MediaPipe tự host (cắt thông minh, SPEC 3.3): chép từ npm + tải model. REQUIRE_FACE_MODEL=1 (CI) thì thiếu model là lỗi.
+# MediaPipe tự host (cắt thông minh SPEC 3.3, ảnh thẻ SPEC 4): chép từ npm + tải model. REQUIRE_FACE_MODEL=1 (CI) thì thiếu model là lỗi.
 if command -v npm >/dev/null; then
   npm ci --omit=dev --no-fund --no-audit
   bash scripts/vendor-mediapipe.sh
 fi
-if [ "${REQUIRE_FACE_MODEL:-0}" = "1" ] && [ ! -s public/assets/vendor/mediapipe/blaze_face_short_range.tflite ]; then
-  echo "Thiếu model khuôn mặt — gói phát hành phải có cắt thông minh" >&2; exit 1
+if [ "${REQUIRE_FACE_MODEL:-0}" = "1" ]; then
+  for m in blaze_face_short_range.tflite face_landmarker.task selfie_segmenter.tflite; do
+    if [ ! -s "public/assets/vendor/mediapipe/$m" ]; then
+      echo "Thiếu model $m — gói phát hành phải có cắt thông minh và ảnh thẻ tự động" >&2; exit 1
+    fi
+  done
 fi
 
 INCLUDE=(public src views database cron resources config.example.php README.md VERSION CHANGELOG.md)

@@ -32,7 +32,7 @@ ob_start(); ?>
       <?php foreach ($items as $it): $p = $photos[(int) $it['photo_id']] ?? null; $ad = $addonNames($it); ?>
         <div class="it">
           <?php if ($p && $p['file'] !== ''): ?><img src="/api/thumb/<?= h($o['track_token']) ?>/<?= (int) $p['id'] ?>" alt="" loading="lazy"><?php else: ?><span class="noimg" aria-hidden="true"></span><?php endif; ?>
-          <span class="t"><b><?= h($sizeName($it)) ?> × <?= (int) $it['qty'] ?></b><small><?= h(t($it['fit_mode'] === 'fit' ? 'track.fit' : 'track.fill')) ?><?= $ad ? ' · ' . h(implode(', ', $ad)) : '' ?></small></span>
+          <span class="t"><b><?= h($sizeName($it)) ?> × <?= (int) $it['qty'] ?></b><small><?= h($it['product_type'] === 'id_photo' ? t('track.id_line', ['n' => (int) $it['pieces']]) : t($it['fit_mode'] === 'fit' ? 'track.fit' : 'track.fill')) ?><?= $ad ? ' · ' . h(implode(', ', $ad)) : '' ?></small></span>
           <span class="mono"><?= vnd($it['line_total']) ?></span>
         </div>
       <?php endforeach; ?>
