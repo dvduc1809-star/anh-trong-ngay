@@ -249,12 +249,10 @@ final class Images
      * Tạo tệp in rời của một dòng (một ảnh, một khổ) đúng kích thước pixel ở 300 DPI, có nhúng hồ sơ sRGB. Trả về đường dẫn.
      * $item: dòng order_items (w_mm, h_mm, fit_mode, crop_*, params, id, order_id); $photo: dòng order_photos.
      */
-    public static function renderPrint(array $photo, array $item): string
+    public static function renderPrint(array $photo, array $item, array $photos = []): string
     {
-        $p = self::params($item['params'] ?? null);
-        [$rw, $rh] = self::rotatedDims((int) $photo['w_px'], (int) $photo['h_px'], $p['rotate']);
-        [$pw, $ph] = self::linePaper($rw, $rh, (float) $item['w_mm'], (float) $item['h_mm'], $p['landscape']);
-        $out = self::lineImage($photo, $item, $pw, $ph, [0.0, 0.0, 0.0, 0.0], self::PRINT_DPI);
+        [$pw, $ph] = self::itemPaper($photo, $item);
+        $out = self::lineImage($photo, $item, $pw, $ph, [0.0, 0.0, 0.0, 0.0], self::PRINT_DPI, $photos);
         imageresolution($out, self::PRINT_DPI, self::PRINT_DPI);
         $dir = Config::storage('print') . '/' . (int) $item['order_id'];
         if (!is_dir($dir)) {
@@ -270,10 +268,14 @@ final class Images
      * Dựng ảnh của một dòng trên giấy pw×ph mm (đã theo hướng giấy của dòng) cộng phần tràn [trái, trên, phải, dưới] mm,
      * ở $dpi điểm ảnh/inch: xoay ảnh, cắt (in tràn) hoặc giữ trọn ảnh, viền trắng, lọc màu, ghi ngày chụp, làm nét.
      * Dùng chung cho tấm in trên tờ ghép, file in rời và ảnh xem trước (SPEC 3.4: khách thấy đúng thứ sẽ in).
+     * Polaroid / collage / sticker (giai đoạn 7) dựng bằng DesignRender; $photos: ảnh của đơn theo id (collage cần mọi ô).
      * @param array{0:float,1:float,2:float,3:float} $pb
      */
-    public static function lineImage(array $photo, array $item, float $pw, float $ph, array $pb, int $dpi): \GdImage
+    public static function lineImage(array $photo, array $item, float $pw, float $ph, array $pb, int $dpi, array $photos = []): \GdImage
     {
+        if (Design::is((string) ($item['product_type'] ?? ''))) {
+            return DesignRender::render($photo, $item, $pw, $ph, $pb, $dpi, $photos);
+        }
         $src = self::path('uploads', (string) $photo['file']);
         if ($src === null) {
             throw new HttpException(410, 'photos_deleted');
@@ -397,12 +399,16 @@ final class Images
     public static function preview(array $it): string
     {
         $photo = $it['photo'];
+        $type = (string) ($it['size']['product_type'] ?? 'print');
         $item = [
-            'product_type' => (string) ($it['size']['product_type'] ?? 'print'),
-            'fit_mode' => $it['fit'], 'w_mm' => $it['size']['w_mm'], 'h_mm' => $it['size']['h_mm'], 'params' => self::params($it['params'] ?? []),
+            'product_type' => $type,
+            'fit_mode' => $it['fit'], 'w_mm' => $it['size']['w_mm'], 'h_mm' => $it['size']['h_mm'],
+            'params' => Design::is($type) ? ($it['params'] ?? []) : self::params($it['params'] ?? []),
             'crop_x' => $it['crop']['x'], 'crop_y' => $it['crop']['y'], 'crop_w' => $it['crop']['w'], 'crop_h' => $it['crop']['h'],
         ];
-        $key = substr((string) $photo['file'], 0, 32) . '-' . substr(sha1((string) json_encode($item)), 0, 16);
+        $photos = $it['photos'] ?? [(int) ($photo['id'] ?? 0) => $photo];
+        $files = implode(',', array_map(fn ($p) => substr((string) $p['file'], 0, 32), $photos));
+        $key = substr((string) $photo['file'], 0, 32) . '-' . substr(sha1((string) json_encode($item) . $files), 0, 16);
         $dir = Config::storage('preview');
         $path = $dir . '/' . $key . '.jpg';
         if (is_file($path)) {
@@ -411,14 +417,27 @@ final class Images
         if (!is_dir($dir)) {
             mkdir($dir, 0750, true);
         }
-        $p = self::params($item['params']);
-        [$rw, $rh] = self::rotatedDims((int) $photo['w_px'], (int) $photo['h_px'], $p['rotate']);
-        [$pw, $ph] = self::linePaper($rw, $rh, (float) $item['w_mm'], (float) $item['h_mm'], $p['landscape']);
-        $img = self::lineImage($photo, $item, $pw, $ph, [0.0, 0.0, 0.0, 0.0], self::PREVIEW_DPI);
+        [$pw, $ph] = self::itemPaper($photo, $item);
+        $img = self::lineImage($photo, $item, $pw, $ph, [0.0, 0.0, 0.0, 0.0], self::PREVIEW_DPI, $photos);
         Color::writeJpeg($img, $path . '.tmp', 85);
         imagedestroy($img);
         rename($path . '.tmp', $path);
         return $path;
+    }
+
+    /**
+     * Khổ giấy của dòng theo hướng sẽ in (mm): ảnh in thường theo hướng ảnh / lựa chọn của khách; polaroid / collage / sticker
+     * theo Design::paper. @return array{0:float,1:float}
+     */
+    public static function itemPaper(array $photo, array $item): array
+    {
+        $type = (string) ($item['product_type'] ?? 'print');
+        if (Design::is($type)) {
+            return Design::paper($type, (float) $item['w_mm'], (float) $item['h_mm'], Design::params($item['params'] ?? null));
+        }
+        $p = self::params($item['params'] ?? null);
+        [$rw, $rh] = self::rotatedDims((int) $photo['w_px'], (int) $photo['h_px'], $p['rotate']);
+        return self::linePaper($rw, $rh, (float) $item['w_mm'], (float) $item['h_mm'], $p['landscape']);
     }
 
     /** Thu nhỏ nhiều bước (mỗi bước một nửa) rồi mới về đúng cỡ, tránh răng cưa khi thu nhỏ mạnh (SPEC 9). */
@@ -745,11 +764,9 @@ final class Images
      * Ảnh ra có (slotW + trái + phải) × (slotH + trên + dưới) mm ở 300 DPI, JPEG chất lượng 95.
      * @param array{0:float,1:float,2:float,3:float} $bleed phần tràn theo hướng Ô [trái, trên, phải, dưới]
      */
-    public static function renderPiece(array $photo, array $item, float $slotW, float $slotH, array $bleed, string $dest): void
+    public static function renderPiece(array $photo, array $item, float $slotW, float $slotH, array $bleed, string $dest, array $photos = []): void
     {
-        $p = self::params($item['params'] ?? null);
-        [$rw, $rh] = self::rotatedDims((int) $photo['w_px'], (int) $photo['h_px'], $p['rotate']);
-        [$pw, $ph] = self::linePaper($rw, $rh, (float) $item['w_mm'], (float) $item['h_mm'], $p['landscape']);
+        [$pw, $ph] = self::itemPaper($photo, $item);
         $rotate = abs($pw - $ph) > 0.01 && abs($slotW - $slotH) > 0.01 && (($slotW > $slotH) !== ($pw > $ph));
         // kích thước giấy theo ô (ô có thể là tấm A4 thu nhỏ khi tắt in không lề)
         [$pw, $ph] = $rotate ? [$slotH, $slotW] : [$slotW, $slotH];
@@ -758,7 +775,7 @@ final class Images
         [$L, $T, $R, $B] = $bleed;
         $pb = $rotate ? [$T, $R, $B, $L] : [$L, $T, $R, $B];
         // viền trắng / giữ trọn ảnh: lineImage để phần tràn trắng (mép tấm vốn là màu trắng)
-        $out = self::lineImage($photo, $item, $pw, $ph, $pb, self::PRINT_DPI);
+        $out = self::lineImage($photo, $item, $pw, $ph, $pb, self::PRINT_DPI, $photos);
         if ($rotate) {
             $rot = imagerotate($out, -90, 0);
             imagedestroy($out);

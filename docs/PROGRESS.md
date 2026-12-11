@@ -10,14 +10,45 @@ Mỗi phiên chat làm một giai đoạn (xem mục 5 của chỉ dẫn project
 | 4 | Chất lượng ảnh: màu, cắt thông minh, chỉnh ảnh, xem trước bản in | **Xong** (11/12/2026) — PR #4 vào nhánh giai đoạn 3 (xem lưu ý) |
 | 5 | 5 ngôn ngữ, font, khách nước ngoài, trả tiền mặt | **Xong** (11/12/2026) — PR #7 vào nhánh giai đoạn 4 (xem lưu ý) |
 | 6 | Ảnh thẻ | **Xong** (11/12/2026) — PR #8 vào nhánh giai đoạn 5 (xem lưu ý) |
-| 7 | Polaroid, collage, sticker | Chưa làm — **làm tiếp theo** |
-| 8 | Thông báo khách + Telegram + admin tự làm mới | Chưa làm |
+| 7 | Polaroid, collage, sticker | **Xong** (12/12/2026) — PR #9 vào nhánh giai đoạn 6 (xem lưu ý) |
+| 8 | Thông báo khách + Telegram + admin tự làm mới | Chưa làm — **làm tiếp theo** |
 | 9 | Agent in tự động + API agent | Chưa làm |
 | 10 | Admin: nhân viên, 2FA, nhật ký, đơn, hàng chờ in, khách, sản phẩm, khuyến mãi, kho, báo cáo, cài đặt | Chưa làm |
 | 11 | Bảo mật & hiệu năng | Chưa làm |
 | 12 | Vận hành: gói phát hành, cài/cập nhật AZDIGI, cron, sao lưu mã hoá, RUNBOOK | Chưa làm |
 | 13 | QA độc lập (không sửa code) | Chưa làm |
 | 14 | Sửa lỗi theo QA, hoàn thiện HANDOFF/ADMIN-GUIDE, báo cáo cuối | Chưa làm |
+
+---
+
+## Giai đoạn 7 · Polaroid, collage, sticker (xong)
+
+### Đã làm (SPEC 5, 6, 7)
+- Migration 0012: bảng `layouts` (bố cục collage), dữ liệu mặc định một lần (`Seed::designs`: 2 kiểu polaroid, 4 khổ collage, 4 cỡ sticker trên decal, 9 bố cục, `sticker_shapes`), bật 3 loại một lần. Đúng trên dữ liệu mẫu v1, chạy lại được. `Catalog::IMPLEMENTED` đủ 5 loại; `Seed::PRODUCT_TYPES` bật sẵn cả 5.
+- `App\Design` (hàm thuần + kiểm dòng): thông số polaroid (`polaroidSpec`, vùng ảnh, dải chú thích), bố cục (`layoutCells`, `cellRects` khoảng cách đều, `collageBand`), sticker (hình dạng, bo góc), khổ theo hướng (`paper`), khung cắt (`frame` = `Images::lineGeometry`, cắt thông minh), `line()` dựng lại mọi tham số khách gửi, chụp lại thông số thẻ / ô bố cục vào dòng. ↔ `designgeo.js` (ca mẫu chung `geometry.json` khoá `design`).
+- `App\DesignRender` (GD): polaroid (viền, ảnh trong vùng ảnh, chú thích 2 dòng tự co chữ), collage (ô, bo góc khử răng cưa, nền, chú thích, chữ sáng trên nền tối), sticker (ảnh tràn qua đường cắt, ngoài hình trắng, đường cắt xám nhạt bám hình). Đi qua `Images::lineImage` (tờ ghép, file rời, "Xem bản in", xem trước dòng của admin), `Images::itemPaper`.
+- Phông chú thích tự host: Pangolin (viết tay), Noto Sans, Noto Serif (Latin/Việt/Nga) + Noto Sans CJK cho Trung/Hàn; `App\FontCmap` + `TextRender::missing()` báo ký tự không in được; `POST /api/drafts/{t}/caption-check`. Tiếng Hàn ngắt dòng ở khoảng trắng.
+- API: ảnh `kind=part`, `getDraft` trả `parts`, báo giá / đặt đơn / xem bản in nhận dòng thiết kế (`errors.design`), giữ mọi ảnh dòng dùng khi chốt đơn, "In lại đơn này" nối lại ô collage, dòng gợi ý (`draftLines`) kèm tham số.
+- Trang đặt in: khối từng loại (`designs.js`: thẻ sản phẩm có ảnh nhỏ vẽ bằng canvas, số lượng, tuỳ chọn thêm, sửa, xoá), công cụ `designer.js` (chọn kiểu / khổ, chọn ảnh — collage nhiều ảnh một lần, kéo / phóng / chụm ngón / phím mũi tên, chọn ô, đổi chỗ ô bằng nút hoặc kéo thả, dọc / ngang, khoảng cách, bo góc, màu nền, chú thích + kiểu chữ + đếm ký tự + "Ghi ngày chụp", cảnh báo ảnh nhỏ từng ô, "Xem bản in" do server dựng), giỏ bước 2, lưu tạm / khôi phục sau tải lại trang, mở thẳng `/dat-in#polaroid|collage|sticker`. Trang chủ: bảng giá + nút "Tạo ngay". Trang theo dõi đơn: loại + chú thích. 64 khoá dịch mới × 5 ngôn ngữ.
+- Admin: Sản phẩm & giá › **Kiểu polaroid**, **Bố cục collage** (ô JSON + hình xem trước), **Hình dạng sticker** (chỉ chủ tiệm); khổ collage / cỡ sticker ở "Khổ & giá". Chi tiết đơn mô tả dòng + xem trước; "Sửa đơn" giữ kiểu / ảnh / khung / chú thích (chỉ đổi số lượng, tuỳ chọn). PHIEU-IN.txt ghi polaroid / collage / sticker. Kiểm tra hệ thống báo phông chú thích.
+- Tài liệu: DECISIONS D-052…D-056, CHANGELOG, HANDOFF, I18N, CLAUDE.md.
+
+### Kết quả test (sandbox, PHP 8.3 + MariaDB 10.11 + Imagick)
+- `php tests/run.php`: **275 test đạt, 0 lỗi** (58.848 phép kiểm) — mới: DesignTest (ca mẫu chung với JS, khoảng cách ô, kiểm bố cục, thông số polaroid, cmap phông + ký tự thiếu + ngắt dòng tiếng Hàn, giỏ polaroid / collage / sticker và mọi lỗi, dựng polaroid 300 DPI có chú thích Việt / Trung / Hàn / Nga (SPEC 19.7), dựng collage (màu từng ô, khoảng cách, góc bo, chữ sáng trên nền tối), dựng sticker tròn / vuông / bo góc (ngoài hình trắng, ảnh tràn qua đường cắt, đường cắt xám), đặt đơn trộn 4 loại → file in (tờ decal riêng) + PHIEU-IN + "In lại đơn này", sửa đơn giữ chú thích), DesignHttpTest (ảnh part không lẫn ảnh in, IDOR, caption-check sai khoá, báo giá / xem bản in / đặt đơn, chú thích thoát HTML trên trang theo dõi, admin nhân viên / chủ tiệm / CSRF / kiểm dữ liệu, tắt loại ẩn khỏi trang đặt + trang chủ). MigratorTest kiểm dữ liệu mặc định giai đoạn 7.
+- `php scripts/check-i18n.php`: OK, 5 ngôn ngữ × 449 khoá.
+- `npx playwright test`: **159 đạt**, 66 bỏ qua ở 5 cỡ màn hình — mới `e2e/design.spec.js` (polaroid chú thích Việt + Trung, emoji bị báo trước, xem bản in đúng 80 DPI, đặt đơn; collage 4 ô: chọn ô bằng nút / chạm khung, phím, đổi chỗ, khoảng cách, bo góc, nền, chú thích, khôi phục sau tải lại + sửa, đặt đơn; sticker tròn ×3, giỏ, đặt đơn trên decal; công cụ tiếng Trung / Nga / Hàn ở 320 px không tràn; mở thẳng từ trang chủ), `unit.spec.js` thêm designgeo.js ↔ Design.
+- PHPStan 2.1.17 tại chỗ: không lỗi mới (2 cảnh báo "ignore không dùng" có sẵn).
+- CI GitHub Actions (PR #9): xem mục "Kết quả CI" ngay dưới.
+
+### Kết quả CI
+- PR #9, commit b805457: **xanh toàn bộ** — PHP 8.1/8.4/8.5 + MariaDB/MySQL 8 (có và không Imagick), PHPStan, khoá dịch, composer/npm audit, gói phát hành, Playwright 5 cỡ màn hình.
+
+### Lưu ý cho phiên sau
+- **PR #2, #3, #4, #7, #8 và #9 (giai đoạn 7) chưa merge** (bước merge tự động bị kiểm tra an toàn chặn). PR #9 mở vào `feat/stage-6-id-photo`. Chủ dự án merge lần lượt #2 → #3 → #4 → #7 → #8 → #9 (Squash and merge, đổi đích sang `main` nếu GitHub không tự đổi), đóng #5, #6. Phiên sau: nếu `main` chưa có giai đoạn 7 thì tạo nhánh giai đoạn 8 từ `feat/stage-7-polaroid-collage-sticker` và mở PR vào nhánh đó.
+- Migration tiếp theo: **0013**.
+- Giai đoạn 8 (thông báo): tin nhắn có thể nhắc loại sản phẩm (`order_items.product_type`); `Design::describe()` cho mô tả tiếng Việt.
+- Giai đoạn 9 (agent): sticker in trên chất liệu 2 (decal) — agent chỉ in tờ đúng chất liệu đang nạp; AGENT-TEST cần thêm in thử polaroid / collage / sticker (HANDOFF).
+- Giai đoạn 10 (admin): có thể thêm "mở lại công cụ" polaroid / collage cho chủ tiệm (hiện chỉ sửa số lượng / tuỳ chọn); trừ kho decal theo tờ.
 
 ---
 

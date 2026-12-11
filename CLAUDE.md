@@ -23,7 +23,7 @@ UPDATE_GOLDEN=1 php tests/run.php Golden     # dựng lại ảnh mẫu vàng (d
 python3 scripts/render-calibration-text.py  # dựng lại khối chữ 5 ngôn ngữ của trang canh chỉnh (sau khi sửa resources/calibration/instructions.json)
 bash scripts/vendor-mediapipe.sh            # chép MediaPipe (npm) + tải model (khuôn mặt, điểm mốc, tách nền) vào public/assets/vendor/mediapipe (không commit)
 python3 scripts/dev/make-color-fixtures.py  # dựng lại hồ sơ sRGB, ảnh mẫu P3, ảnh mẫu khuôn mặt, phông ghi ngày (xem đầu file)
-python3 scripts/dev/build-fonts.py          # dựng lại phông tự host (web: public/assets/fonts + css/fonts.css; máy chủ: resources/fonts/text-*) khi CỐ Ý đổi phông
+python3 scripts/dev/build-fonts.py          # dựng lại phông tự host (web: public/assets/fonts + css/fonts.css + caption-*.woff2; máy chủ: resources/fonts/text-*, caption-*) khi CỐ Ý đổi phông
 php tests/e2e-i18n.php set cash_enabled=1   # test trình duyệt: đổi cài đặt; "paid" tạo đơn đã trả tiền
 bash scripts/build-release.sh               # gói phát hành dist/anh-trong-ngay-<VERSION>.zip
 ```
@@ -40,10 +40,13 @@ src/                  App\…: I18n (5 ngôn ngữ, tiền, ngày), Seo, Contact
                       → PrintFiles (tờ in CSDL, ảnh từng tấm, PDF, xem trước, in lại) → Pdf (bộ ghi PDF); Jobs (hàng đợi cron);
                       Printers (thông số + canh chỉnh mỗi máy); Calibration (trang canh chỉnh, hệ số)
                       Ảnh thẻ (giai đoạn 6): IdPhoto (thông số mẫu, hình học đặt đầu, kiểm tham số, chỉnh lại)
+                      Polaroid / collage / sticker (giai đoạn 7): Design (thông số, hình học, kiểm dòng khách gửi), DesignRender (dựng GD),
+                      FontCmap (đọc cmap phông → TextRender::missing)
 src/Controllers/      Site (trang khách), Api (JSON), Admin, AdminCatalog (sản phẩm & giá, mã giảm giá, mẫu ảnh thẻ), AdminPrint (tờ in, máy in), AdminIdPhoto (xem / chỉnh lại ảnh thẻ)
 resources/            tài nguyên không public dùng khi chạy: khối chữ trang canh chỉnh, icc/sRGB.icc, fonts/date-stamp.ttf
 public/assets/js/     order.js (ES module) + geometry.js, pricing.js, exif.js, phash.js, icc.js, faces.js (nạp qua import map, D-019); track.js, home.js, pwa.js
                       idgeo.js (hình học ảnh thẻ ↔ App\IdPhoto), idphoto.js (công cụ ảnh thẻ dùng chung khách + admin), admin-idphoto.js
+                      designgeo.js (hình học ↔ App\Design), designdraw.js (vẽ xem trước), designs.js (khối trang đặt + giỏ), designer.js (công cụ, nạp khi mở)
 public/manifest.webmanifest, public/sw.js   PWA + Web Share Target (POST /chia-se)
 src/lang/<mã>.php     từ điển giao diện (khoá "js.*" được gửi sang JavaScript)
 views/, views/admin/  giao diện PHP (biến truyền qua View::send)
@@ -73,8 +76,9 @@ docs/                 SPEC, PROGRESS, DECISIONS, V1-AUDIT, HANDOFF…
 - Hình học ảnh có nguồn chuẩn ở PHP; JS phải khớp, có test đối chiếu chung `tests/fixtures/geometry.json` (từ giai đoạn 2–4).
 - **Mọi chuỗi giao diện** qua `t('khoa')` / `src/lang/*.php` (vi, en, zh, ru, ko — docs/I18N.md). Thêm khoá thì thêm cho mọi file ngôn ngữ (`php scripts/check-i18n.php` phải xanh; script cũng báo khoá dùng trong code mà thiếu ở từ điển).
 - Tiền hiển thị: `vnd()` / `I18n::vnd()` ↔ `vnd` trong order.js — luôn `1.500.000 ₫` (NBSP). Ngày giờ: `I18n::date($d, 'daymonth'|'date')`, `I18n::time()` (kèm "giờ Việt Nam" cho ngôn ngữ khác vi) ↔ `fmtDate` trong order.js; mẫu nằm ở khoá `js.fmt_*`. Tên trong CSDL theo ngôn ngữ: `Catalog::name($row)` (cột `names` JSON, thiếu thì en rồi vi).
-- Vẽ chữ lên ảnh (biên nhận, sau này polaroid/sticker): `TextRender::draw/wrap/width` — tự đổi phông cho chữ Trung/Hàn; ảnh GD → xám cho PDF: `TextRender::grayBytes`.
+- Vẽ chữ lên ảnh (biên nhận, chú thích polaroid / collage): `TextRender::draw/wrap/width` (tham số kiểu chữ `$face`) — tự đổi phông cho chữ Trung/Hàn; tiếng Hàn ngắt ở khoảng trắng; ảnh GD → xám cho PDF: `TextRender::grayBytes`.
 - Ảnh thẻ (D-043…D-051): mẫu = dòng `sizes` có `product_type = 'id_photo'` + `sizes.spec` (JSON, `IdPhoto::spec`); giá theo **bộ**, `order_items.pieces` = tấm/bộ, số tấm in = `Orders::pieceCount()`, `orders.qty_total` = tổng số tấm. Ảnh: cặp `order_photos` `kind = id_src` (gốc) / `id_out` (đã xử lý, `src_id`, `meta`); dòng giỏ trỏ `id_out` và đúng mẫu. Trình duyệt dựng ảnh đã xử lý; server `IdPhoto::sanitizeMeta` + tính lại cảnh báo hình học. In khít không phóng: `Images::idImage`. Đổi hình học thì sửa `IdPhoto` + `idgeo.js` + `gen-fixtures.php` (khoá `id_photo`). Chuỗi công cụ: khoá `js.id_*`.
+- Polaroid / collage / sticker (D-052…D-056): kiểu polaroid = `sizes` `polaroid` + `spec` (`Design::polaroidSpec`); khổ collage / cỡ sticker = `sizes` thường (sticker trên chất liệu 2 = decal); bố cục = bảng `layouts`. Ảnh: `order_photos.kind = 'part'` (upload `kind=part`, `getDraft` trả `parts`). Dòng: `{photo_id, size_id, qty, addons, crop, params}` → `Design::line()` (server kiểm / dựng lại; lỗi `errors.design`), `order_items.params` JSON (polaroid `{caption, font, card}`, sticker `{shape, land}`, collage `{layout, land, gap, radius, bg, caption, font, cells:[{p,c,r}]}`). Mọi ảnh của dòng: `Design::photoIds()`. Dựng: `Images::lineImage(…, $photos)` → `DesignRender`; khổ theo hướng `Images::itemPaper()`. Chú thích: `TextRender` kiểu chữ `sans|serif|hand` (+ CJK tự đổi), `TextRender::missing()` + `POST /api/drafts/{t}/caption-check`. Đổi hình học thì sửa `Design` + `designgeo.js` + `gen-fixtures.php` (khoá `design`). Chuỗi: `js.d_*`. Test: `tests/Unit/DesignTest.php`, `tests/Http/DesignHttpTest.php`, `e2e/design.spec.js`.
 - Trả tiền mặt (D-039): `Cash` (check thuần, printAfter, releaseDue trong cron, collect, noShow). Đơn `pending_cash` được dựng file in.
 - Trang khách mới gọi `View::send` với `'noindex' => true` nếu là trang riêng của khách (đơn, biên nhận); trang công khai thêm vào `Seo::PAGES` để có trong sitemap.
 - Bí mật chỉ trong `config.php` (không commit) hoặc settings đã mã hoá. Không log mật khẩu, token, số điện thoại đầy đủ (`Phone::mask`).

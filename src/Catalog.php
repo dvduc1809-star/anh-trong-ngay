@@ -7,7 +7,7 @@ namespace App;
 final class Catalog
 {
     /** Loại sản phẩm đã có luồng đặt hoàn chỉnh. Loại chưa có ở đây thì không bật được trong admin. */
-    public const IMPLEMENTED = ['print', 'id_photo'];
+    public const IMPLEMENTED = ['print', 'id_photo', 'polaroid', 'collage', 'sticker'];
 
     /** @var array<string, mixed> */
     private static array $cache = [];

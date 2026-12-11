@@ -50,6 +50,9 @@ final class SystemCheck
                 'ok' => is_file(APP_ROOT . Color::SRGB_FILE), 'hint' => 'Tải lại đủ thư mục resources/ của gói phát hành'],
             ['label' => 'Phông ghi ngày chụp', 'value' => is_file(APP_ROOT . '/resources/fonts/date-stamp.ttf') && function_exists('imagettftext') ? 'có' : 'thiếu',
                 'ok' => is_file(APP_ROOT . '/resources/fonts/date-stamp.ttf') && function_exists('imagettftext'), 'hint' => 'Cần GD có FreeType và file resources/fonts/date-stamp.ttf'],
+            // giai đoạn 7: chú thích polaroid / collage (Latin, Việt, Nga + Trung, Hàn)
+            ['label' => 'Phông chú thích polaroid / collage', 'value' => (function_exists('imagettftext') && !array_filter(['sans', 'serif', 'hand', 'cjk'], fn ($f) => !is_file(TextRender::font($f)))) ? 'có' : 'thiếu',
+                'ok' => function_exists('imagettftext') && !array_filter(['sans', 'serif', 'hand', 'cjk'], fn ($f) => !is_file(TextRender::font($f))), 'hint' => 'Cần GD có FreeType và các tệp resources/fonts/caption-*.ttf, text-sans.ttf, text-cjk.otf'],
             ['label' => 'Cắt thông minh (model khuôn mặt)', 'value' => Images::faceModelReady() ? (Settings::get('smart_crop') === '1' ? 'đang bật' : 'đã tắt trong cài đặt') : 'thiếu model — khung cắt đặt giữa',
                 'ok' => Images::faceModelReady(), 'hint' => 'Gói phát hành có sẵn model; bản tự dựng thì chạy scripts/vendor-mediapipe.sh'],
             ['label' => 'Ảnh thẻ tự căn + tách nền (model)', 'value' => (function (): string {

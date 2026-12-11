@@ -1,0 +1,2 @@
+Noto Sans, Noto Serif, Noto Sans CJK — Copyright Google LLC / Adobe. SIL Open Font License 1.1.
+https://openfontlicense.org — bản cắt gọn (subset) dựng bởi scripts/dev/build-fonts.py.

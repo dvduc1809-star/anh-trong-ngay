@@ -66,7 +66,16 @@ test('CSDL trống: chạy hết migration, có giá mặc định và cột vai
     eq(count(App\Seed::ID_PRESETS), mig_count($pdo, "SELECT COUNT(*) FROM sizes WHERE product_type = 'id_photo'"), 'mẫu ảnh thẻ mặc định (giai đoạn 6)');
     ok(Schema::hasColumn($pdo, 'admins', 'role'));
     eq(5, mig_count($pdo, 'SELECT COUNT(*) FROM product_types'));
-    eq(['id_photo', 'print'], array_column($pdo->query('SELECT code FROM product_types WHERE enabled = 1 ORDER BY code')->fetchAll(), 'code'));
+    eq(['collage', 'id_photo', 'polaroid', 'print', 'sticker'], array_column($pdo->query('SELECT code FROM product_types WHERE enabled = 1 ORDER BY code')->fetchAll(), 'code'));
+    // giai đoạn 7: kiểu polaroid, khổ collage, cỡ sticker (trên decal), bố cục collage, hình dạng sticker
+    eq(count(App\Seed::POLAROIDS), mig_count($pdo, "SELECT COUNT(*) FROM sizes WHERE product_type = 'polaroid' AND spec IS NOT NULL"));
+    eq(count(App\Seed::COLLAGE_SIZES), mig_count($pdo, "SELECT COUNT(*) FROM sizes WHERE product_type = 'collage'"));
+    eq(count(App\Seed::STICKER_SIZES), mig_count($pdo, "SELECT COUNT(*) FROM sizes WHERE product_type = 'sticker' AND media_id = 2"));
+    eq(count(App\Seed::LAYOUTS), mig_count($pdo, 'SELECT COUNT(*) FROM layouts WHERE enabled = 1'));
+    foreach ($pdo->query('SELECT cells FROM layouts')->fetchAll() as $l) {
+        ok(App\Design::layoutCells($l['cells']) !== null, 'bố cục mặc định hợp lệ');
+    }
+    eq('rect,rounded,circle', $pdo->query("SELECT v FROM settings WHERE k = 'sticker_shapes'")->fetchColumn());
     eq('3', $pdo->query("SELECT v FROM settings WHERE k = 'id_keep_days'")->fetchColumn());
     eq(2, mig_count($pdo, 'SELECT COUNT(*) FROM media'));
     eq(2, mig_count($pdo, 'SELECT COUNT(*) FROM price_tiers'));
@@ -84,7 +93,9 @@ test('mọi migration chạy lại được (idempotent), không nhân đôi d�
     $pdo->exec('DELETE FROM schema_migrations');
     $r = $m->run();
     ok($r['ok'], 'chạy lại toàn bộ: ' . ($r['error'] ?? ''));
-    eq(6 + count(App\Seed::ID_PRESETS), mig_count($pdo, 'SELECT COUNT(*) FROM sizes'), 'không nạp lại mẫu ảnh thẻ');
+    $designs = count(App\Seed::POLAROIDS) + count(App\Seed::COLLAGE_SIZES) + count(App\Seed::STICKER_SIZES);
+    eq(6 + count(App\Seed::ID_PRESETS) + $designs, mig_count($pdo, 'SELECT COUNT(*) FROM sizes'), 'không nạp lại mẫu ảnh thẻ, kiểu polaroid, khổ collage, sticker');
+    eq(count(App\Seed::LAYOUTS), mig_count($pdo, 'SELECT COUNT(*) FROM layouts'), 'không nạp lại bố cục collage');
     eq(1, mig_count($pdo, 'SELECT COUNT(*) FROM counters'));
     eq(3, mig_count($pdo, 'SELECT COUNT(*) FROM zones'), 'không nạp lại khu vực giao');
     eq(1, mig_count($pdo, 'SELECT COUNT(*) FROM addons'));

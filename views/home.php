@@ -2,7 +2,7 @@
 use App\Catalog;
 use App\Settings;
 
-$accepting = Settings::get('accepting') === '1' && ($sizes !== [] || $idPresets !== []);
+$accepting = Settings::get('accepting') === '1' && ($sizes !== [] || $idPresets !== [] || $designs !== []);
 $min = $sizes ? Catalog::name($sizes[0]) : '';
 $max = $sizes ? Catalog::name($sizes[count($sizes) - 1]) : '';
 $k = 34 / 297;
@@ -83,6 +83,19 @@ $k = 34 / 297;
           <?php endforeach; ?>
         </div>
         <?php if ($accepting): ?><p style="margin:14px 0 0"><a class="btn ghost" href="/dat-in#anh-the" data-testid="home-id-cta"><?= h(t('home.id_cta')) ?></a></p><?php endif; ?>
+      <?php endif; ?>
+      <?php if ($designs): ?>
+        <div class="section-head" id="san-pham-khac" style="margin-top:28px"><h2><?= h(t('home.d_title')) ?></h2><span class="label"><?= h(t('home.per_print')) ?></span></div>
+        <div class="id-preset-rows drows" data-testid="home-designs">
+          <?php foreach ($designs as $d): $min = min(array_column($d['sizes'], 'price')); ?>
+            <div class="row">
+              <span class="sz"><?= h($d['name']) ?></span>
+              <span class="note"><?= h(implode(' · ', array_column($d['sizes'], 'name'))) ?></span>
+              <span class="pr"><?= h(t('home.d_from', ['p' => num($min)])) ?></span>
+              <?php if ($accepting): ?><a class="btn ghost sm" href="/dat-in#<?= h($d['code']) ?>" data-testid="home-design-<?= h($d['code']) ?>"><?= h(t('home.d_make')) ?></a><?php endif; ?>
+            </div>
+          <?php endforeach; ?>
+        </div>
       <?php endif; ?>
     </section>
 

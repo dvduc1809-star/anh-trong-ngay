@@ -93,3 +93,26 @@ test('idgeo.js (ảnh thẻ) khớp App\\IdPhoto (tests/fixtures/geometry.json, 
     expect(Math.abs(g.dpi(t, ih, p) - c.out.dpi), msg + ' dpi').toBeLessThan(1e-3);
   }
 });
+
+test('designgeo.js (polaroid / collage / sticker) khớp App\\Design (tests/fixtures/geometry.json, khoá design)', async () => {
+  // designgeo.js nhập geometry.js theo đường dẫn tương đối: thay bằng data: URL để nạp ngoài trình duyệt
+  const geoSrc = fs.readFileSync(path.join(ROOT, 'public/assets/js/geometry.js'), 'utf8');
+  const geoUrl = 'data:text/javascript;base64,' + Buffer.from(geoSrc).toString('base64');
+  const src = fs.readFileSync(path.join(ROOT, 'public/assets/js/designgeo.js'), 'utf8').replace("'./geometry.js'", JSON.stringify(geoUrl));
+  const d = await import('data:text/javascript;base64,' + Buffer.from(src).toString('base64'));
+  const fx = fixture('geometry.json').design;
+  expect(fx.cells.length).toBeGreaterThan(50);
+  for (const c of fx.cells) {
+    const got = d.cellRects(c.cells, c.size[0], c.size[1], c.gap, c.band);
+    got.forEach((r, i) => r.forEach((v, j) => expect(Math.abs(v - c.out[i][j]), JSON.stringify([c.size, c.gap, i, j])).toBeLessThan(1e-6)));
+    if (c.band) expect(Math.abs(d.collageBand(c.size[0], c.size[1]) - c.band)).toBeLessThan(1e-9);
+  }
+  for (const c of fx.paper) expect(d.paper(c.type, c.size[0], c.size[1], { land: c.land })).toEqual(c.out);
+  for (const c of fx.round) expect(Math.abs(d.roundRadius(c.size[0], c.size[1]) - c.out)).toBeLessThan(1e-9);
+  for (const c of fx.frames) {
+    const f = d.frame(c.img[0], c.img[1], c.faces, c.frame[0], c.frame[1], c.crop_in, true);
+    ['x', 'y', 'w', 'h'].forEach((k) => expect(Math.abs(f.crop[k] - c.out.crop[k]), JSON.stringify([c.img, c.frame, k])).toBeLessThan(1e-4));
+    expect(Math.abs(f.dpi - c.out.dpi)).toBeLessThan(1e-2);
+    expect(f.low).toBe(c.out.low);
+  }
+});

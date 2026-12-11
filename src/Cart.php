@@ -15,6 +15,7 @@ final class Cart
     /**
      * @param mixed $raw danh sách dòng: [{photo_id, size_id, qty, addons:[id…], fit:'fill'|'fit', crop:{x,y,w,h}, rotate, landscape, filter, border, date}].
      *        Dòng ảnh thẻ: {photo_id (ảnh đã xử lý), size_id (mẫu), qty (số bộ), addons}; mỗi bộ in 'pieces' tấm.
+     *        Dòng polaroid / collage / sticker: {photo_id, size_id, qty, addons, crop, params:{…}} (xem Design::line).
      * @param array<int, array> $photosById ảnh của đơn theo id
      * @return array{items: list<array{photo:array, size:array, qty:int, addons:list<array>, fit:string, crop:array, params:array, low_res:bool, pieces:int}>, errors: array<string,string>}
      */
@@ -73,6 +74,20 @@ final class Cart
                     $chosen[$aid] = $addons[$aid];
                 }
             }
+            if (Design::is((string) $size['product_type'])) {
+                // Polaroid / collage / sticker (giai đoạn 7): server kiểm và dựng lại khung cắt, tham số, cảnh báo ảnh nhỏ
+                $d = Design::line($size, $photo, $line, $photosById, Settings::get('smart_crop') === '1');
+                if ($d['error'] !== null) {
+                    $errors['design'] = $d['error'];
+                    continue;
+                }
+                $items[] = [
+                    'photo' => $photo, 'size' => $size, 'qty' => $q, 'addons' => array_values($chosen), 'fit' => 'fill', 'crop' => $d['crop'],
+                    'params' => $d['params'], 'low_res' => $d['low'], 'pieces' => 1, 'photos' => $d['photos'],
+                ];
+                $qtyTotal += $q;
+                continue;
+            }
             if ($isId) {
                 // Ảnh đã xử lý đúng tỉ lệ mẫu: in nguyên ảnh, không chỉnh thêm (SPEC 4). Chủ tiệm đổi kích thước mẫu sau khi
                 // khách làm ảnh thì ảnh cũ không còn đúng điểm ảnh — khách phải làm lại.
@@ -111,6 +126,22 @@ final class Cart
             }
         }
         return ['items' => $items, 'errors' => $errors];
+    }
+
+    /** Mọi ảnh các dòng dùng (collage: ảnh của mọi ô; ảnh thẻ: kèm ảnh gốc). @return array<int, true> */
+    public static function usedPhotoIds(array $items): array
+    {
+        $used = [];
+        foreach ($items as $it) {
+            $used[(int) $it['photo']['id']] = true;
+            if (!empty($it['photo']['src_id'])) {
+                $used[(int) $it['photo']['src_id']] = true;
+            }
+            foreach (array_keys($it['photos'] ?? []) as $pid) {
+                $used[(int) $pid] = true;
+            }
+        }
+        return $used;
     }
 
     /** Dòng cho Pricing::quote. */

@@ -2,6 +2,14 @@
 
 ## [Chưa phát hành] — 2.0.0-dev
 
+### Giai đoạn 7 · Polaroid, collage, sticker
+- **Ảnh kiểu Polaroid**: 2 kiểu mặc định — vuông cổ điển 88×107 mm (vùng ảnh 79×79) và mini 54×86 mm (vùng ảnh 46×62). Khách kéo / phóng ảnh trong vùng ảnh (chuột, ngón tay, bàn phím), gõ chú thích (giới hạn ký tự theo kiểu), chọn 3 kiểu chữ tự host (viết tay, đơn giản, cổ điển) phủ đủ chữ Việt, Nga, Trung, Hàn; "Ghi ngày chụp". Ký tự phông không in được (vd emoji) **được báo trước khi đặt**.
+- **Collage (ghép nhiều ảnh)**: 9 bố cục mặc định (lưới 2, 3, 4, 6, 9 ô và 4 bố cục không đều), khổ 10×15, 13×18, 15×21, A4, dọc hoặc ngang. Chọn nhiều ảnh một lần, chạm ô để chọn, kéo / phóng ảnh trong từng ô, đổi chỗ ô (nút hoặc kéo thả), khoảng cách 0–5 mm, bo góc 0–3 mm, 6 màu nền, chú thích. Cảnh báo ô có ảnh nhỏ.
+- **Sticker / decal ảnh**: cỡ 3×3, 4×4, 5×5, 5×7 cm; hình vuông / chữ nhật, bo góc, tròn / bầu dục. In trên **Decal A4** (tờ riêng), có **đường cắt xám nhạt** bám theo hình để cắt bằng kéo.
+- Bản in do **máy chủ dựng** từ tham số (đúng 300 DPI, chữ vẽ bằng phông tự host); nút **"Xem bản in"** trong công cụ hiện đúng ảnh sẽ in. Ghép chung tờ A4 với ảnh thường (cùng chất liệu), có vạch cắt và phần tràn.
+- Sản phẩm hiện trên trang đặt in (mỗi loại một khối, sửa / xoá / số lượng / tuỳ chọn thêm), trong giỏ, trang theo dõi đơn (kèm chú thích), phiếu in, chi tiết đơn của admin (xem trước từng dòng). Giữ nguyên khi tải lại trang; "In lại đơn này" giữ cả collage. Trang chủ có bảng giá và nút "Tạo ngay"; mở thẳng bằng `/dat-in#polaroid`, `#collage`, `#sticker`.
+- **Admin** › Sản phẩm & giá: **Kiểu polaroid** (thẻ, viền 4 cạnh, màu, kiểu chữ, cỡ chữ, số ký tự, giá), **Bố cục collage** (ô JSON + hình xem trước, tên 5 ngôn ngữ), **Hình dạng sticker**; khổ collage / cỡ sticker sửa ở "Khổ & giá". Kiểm tra hệ thống báo phông chú thích.
+
 ### Giai đoạn 6 · Ảnh thẻ
 - **Ảnh thẻ** trên trang đặt in (cùng giỏ với ảnh thường): chọn mẫu, **chụp** bằng máy ảnh điện thoại hoặc chọn ảnh có sẵn (cả HEIC).
 - **Tự căn theo khuôn mặt** (MediaPipe Face Landmarker, tự host, chỉ tải khi mở công cụ, có % tiến trình): xoay cho hai mắt nằm ngang, co và đặt đầu đúng tỉ lệ / vị trí của mẫu; vạch hướng dẫn đỉnh đầu, dải cằm, trục giữa.

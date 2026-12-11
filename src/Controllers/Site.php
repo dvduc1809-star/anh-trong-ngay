@@ -44,6 +44,7 @@ final class Site
             'printDesc' => $printType ? Catalog::desc($printType, $lang) : '',
             'sizes' => Catalog::sizes('print'),
             'idPresets' => \App\IdPhoto::presets($lang),
+            'designs' => \App\Design::forClient($lang),
             'laminate' => $lam,
             'lookupError' => $_GET['tra-cuu'] ?? null,
             'notice' => Schedule::todayNotice(),
@@ -65,6 +66,8 @@ final class Site
             }
         }
         $zones = array_map(fn ($z) => ['id' => (int) $z['id'], 'name' => Catalog::name($z, $lang), 'fee' => (int) $z['fee']], Settings::zones());
+        // Polaroid, collage, sticker (giai đoạn 7)
+        $design = \App\Design::forClient($lang);
         View::send('order', [
             'title' => t('order.title') . ' · ' . Settings::get('shop_name'),
             'notice' => Schedule::todayNotice(),
@@ -76,7 +79,8 @@ final class Site
                 'zones' => $zones,
                 'freeShipFrom' => Settings::int('free_ship_from'),
                 'maxPhotos' => Settings::int('max_photos'),
-                'accepting' => Settings::get('accepting') === '1' && ($cat['sizes'] !== [] || $idPresets !== []),
+                'accepting' => Settings::get('accepting') === '1' && ($cat['sizes'] !== [] || $idPresets !== [] || $design !== []),
+                'design' => $design,
                 'idPresets' => $idPresets,
                 'idAddons' => $idPresets !== [] ? Catalog::forClient($lang, \App\IdPhoto::TYPE)['addons'] : [],
                 'idAi' => \App\IdPhoto::aiReady(),

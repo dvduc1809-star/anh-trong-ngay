@@ -148,11 +148,15 @@ $noShow = Cash::noShowDue($o, Clock::now(), Settings::int('cash_noshow_hours'));
           </a>
           <?php endif; ?>
           <span><b>Ảnh <?= str_pad((string) $no[(int) $p['id']], 2, '0', STR_PAD_LEFT) ?> · <?= h($it['size_name']) ?> · <?= (int) $it['qty'] ?> tấm</b></span>
+          <?php if (\App\Design::is((string) $it['product_type'])): $kind = ['polaroid' => 'polaroid', 'collage' => 'collage (ghép ảnh)', 'sticker' => 'sticker trên decal'][$it['product_type']]; ?>
+          <span class="sub" data-testid="item-design"><?= h($kind) ?> · <?= h(\App\Design::describe($it)) ?><?= $addons ? ' · ' . h(implode(', ', $addons)) : '' ?> · <?= num((int) $it['unit_price'] + (int) $it['addons_price']) ?>/tấm = <?= num($it['line_total']) ?></span>
+          <?php else: ?>
           <?php $pp = Images::params($it['params'] ?? null); $edits = array_filter([
               $pp['rotate'] ? 'xoay ' . $pp['rotate'] . '°' : '', $pp['landscape'] !== null ? ($pp['landscape'] ? 'giấy ngang' : 'giấy dọc') : '',
               ['bw' => 'đen trắng', 'sepia' => 'nâu cổ điển', 'none' => ''][$pp['filter']], $pp['border'] ? 'viền ' . $pp['border'] . ' mm' : '', $pp['date'] ? 'ghi ngày chụp' : '']); ?>
           <?php if (($p['color'] ?? 'srgb') === 'unconverted'): ?><span class="badge-warn" style="position:static">Hồ sơ màu <?= h((string) $p['icc']) ?> chưa chuyển sang sRGB — màu in có thể lệch</span><?php endif; ?>
           <span class="sub"><?= $fit ? 'giữ trọn' : 'in tràn' ?><?= $edits ? ' · ' . h(implode(', ', $edits)) : '' ?><?= $addons ? ' · ' . h(implode(', ', $addons)) : '' ?> · <?= num((int) $it['unit_price'] + (int) $it['addons_price']) ?>/tấm = <?= num($it['line_total']) ?></span>
+          <?php endif; ?>
           <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" class="sub"><?= h($p['orig_name']) ?> · <?= (int) $p['w_px'] ?>×<?= (int) $p['h_px'] ?></span>
         </div>
       <?php endforeach; ?>
@@ -250,18 +254,19 @@ $noShow = Cash::noShowDue($o, Clock::now(), Settings::int('cash_noshow_hours'));
           <td><select class="input sm" name="line[<?= $i ?>][size_id]" aria-label="Khổ">
             <?php foreach ($sizes as $s): if ($s['product_type'] !== $it['product_type'] || (!$s['enabled'] && (int) $s['id'] !== (int) $it['size_id'])) continue;
                 // ảnh thẻ đã xử lý theo đúng mẫu: không đổi sang mẫu khác ở đây (chỉnh lại ảnh thẻ nếu cần)
-                if ($it['product_type'] === \App\IdPhoto::TYPE && (int) $s['id'] !== (int) $it['size_id']) continue; ?>
+                // polaroid / collage / sticker: khung cắt và bố cục theo đúng kiểu / khổ đã chọn — giữ nguyên
+                if (($it['product_type'] === \App\IdPhoto::TYPE || \App\Design::is((string) $it['product_type'])) && (int) $s['id'] !== (int) $it['size_id']) continue; ?>
               <option value="<?= (int) $s['id'] ?>"<?= (int) $s['id'] === (int) $it['size_id'] ? ' selected' : '' ?>><?= h($s['name']) ?><?= $s['enabled'] ? '' : ' (đã tắt)' ?></option>
             <?php endforeach; ?></select></td>
           <td><input class="input sm mono" style="width:80px" name="line[<?= $i ?>][qty]" value="<?= (int) $it['qty'] ?>" inputmode="numeric" aria-label="<?= $it['product_type'] === \App\IdPhoto::TYPE ? 'Số bộ' : 'Số tấm' ?>"><?= $it['product_type'] === \App\IdPhoto::TYPE ? '<span class="sub"> bộ</span>' : '' ?></td>
-          <td><?php if ($it['product_type'] === \App\IdPhoto::TYPE): ?><span class="sub">ảnh thẻ</span><?php else: ?><select class="input sm" name="line[<?= $i ?>][fit]" aria-label="Chế độ"><option value="fill"<?= $it['fit_mode'] === 'fill' ? ' selected' : '' ?>>In tràn</option><option value="fit"<?= $it['fit_mode'] === 'fit' ? ' selected' : '' ?>>Giữ trọn</option></select><?php endif; ?></td>
+          <td><?php if ($it['product_type'] === \App\IdPhoto::TYPE): ?><span class="sub">ảnh thẻ</span><?php elseif (\App\Design::is((string) $it['product_type'])): ?><span class="sub"><?= h($it['product_type']) ?></span><?php else: ?><select class="input sm" name="line[<?= $i ?>][fit]" aria-label="Chế độ"><option value="fill"<?= $it['fit_mode'] === 'fill' ? ' selected' : '' ?>>In tràn</option><option value="fit"<?= $it['fit_mode'] === 'fit' ? ' selected' : '' ?>>Giữ trọn</option></select><?php endif; ?></td>
           <td><?php foreach ($addons as $a): if (!\App\Catalog::addonApplies($a, ['product_type' => $it['product_type'], 'id' => $it['size_id']])) continue; ?><label class="check" style="white-space:nowrap"><input type="checkbox" name="line[<?= $i ?>][addons][]" value="<?= (int) $a['id'] ?>"<?= in_array((int) $a['id'], $chosen, true) ? ' checked' : '' ?>> <?= h($a['name']) ?></label> <?php endforeach; ?></td>
         </tr>
       <?php $i++; endforeach; ?>
         <tr>
           <td><select class="input sm" name="line[<?= $i ?>][photo_id]" aria-label="Ảnh cho dòng mới"><option value="0">+ Dòng mới…</option>
             <?php foreach ($photos as $pid => $p): if ($p['file'] === '' || ($p['kind'] ?? 'photo') !== 'photo') continue; ?><option value="<?= (int) $pid ?>">Ảnh <?= str_pad((string) ($no[$pid] ?? 0), 2, '0', STR_PAD_LEFT) ?> · <?= h(mb_substr((string) $p['orig_name'], 0, 24)) ?></option><?php endforeach; ?></select></td>
-          <td><select class="input sm" name="line[<?= $i ?>][size_id]" aria-label="Khổ dòng mới"><?php foreach ($sizes as $s): if (!$s['enabled'] || $s['product_type'] === \App\IdPhoto::TYPE) continue; ?><option value="<?= (int) $s['id'] ?>"><?= h($s['name']) ?></option><?php endforeach; ?></select></td>
+          <td><select class="input sm" name="line[<?= $i ?>][size_id]" aria-label="Khổ dòng mới"><?php foreach ($sizes as $s): if (!$s['enabled'] || $s['product_type'] !== 'print') continue; ?><option value="<?= (int) $s['id'] ?>"><?= h($s['name']) ?></option><?php endforeach; ?></select></td>
           <td><input class="input sm mono" style="width:80px" name="line[<?= $i ?>][qty]" value="0" inputmode="numeric" aria-label="Số tấm dòng mới"></td>
           <td><select class="input sm" name="line[<?= $i ?>][fit]" aria-label="Chế độ dòng mới"><option value="fill">In tràn</option><option value="fit">Giữ trọn</option></select></td>
           <td></td>

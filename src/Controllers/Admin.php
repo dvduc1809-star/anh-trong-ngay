@@ -288,6 +288,11 @@ final class Admin
             $prev = $old[(int) ($row['item_id'] ?? 0)] ?? null;
             $sizeId = (int) ($row['size_id'] ?? 0);
             $fit = ($row['fit'] ?? 'fill') === 'fit' ? 'fit' : 'fill';
+            if ($prev && \App\Design::is((string) $prev['product_type'])) {
+                // polaroid / collage / sticker: chỉ đổi số lượng và tuỳ chọn thêm, giữ kiểu, ảnh, khung cắt, chú thích
+                $sizeId = (int) $prev['size_id'];
+                $fit = 'fill';
+            }
             // Giữ khung cắt khách đã chọn nếu không đổi khổ và chế độ in
             $crop = $prev && (int) $prev['size_id'] === $sizeId && $prev['fit_mode'] === $fit
                 ? ['x' => $prev['crop_x'], 'y' => $prev['crop_y'], 'w' => $prev['crop_w'], 'h' => $prev['crop_h']] : null;
@@ -295,7 +300,7 @@ final class Admin
                 'photo_id' => $prev ? (int) $prev['photo_id'] : (int) ($row['photo_id'] ?? 0), 'size_id' => $sizeId,
                 'qty' => (int) $row['qty'], 'addons' => array_map('intval', (array) ($row['addons'] ?? [])), 'fit' => $fit, 'crop' => $crop,
                 // giữ chỉnh ảnh của khách (xoay, hướng giấy, lọc, viền, ngày chụp)
-                'params' => $prev ? \App\Images::params($prev['params'] ?? null) : [],
+                'params' => $prev ? Orders::lineParams($prev) : [],
             ];
         }
         try {
@@ -341,9 +346,13 @@ final class Admin
         if ($it === null || $p === null || Images::path('uploads', (string) $p['file']) === null) {
             throw new HttpException(404, 'not_found');
         }
+        $design = \App\Design::is((string) $it['product_type']);
+        $photos = $design ? Orders::photosById((int) $it['order_id']) : [(int) $p['id'] => $p];
         $path = Images::preview([
-            'photo' => $p, 'fit' => $it['fit_mode'], 'size' => ['w_mm' => $it['w_mm'], 'h_mm' => $it['h_mm'], 'product_type' => $it['product_type']], 'params' => Images::params($it['params']),
+            'photo' => $p, 'fit' => $it['fit_mode'], 'size' => ['w_mm' => $it['w_mm'], 'h_mm' => $it['h_mm'], 'product_type' => $it['product_type']],
+            'params' => $design ? \App\Design::params($it['params']) : Images::params($it['params']),
             'crop' => ['x' => (float) $it['crop_x'], 'y' => (float) $it['crop_y'], 'w' => (float) $it['crop_w'], 'h' => (float) $it['crop_h']],
+            'photos' => $photos,
         ]);
         header('Content-Type: image/jpeg');
         header('Content-Length: ' . filesize($path));

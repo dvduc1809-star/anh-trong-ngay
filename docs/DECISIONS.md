@@ -307,3 +307,42 @@ Mỗi mục ghi: ngày, vấn đề, lựa chọn, lý do, cách đổi lại. Q
 ## D-051 · 2026-12-11 · Chụp ảnh bằng ô chọn tệp `capture="user"`
 
 - **Lựa chọn:** nút "Chụp ảnh" là `<input type="file" accept="image/*" capture="user">` (mở ứng dụng máy ảnh của điện thoại), không dùng `getUserMedia`. Giữ nguyên `Permissions-Policy: camera=()`; ảnh chụp đi qua cùng bước đọc ảnh (HEIC, hồ sơ màu) như ảnh thường.
+
+## D-052 · 2026-12-12 · Polaroid / collage / sticker do SERVER dựng từ tham số
+
+- **Vấn đề:** ảnh thẻ do trình duyệt dựng (D-044) vì cần AI tách nền. Ba sản phẩm giai đoạn 7 chỉ cần cắt ảnh, ghép ô, vẽ chữ, che hình — SPEC 5–6 yêu cầu server vẽ chữ và dựng collage từ tham số từng ô.
+- **Lựa chọn:** khách gửi ảnh gốc (mã hoá lại như ảnh thường) + khung cắt (% ảnh, như dòng in thường) + tham số. Server (`App\Design::line`) kiểm và dựng lại mọi thứ (khung cắt đúng tỉ lệ khung, khung sai → khung mặc định / cắt thông minh theo khuôn mặt; giới hạn khoảng cách, bo góc, màu nền, độ dài chú thích, ký tự phông có), rồi `App\DesignRender` dựng tấm in / ảnh xem trước bằng GD qua cùng đường `Images::lineImage` (tờ ghép, file rời, "Xem bản in"). Khung chỉnh trên trình duyệt (`designdraw.js`) chỉ là xem trước gần đúng; "Xem bản in" là ảnh server dựng.
+- **Lý do:** an toàn (không tin ảnh client dựng), một nguồn chuẩn cho bản in, sửa thông số in không cần khách làm lại.
+- **Cách đổi lại:** muốn trình duyệt dựng sẵn thì làm như ảnh thẻ (cặp ảnh gốc / ảnh đã dựng) — không khuyến khích.
+
+## D-053 · 2026-12-12 · Lưu sản phẩm thiết kế trong bảng có sẵn
+
+- **Lựa chọn:**
+  - **Kiểu polaroid** = dòng `sizes` `product_type = 'polaroid'` + `sizes.spec` (JSON: viền 4 cạnh, màu viền, màu chữ, phông mặc định / cho chọn, cỡ chữ mm, số ký tự) — như mẫu ảnh thẻ. **Khổ collage** (`collage`) và **cỡ sticker** (`sticker`, chất liệu Decal A4) là dòng `sizes` thường, sửa ở bảng "Khổ & giá". **Bố cục collage**: bảng mới `layouts` (ô theo % khổ, JSON).
+  - Ảnh của các sản phẩm này: `order_photos.kind = 'part'` (không hiện ở lưới ảnh in thường; vẫn xoá sau 7 ngày như ảnh thường).
+  - Dòng đơn: `order_items.photo_id` = ảnh chính (collage: ảnh ô đầu), `crop_*` = khung cắt ảnh chính, `params` = JSON riêng của loại: polaroid `{caption, font, card}`, sticker `{shape, land}`, collage `{layout, land, gap, radius, bg, caption, font, cells: [{p, c, r}]}`. `card` (thông số thẻ) và `r` (ô bố cục) được **chụp lại lúc đặt** để chủ tiệm sửa kiểu / bố cục sau này không làm đổi đơn đã đặt.
+  - Mọi ảnh một dòng dùng: `Design::photoIds()` (giữ ảnh khi chốt đơn, kiểm ảnh trước khi dựng, "In lại đơn này" nối lại ô collage với bản sao ảnh).
+- **Lý do:** không thêm bảng dòng–ảnh nhiều-nhiều chỉ vì collage; mọi đường in (ghép tờ, PDF, zip, in lại) dùng được ngay.
+- **Cách đổi lại:** nếu sau này cần truy vấn ảnh theo ô, thêm bảng `order_item_photos` và chuyển `params.cells[].p` sang bảng đó bằng một migration.
+
+## D-054 · 2026-12-12 · Phông chú thích và kiểm ký tự trước khi đặt
+
+- **Lựa chọn:** 3 kiểu chữ tự host (OFL): **Viết tay** = Pangolin, **Đơn giản** = Noto Sans, **Cổ điển** = Noto Serif — cả ba phủ Latin, tiếng Việt, tiếng Nga. Chữ Trung / Hàn luôn vẽ bằng Noto Sans CJK SC (GB2312 + Hangul) như biên nhận (D-038); không thêm phông CJK serif / viết tay vì mỗi phông CJK nặng vài MB. Bản máy chủ `resources/fonts/caption-*.ttf`, bản trình duyệt `public/assets/fonts/caption-*.woff2` dựng từ chính bản máy chủ (`scripts/dev/build-fonts.py`), chỉ tải khi mở công cụ.
+  - Ký tự phông không vẽ được (emoji, Hán phồn thể hiếm…): `App\FontCmap` đọc bảng `cmap` của phông (PHP thuần), `TextRender::missing()` báo theo đúng cách TextRender chia đoạn phông. Trình duyệt hỏi `POST /api/drafts/{t}/caption-check` khi khách gõ → báo ngay, không cho thêm vào đơn; báo giá / đặt đơn cũng từ chối (`errors.design = caption_glyphs`).
+  - Polaroid: chú thích canh giữa ở viền dưới, tối đa 2 dòng; dài quá thì chữ tự nhỏ dần tới 55 % rồi mới cắt "…". "Ghi ngày chụp" = điền ngày chụp (EXIF) vào ô chú thích. Collage: chú thích 1 dòng ở dải dưới (cao 8 % cạnh ngắn, tối thiểu 7 mm), chữ sáng trên nền tối.
+  - Tiếng Hàn ngắt dòng ở khoảng trắng (trước đây ngắt giữa hai âm tiết) — áp dụng cả biên nhận.
+- **Cách đổi lại:** đổi phông trong `build-fonts.py` + `TextRender::font()`; thêm kiểu chữ: thêm vào `TextRender::FACES`, `designdraw.js FONT_FAMILY` và khoá `js.d_font_*`.
+
+## D-055 · 2026-12-12 · Hình học collage và sticker
+
+- **Lựa chọn:**
+  - Collage: ô theo % khổ; khoảng cách `gap` (0–5 mm, bước 0,5) **bằng nhau giữa hai ô và tới mép** (cạnh ngoài thụt `gap`, cạnh giáp ô khác thụt `gap/2`) — `Design::cellRects` ↔ `designgeo.js` (ca mẫu chung khoá `design`). Bo góc 0–3 mm (khử răng cưa). Màu nền chọn trong 6 màu cố định (`Design::COLLAGE_BGS`). Khách chọn dọc / ngang; bố cục % áp vào khổ theo hướng đã chọn. Mọi ô phải có ảnh mới thêm vào đơn được. Phần tràn khi ghép tờ là màu nền.
+  - Sticker: hình dạng **vuông góc** (gọi "Vuông" với cỡ vuông, "Chữ nhật" với cỡ chữ nhật), **bo góc** (bán kính 12 % cạnh ngắn), **tròn** (bầu dục với cỡ chữ nhật) — chủ tiệm bật / tắt từng hình (cài đặt `sticker_shapes`); cỡ chữ nhật cho chọn ngang. Ảnh tràn qua đường cắt 1 mm (phần tràn của tờ ghép), ngoài nữa để trắng (decal không in); **đường cắt xám nhạt** (#b0b0b0, 0,2 mm) vẽ vào ảnh tấm theo đúng mép hình (cả hình vuông góc). Vạch cắt guillotine ở mép tờ vẫn có.
+  - Polaroid: luôn in dọc như kiểu đã định; phần tràn là màu viền thẻ.
+- **Lý do:** đơn giản, cắt tay dễ; đường cắt vẽ trong ảnh tấm (không phải vector trong PDF) để dùng chung đường dựng ảnh tấm; 0,2 mm ở 300 DPI đủ nét.
+- **Cách đổi lại:** bán kính bo góc `Design::ROUND_K`; màu / độ dày đường cắt `Design::CUT_COLOR`, `CUT_MM`.
+
+## D-056 · 2026-12-12 · Giá mặc định và bật sẵn ba loại
+
+- **Lựa chọn:** migration 0012 tạo dữ liệu mặc định một lần (`design_seeded`) và **bật ba loại một lần** (`design_types_enabled_once`), như ảnh thẻ (D-050). Giá tạm: polaroid vuông 15.000, mini 10.000; collage 10×15 15.000, 13×18 25.000, 15×21 30.000, A4 50.000; sticker 3×3 4.000, 4×4 5.000, 5×5 6.000, 5×7 8.000 ₫ — HANDOFF "Anh cần điền". Ép plastic mặc định chỉ áp dụng ảnh in và ảnh thẻ (chủ tiệm thêm loại khác ở "Tuỳ chọn thêm").
+- **Sửa đơn:** dòng polaroid / collage / sticker chỉ đổi được số lượng và tuỳ chọn thêm (giữ kiểu, ảnh, khung cắt, chú thích) — như ảnh thẻ.

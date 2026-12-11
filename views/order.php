@@ -67,6 +67,8 @@
         <p class="notice err" id="idErr" role="alert" hidden></p>
       </div>
 
+      <div id="designPanels"></div>
+
     </section>
 
     <section id="step2" hidden>
@@ -191,5 +193,5 @@
   </div>
 </div>
 <input type="file" id="file" accept="image/*,.heic,.heif" multiple hidden>
-<?= import_map(['geometry.js', 'pricing.js', 'exif.js', 'phash.js', 'icc.js', 'faces.js', 'idgeo.js', 'idphoto.js']) ?>
+<?= import_map(['geometry.js', 'pricing.js', 'exif.js', 'phash.js', 'icc.js', 'faces.js', 'idgeo.js', 'idphoto.js', 'designgeo.js', 'designdraw.js', 'designs.js', 'designer.js']) ?>
 <script type="module" src="<?= asset('js/order.js') ?>"></script>

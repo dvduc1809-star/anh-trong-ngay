@@ -232,7 +232,7 @@ final class PrintFiles
                 if ($it === null || $photo === null || $photo['file'] === '') {
                     throw new HttpException(410, 'photos_deleted');
                 }
-                Images::renderPiece($photo, $it, (float) $p['w'], (float) $p['h'], SheetLayout::bleedOf($p, $s['spec']), $path);
+                Images::renderPiece($photo, $it, (float) $p['w'], (float) $p['h'], SheetLayout::bleedOf($p, $s['spec']), $path, $photos);
             }
         }
         return true;

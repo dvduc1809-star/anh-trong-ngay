@@ -113,12 +113,14 @@ test('admin Sản phẩm & giá: sửa giá, bậc giá, tắt khổ, thêm kh�
     App\Catalog::flush();
     eq([[20, 5500], [50, 5000]], App\Catalog::tiers()[3], 'bậc đắt hơn giá gốc bị từ chối');
 
-    // ép plastic: đổi giá; loại chưa có thì không bật được
+    // ép plastic: đổi giá
     $lam = laminate_id();
     req('POST', '/admin/san-pham', ['jar' => $jar, 'form' => ['_csrf' => $csrf, 'section' => 'addons', 'addon' => [$lam => ['name' => 'Ép plastic', 'price' => '3.000', 'types' => ['print'], 'enabled' => '1']]]]);
     eq(3000, (int) Db::value('SELECT price FROM addons WHERE id = ?', [$lam]));
+    // giai đoạn 7: mọi loại đã có luồng đặt — bật / tắt từng loại được
     req('POST', '/admin/san-pham', ['jar' => $jar, 'form' => ['_csrf' => $csrf, 'section' => 'types', 'type' => ['print' => '1', 'sticker' => '1']]]);
-    eq(0, (int) Db::value("SELECT enabled FROM product_types WHERE code = 'sticker'"));
+    eq(1, (int) Db::value("SELECT enabled FROM product_types WHERE code = 'sticker'"));
+    eq(0, (int) Db::value("SELECT enabled FROM product_types WHERE code = 'polaroid'"));
     req('POST', '/admin/san-pham', ['jar' => $jar, 'form' => ['_csrf' => $csrf, 'section' => 'media', 'media' => [1 => ['name' => 'Giấy bóng A4', 'cost' => '3.200', 'stock' => '500', 'warn' => '50', 'enabled' => '1']]]]);
     eq(3200, (int) Db::value('SELECT cost_per_sheet FROM media WHERE id = 1'));
     // tắt loại "In ảnh": khách không đặt được
