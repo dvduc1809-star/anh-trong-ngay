@@ -16,7 +16,7 @@ final class Images
     /**
      * Kiểm tra và lưu ảnh khách gửi. Ảnh luôn được giải mã rồi mã hoá lại thành JPEG,
      * nên file giả dạng ảnh (ví dụ .php đổi đuôi) không thể lọt qua.
-     * @return array{file:string, w:int, h:int}
+     * @return array{file:string, w:int, h:int, taken:?string} taken = ngày chụp trong EXIF (chỉ JPEG)
      */
     public static function store(string $tmpPath): array
     {
@@ -42,6 +42,7 @@ final class Images
             throw new HttpException(422, 'image_too_many_pixels');
         }
         @ini_set('memory_limit', '384M');
+        $taken = $info[2] === IMAGETYPE_JPEG ? self::takenAt($tmpPath) : null;
         $img = match ($info[2]) {
             IMAGETYPE_JPEG => @imagecreatefromjpeg($tmpPath),
             IMAGETYPE_PNG => @imagecreatefrompng($tmpPath),
@@ -69,7 +70,7 @@ final class Images
             imagedestroy($thumb);
         }
         imagedestroy($img);
-        return ['file' => $name, 'w' => $w, 'h' => $h];
+        return ['file' => $name, 'w' => $w, 'h' => $h, 'taken' => $taken];
     }
 
     public static function delete(string $file): void
@@ -166,15 +167,18 @@ final class Images
         return $dpi < self::WARN_DPI;
     }
 
-    /** Tạo tệp in đúng kích thước pixel ở 300 DPI. Trả về đường dẫn. */
-    public static function renderPrint(array $photo, array $order): string
+    /**
+     * Tạo tệp in của một dòng đơn, đúng kích thước pixel ở 300 DPI. Trả về đường dẫn.
+     * @param array $item dòng từ Orders::items() (có file, w_px, h_px của ảnh)
+     */
+    public static function renderPrint(array $item, int $orderId): string
     {
-        $src = self::path('uploads', $photo['file']);
+        $src = self::path('uploads', (string) $item['file']);
         if ($src === null) {
-            throw new \RuntimeException('missing upload ' . $photo['file']);
+            throw new \RuntimeException('missing upload ' . $item['file']);
         }
         @ini_set('memory_limit', '384M');
-        [$pwMm, $phMm] = self::orientPaper((int) $photo['w_px'], (int) $photo['h_px'], (int) $order['size_w_mm'], (int) $order['size_h_mm']);
+        [$pwMm, $phMm] = self::orientPaper((int) $item['w_px'], (int) $item['h_px'], (int) $item['w_mm'], (int) $item['h_mm']);
         $W = self::px($pwMm);
         $H = self::px($phMm);
         $img = imagecreatefromjpeg($src);
@@ -183,28 +187,74 @@ final class Images
         $out = imagecreatetruecolor($W, $H);
         $white = imagecolorallocate($out, 255, 255, 255);
         imagefill($out, 0, 0, $white);
-        if ($order['fit_mode'] === 'fit') {
+        if ($item['fit_mode'] === 'fit') {
             $scale = min($W / $iw, $H / $ih);
             $dw = (int) round($iw * $scale);
             $dh = (int) round($ih * $scale);
             imagecopyresampled($out, $img, (int) (($W - $dw) / 2), (int) (($H - $dh) / 2), 0, 0, $dw, $dh, $iw, $ih);
         } else {
-            $sx = (int) round($iw * (float) $photo['crop_x'] / 100);
-            $sy = (int) round($ih * (float) $photo['crop_y'] / 100);
-            $sw = max(1, min($iw - $sx, (int) round($iw * (float) $photo['crop_w'] / 100)));
-            $sh = max(1, min($ih - $sy, (int) round($ih * (float) $photo['crop_h'] / 100)));
+            $sx = (int) round($iw * (float) $item['crop_x'] / 100);
+            $sy = (int) round($ih * (float) $item['crop_y'] / 100);
+            $sw = max(1, min($iw - $sx, (int) round($iw * (float) $item['crop_w'] / 100)));
+            $sh = max(1, min($ih - $sy, (int) round($ih * (float) $item['crop_h'] / 100)));
             imagecopyresampled($out, $img, 0, 0, $sx, $sy, $W, $H, $sw, $sh);
         }
         imageresolution($out, self::PRINT_DPI, self::PRINT_DPI);
-        $dir = Config::storage('print') . '/' . (int) $order['id'];
+        $dir = Config::storage('print') . '/' . $orderId;
         if (!is_dir($dir)) {
             mkdir($dir, 0750, true);
         }
-        $path = $dir . '/' . (int) $photo['id'] . '.jpg';
+        $path = $dir . '/' . (int) $item['id'] . '.jpg';
         imagejpeg($out, $path, 95);
         imagedestroy($img);
         imagedestroy($out);
         return $path;
+    }
+
+    /** Chép ảnh đã lưu sang tên ngẫu nhiên mới (cho "In lại đơn này"). Trả về tên file mới, null nếu ảnh đã bị xoá. */
+    public static function duplicate(string $file): ?string
+    {
+        $src = self::path('uploads', $file);
+        $thumb = self::path('thumbs', $file);
+        if ($src === null) {
+            return null;
+        }
+        $name = bin2hex(random_bytes(16)) . '.jpg';
+        if (!copy($src, Config::storage('uploads') . '/' . $name)) {
+            return null;
+        }
+        if ($thumb !== null) {
+            copy($thumb, Config::storage('thumbs') . '/' . $name);
+        }
+        return $name;
+    }
+
+    /**
+     * Ngày chụp (DateTimeOriginal) trong EXIF của file JPEG gốc, dạng 'Y-m-d H:i:s'. Đọc trước khi mã hoá lại ảnh.
+     * Ngày vô lý (trước 1990 hoặc sau ngày mai) thì bỏ.
+     */
+    public static function takenAt(string $path): ?string
+    {
+        if (!function_exists('exif_read_data')) {
+            return null;
+        }
+        $exif = @exif_read_data($path, 'EXIF');
+        return self::parseExifDate(is_array($exif) ? (string) ($exif['DateTimeOriginal'] ?? $exif['DateTimeDigitized'] ?? '') : '');
+    }
+
+    public static function parseExifDate(string $v): ?string
+    {
+        if (!preg_match('/^(\d{4}):(\d{2}):(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/', trim($v), $m)) {
+            return null;
+        }
+        if (!checkdate((int) $m[2], (int) $m[3], (int) $m[1]) || (int) $m[4] > 23 || (int) $m[5] > 59 || (int) $m[6] > 59) {
+            return null;
+        }
+        $s = sprintf('%s-%s-%s %s:%s:%s', $m[1], $m[2], $m[3], $m[4], $m[5], $m[6]);
+        if ($s < '1990-01-01 00:00:00' || $s > Clock::now()->modify('+1 day')->format('Y-m-d H:i:s')) {
+            return null;
+        }
+        return $s;
     }
 
     private static function applyExifOrientation(\GdImage $img, string $path): \GdImage
