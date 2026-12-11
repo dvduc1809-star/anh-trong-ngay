@@ -141,9 +141,9 @@ final class Cart
             }
         }
         $freeFrom = Settings::int('free_ship_from');
-        $pricing = $lines ? Pricing::quote($lines, $catalog, $row && $cres === null ? Coupons::rules($row) : null, $zoneFee, $freeFrom)
+        $pricing = $lines ? Pricing::quote($lines, $catalog, $row !== null ? Coupons::rules($row) : null, $zoneFee, $freeFrom)
             : ['lines' => [], 'qty' => 0, 'qty_by_size' => [], 'subtotal' => 0, 'discount' => 0, 'ship_fee' => $zoneFee ?? 0, 'ship_discount' => 0, 'total' => $zoneFee ?? 0, 'coupon' => null];
-        if ($cres === null && $row !== null) {
+        if ($row !== null) {
             $cres = $pricing['coupon'];
         }
         if ($cres !== null && !$cres['ok']) {

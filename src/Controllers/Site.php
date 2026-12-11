@@ -81,9 +81,14 @@ final class Site
         $due = Orders::amountDue($o);
         $qr = null;
         // QR cho đơn chờ tiền, và cho phần còn thiếu khi chủ tiệm sửa đơn sau khi khách đã trả
-        $payable = $o['status'] === 'pending' || ($due > 0 && in_array($o['status'], ['paid', 'review'], true) && (int) $o['paid_amount'] > 0);
-        if ($payable && Settings::bankReady()) {
-            $qr = VietQR::payload(Settings::get('bank_bin'), Settings::get('bank_account'), $o['status'] === 'pending' ? (int) $o['total'] : $due, (string) $o['code']);
+        $amount = 0;
+        if ($o['status'] === 'pending') {
+            $amount = (int) $o['total'];
+        } elseif ($due > 0 && in_array($o['status'], ['paid', 'review'], true) && (int) $o['paid_amount'] > 0) {
+            $amount = $due;
+        }
+        if ($amount > 0 && Settings::bankReady()) {
+            $qr = VietQR::payload(Settings::get('bank_bin'), Settings::get('bank_account'), $amount, (string) $o['code']);
         }
         View::send('track', [
             'title' => Orders::displayCode($o['code']) . ' · ' . Settings::get('shop_name'),

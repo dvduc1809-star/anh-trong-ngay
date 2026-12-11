@@ -298,7 +298,13 @@ final class Orders
         if ($result['errors']) {
             return ['order' => $order, 'errors' => $result['errors']];
         }
-        return ['order' => self::find((int) $order['id']), 'errors' => []];
+        $after = self::find((int) $order['id']);
+        if ((int) $after['total'] === 0) {
+            // Mã giảm giá 100%: không có gì để chuyển khoản, đơn được xác nhận luôn
+            $after = self::transition((int) $order['id'], 'paid', 'hệ thống', 'Đơn 0đ (giảm giá toàn bộ)');
+            Telegram::orderPaid($after);
+        }
+        return ['order' => $after, 'errors' => []];
     }
 
     /** Ghi lại toàn bộ dòng của đơn (xoá dòng cũ). $priced: kết quả Pricing::quote()['lines'] cùng thứ tự. */

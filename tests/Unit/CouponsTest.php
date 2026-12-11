@@ -98,3 +98,10 @@ test('báo giá bản nháp: mã hợp lệ, số tờ, gợi ý bậc giá', fu
     eq(6, $q['sheets']);
     eq(['size_id' => 3, 'need' => 3, 'price' => 4500], $q['hint']);
 });
+
+test('mã giảm 100%: đơn 0đ được xác nhận luôn, không cần chuyển khoản', function () {
+    make_coupon(['code' => 'FREE', 'value' => 100]);
+    $o = make_order(['coupon' => 'FREE']);
+    eq([0, 'paid'], [(int) $o['total'], $o['status']]);
+    eq('used', Db::value('SELECT status FROM coupon_uses WHERE order_id = ?', [$o['id']]));
+});
