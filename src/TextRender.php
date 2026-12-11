@@ -44,8 +44,7 @@ final class TextRender
                 if (preg_match('/^[\s\p{Cc}\x{200B}-\x{200D}\x{FE0F}]$/u', $ch) || isset($out[$ch])) {
                     continue;
                 }
-                $cp = mb_ord($ch, 'UTF-8');
-                if ($cp === false || !FontCmap::has(self::font($kind), $cp)) {
+                if (!FontCmap::has(self::font($kind), (int) mb_ord($ch, 'UTF-8'))) {
                     $out[$ch] = true;
                 }
             }

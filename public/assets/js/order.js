@@ -787,7 +787,7 @@ function start() {
     clearErrors();
     let first = null, ok = true;
     const bad = (el, fn) => { ok = false; fn(); if (!first) first = el; };
-    if (!allLines().length && !idItems().length) bad($('cart'), () => inlineErr('formErr', T('err_photos')));
+    if (!allLines().length && !idItems().length && !D.qty()) bad($('cart'), () => inlineErr('formErr', T('err_photos')));
     if (!S.method) bad($('mPickup'), () => inlineErr('errMethod', T('err_method')));
     if (S.method === 'ship') {
       if (!S.zoneId) bad($('zones'), () => inlineErr('errZone', T('err_zone')));
