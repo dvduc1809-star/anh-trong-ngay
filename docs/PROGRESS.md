@@ -50,6 +50,9 @@ Mỗi phiên chat làm một giai đoạn (xem mục 5 của chỉ dẫn project
 | Gói phát hành | đạt |
 | Agent Windows | bỏ qua (giai đoạn 9) |
 
+### Trạng thái merge
+- PR #5 (`feat/order-model`) **CI xanh nhưng chưa merge**: lệnh merge tự động bị một kiểm tra an toàn chặn. Phiên sau: nếu `main` chưa có giai đoạn 2 (không có `database/migrations/0004_catalog_and_items.sql`), merge PR #5 kiểu squash trước (hoặc anh bấm **Squash and merge** trên GitHub), rồi mới tạo nhánh giai đoạn 3 từ `main`.
+
 ### Để lại cho giai đoạn sau
 - GĐ 3: PDF, vạch cắt, phần tràn, dải nhãn, trang canh chỉnh, `docs/IMPOSITION.md` + hình; bảng tờ in (trạng thái từng tờ, in lại có lý do) — dùng `App\Imposition::layout()` (đã trả toạ độ mm từng tấm, cờ xoay, tờ không lề).
 - GĐ 4: trình chỉnh ảnh (xoay 90°, đổi hướng giấy, lọc, viền, ghi ngày dùng `order_photos.taken_at`), cắt thông minh theo khuôn mặt, xem trước bản in.
