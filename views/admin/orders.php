@@ -21,7 +21,7 @@ $todayStr = $now->format('Y-m-d');
   <div><span class="label">CHỜ THANH TOÁN</span><b><?= (int) $stats['pending'] ?></b></div>
   <div><span class="label">CẦN KIỂM</span><b><?= (int) $stats['review'] ?></b></div>
   <div><span class="label">CẦN IN / ĐANG IN</span><b><?= (int) $stats['toPrint'] ?></b></div>
-  <div><span class="label">HÀNG CHỜ IN</span><b><?= num($stats['queue']) ?> tấm</b></div>
+  <div><span class="label">HÀNG CHỜ IN</span><b><?= num($stats['queue']) ?> tờ A4</b></div>
   <div><span class="label">DOANH THU HÔM NAY</span><b><?= num($stats['revenue']) ?></b></div>
 </div>
 
@@ -44,7 +44,8 @@ $todayStr = $now->format('Y-m-d');
     <tbody>
     <?php foreach ($rows as $r):
         $slot = $r['slot_at'] ? new DateTimeImmutable($r['slot_at']) : null;
-        $urgent = $slot && in_array($r['status'], ['paid', 'printing', 'review'], true) && $slot->getTimestamp() - $now->getTimestamp() < 7200;
+        $urgent = $slot && in_array($r['status'], ['paid', 'printing', 'printed', 'review'], true) && $slot->getTimestamp() - $now->getTimestamp() < 7200;
+        $next = Orders::next($r);
     ?>
       <tr class="<?= $urgent ? 'urgent' : '' ?>">
         <td>
@@ -53,20 +54,20 @@ $todayStr = $now->format('Y-m-d');
           <?php if ($urgent): ?><span class="tag-urgent">GẤP</span><?php endif; ?>
         </td>
         <td><a class="row-link" href="/admin/don/<?= (int) $r['id'] ?>"><?= h($r['name']) ?></a><div class="sub"><?= h(Orders::displayCode($r['code'])) ?> · <?= h($r['phone']) ?></div></td>
-        <td class="mono" style="font-size:13px"><?= (int) $r['qty_total'] ?> × <?= h($r['size_name']) ?><?= $r['laminate'] ? ' · ép' : '' ?><?= $r['fit_mode'] === 'fit' ? ' · trọn' : '' ?></td>
+        <td class="mono" style="font-size:13px"><?= h(implode(' · ', $summaries[(int) $r['id']] ?? [])) ?><div class="sub"><?= (int) $r['sheets_est'] ?> tờ A4</div></td>
         <td style="color:var(--ink-2)"><?= $r['method'] === 'ship' ? 'Giao · ' . h($r['zone_name']) : 'Tại tiệm' ?></td>
         <td class="mono" style="text-align:right;font-size:13px"><?= num($r['total']) ?><?php if ((int) $r['paid_amount'] && (int) $r['paid_amount'] !== (int) $r['total']): ?><div class="sub" style="color:var(--warn)">đã nhận <?= num($r['paid_amount']) ?></div><?php endif; ?></td>
         <td><span class="pill <?= h($r['status']) ?>"><?= h(Admin::STATUS_LABEL[$r['status']] ?? $r['status']) ?></span></td>
         <td>
           <div class="acts">
-            <?php if (in_array($r['status'], ['paid', 'printing', 'ready', 'done', 'review'], true)): ?>
+            <?php if (in_array($r['status'], Admin::HAS_PRINT, true)): ?>
               <a class="icon-btn" style="border:1px solid var(--rule-2)" href="/admin/don/<?= (int) $r['id'] ?>/zip" aria-label="Tải file in (zip) đơn <?= h(Orders::displayCode($r['code'])) ?>" title="Tải file in"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5"/><path d="M4 19h16"/></svg></a>
             <?php endif; ?>
-            <?php if (isset(Orders::NEXT[$r['status']]) && $r['status'] !== 'expired'): ?>
+            <?php if ($next !== null && $r['status'] !== 'expired'): ?>
               <form method="post" action="/admin/don/<?= (int) $r['id'] ?>/trang-thai">
                 <?= Csrf::field() ?>
                 <input type="hidden" name="action" value="next"><input type="hidden" name="from" value="<?= h($r['status']) ?>"><input type="hidden" name="back" value="<?= h($back) ?>">
-                <button class="btn sm" style="min-width:140px" type="submit"<?= in_array($r['status'], ['pending', 'review'], true) ? ' onclick="return confirm(\'Xác nhận đã nhận đủ ' . num($r['total']) . 'đ cho đơn ' . h(Orders::displayCode($r['code'])) . '?\')"' : '' ?>><?= h(Admin::NEXT_LABEL[$r['status']]) ?></button>
+                <button class="btn sm" style="min-width:140px" type="submit"<?= in_array($r['status'], ['pending', 'review'], true) ? ' onclick="return confirm(\'Xác nhận đã nhận đủ ' . num($r['total']) . 'đ cho đơn ' . h(Orders::displayCode($r['code'])) . '?\')"' : '' ?>><?= h(Admin::nextLabel($r)) ?></button>
               </form>
             <?php endif; ?>
           </div>

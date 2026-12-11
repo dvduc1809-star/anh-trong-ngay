@@ -24,12 +24,14 @@ use App\View;
 final class Admin
 {
     public const TABS = [
-        'active' => ['label' => 'Đang xử lý', 'st' => ['pending', 'review', 'paid', 'printing', 'ready']],
+        'active' => ['label' => 'Đang xử lý', 'st' => ['pending', 'review', 'paid', 'printing', 'printed', 'ready', 'shipping']],
         'pending' => ['label' => 'Chờ tiền', 'st' => ['pending']],
         'review' => ['label' => 'Cần kiểm', 'st' => ['review']],
         'paid' => ['label' => 'Cần in', 'st' => ['paid']],
         'printing' => ['label' => 'Đang in', 'st' => ['printing']],
+        'printed' => ['label' => 'Cắt & đóng gói', 'st' => ['printed']],
         'ready' => ['label' => 'Sẵn sàng', 'st' => ['ready']],
+        'shipping' => ['label' => 'Đang giao', 'st' => ['shipping']],
         'done' => ['label' => 'Hoàn tất', 'st' => ['done']],
         'expired' => ['label' => 'Hết hạn', 'st' => ['expired']],
         'cancelled' => ['label' => 'Đã huỷ', 'st' => ['cancelled']],
@@ -37,15 +39,29 @@ final class Admin
 
     public const STATUS_LABEL = [
         'pending' => 'Chờ tiền', 'expired' => 'Hết hạn', 'review' => 'Cần kiểm', 'paid' => 'Cần in',
-        'printing' => 'Đang in', 'ready' => 'Sẵn sàng', 'done' => 'Hoàn tất', 'cancelled' => 'Đã huỷ', 'draft' => 'Nháp',
+        'printing' => 'Đang in', 'printed' => 'Cắt & đóng gói', 'ready' => 'Sẵn sàng', 'shipping' => 'Đang giao',
+        'done' => 'Hoàn tất', 'cancelled' => 'Đã huỷ', 'draft' => 'Nháp',
     ];
 
-    public const NEXT_LABEL = [
-        'pending' => 'Đã nhận tiền', 'expired' => 'Đã nhận tiền', 'review' => 'Xác nhận đủ tiền',
-        'paid' => 'Bắt đầu in', 'printing' => 'In xong', 'ready' => 'Khách đã nhận',
-    ];
+    /** Trạng thái đã trả tiền: có file in để tải. */
+    public const HAS_PRINT = ['review', 'paid', 'printing', 'printed', 'ready', 'shipping', 'done'];
 
-    private static function flash(?string $msg = null, string $kind = 'ok'): ?array
+    /** Chữ trên nút "việc tiếp theo". */
+    public static function nextLabel(array $o): string
+    {
+        return match ($o['status']) {
+            'pending', 'expired' => 'Đã nhận tiền',
+            'review' => 'Xác nhận đủ tiền',
+            'paid' => 'Bắt đầu in',
+            'printing' => 'In xong',
+            'printed' => 'Đã đóng gói',
+            'ready' => $o['method'] === 'ship' ? 'Bắt đầu giao' : 'Khách đã nhận',
+            'shipping' => 'Đã giao xong',
+            default => '',
+        };
+    }
+
+    public static function flash(?string $msg = null, string $kind = 'ok'): ?array
     {
         Session::start();
         if ($msg !== null) {
@@ -57,7 +73,7 @@ final class Admin
         return $f;
     }
 
-    private static function page(string $tpl, array $vars): never
+    public static function page(string $tpl, array $vars): never
     {
         I18n::use('vi');
         header('Cache-Control: no-store');
@@ -130,18 +146,25 @@ final class Admin
         $today = Clock::now()->format('Y-m-d');
         $stats = [
             'pending' => $counts['pending'] ?? 0,
-            'toPrint' => ($counts['paid'] ?? 0) + ($counts['printing'] ?? 0),
+            'toPrint' => ($counts['paid'] ?? 0) + ($counts['printing'] ?? 0) + ($counts['printed'] ?? 0),
             'review' => $counts['review'] ?? 0,
             'ready' => $counts['ready'] ?? 0,
             'revenue' => (int) Db::value(
-                "SELECT COALESCE(SUM(total),0) FROM orders WHERE paid_at >= ? AND paid_at < ? AND status IN ('paid','printing','ready','done')",
+                "SELECT COALESCE(SUM(total),0) FROM orders WHERE paid_at >= ? AND paid_at < ? AND status IN ('paid','printing','printed','ready','shipping','done')",
                 [$today . ' 00:00:00', Clock::now()->modify('+1 day')->format('Y-m-d') . ' 00:00:00']
             ),
-            'queue' => (int) Db::value("SELECT COALESCE(SUM(qty_total),0) FROM orders WHERE status IN ('paid','printing')"),
+            'queue' => (int) Db::value("SELECT COALESCE(SUM(sheets_est),0) FROM orders WHERE status IN ('paid','printing')"),
         ];
+        $summaries = [];
+        if ($rows) {
+            $ids = implode(',', array_map(fn ($r) => (int) $r['id'], $rows));
+            foreach (Db::all("SELECT order_id, size_name, SUM(qty) q, MAX(addons IS NOT NULL) a FROM order_items WHERE order_id IN ($ids) GROUP BY order_id, size_name ORDER BY order_id, MIN(sort)") as $x) {
+                $summaries[(int) $x['order_id']][] = $x['q'] . ' × ' . $x['size_name'] . ($x['a'] ? ' +' : '');
+            }
+        }
         self::page('admin/orders', [
             'title' => 'Đơn hàng', 'nav' => 'orders', 'rows' => $rows, 'tab' => $tab, 'q' => $q,
-            'tabCounts' => $tabCounts, 'stats' => $stats, 'unmatched' => Payments::unmatched(10), 'now' => Clock::now(),
+            'tabCounts' => $tabCounts, 'stats' => $stats, 'summaries' => $summaries, 'unmatched' => Payments::unmatched(10), 'now' => Clock::now(),
         ]);
     }
 
@@ -154,7 +177,8 @@ final class Admin
         }
         self::page('admin/order', [
             'title' => 'Đơn ' . Orders::displayCode($o['code']), 'nav' => 'orders', 'o' => $o,
-            'photos' => Orders::photos((int) $o['id']),
+            'items' => Orders::items((int) $o['id']),
+            'photosGone' => !Orders::photosKept($o),
             'events' => Orders::events((int) $o['id']),
             'payments' => Db::all('SELECT * FROM payments WHERE order_id = ? ORDER BY id', [$o['id']]),
         ]);
@@ -177,8 +201,8 @@ final class Admin
         }
         $action = (string) ($_POST['action'] ?? '');
         try {
-            if ($action === 'next' && isset(Orders::NEXT[$o['status']])) {
-                $to = Orders::NEXT[$o['status']];
+            $to = Orders::next($o);
+            if ($action === 'next' && $to !== null) {
                 $note = $to === 'paid' ? 'Admin xác nhận đã nhận tiền' : null;
                 Orders::transition((int) $id, $to, $user, $note, $to === 'paid' ? ['review_note' => null] : []);
                 self::flash('Đơn ' . Orders::displayCode($o['code']) . ': ' . self::STATUS_LABEL[$to]);
@@ -203,13 +227,13 @@ final class Admin
     {
         Auth::require();
         $o = Orders::find((int) $id);
-        if ($o === null || !in_array($o['status'], ['paid', 'printing', 'ready', 'done', 'review'], true)) {
+        if ($o === null || !in_array($o['status'], self::HAS_PRINT, true)) {
             throw new HttpException(404, 'not_found');
         }
         try {
             $pack = PrintPack::build($o, ($_GET['copies'] ?? '1') !== '0');
         } catch (HttpException $e) {
-            self::flash($e->errorCode === 'photos_deleted' ? 'Ảnh của đơn này đã được tự xoá (quá 7 ngày).' : 'Không tạo được file zip.', 'err');
+            self::flash($e->errorCode === 'photos_deleted' ? 'Ảnh của đơn này đã được tự xoá (quá ' . Orders::KEEP_DAYS . ' ngày).' : 'Không tạo được file zip.', 'err');
             Http::redirect('/admin/don/' . (int) $id);
         }
         header('Content-Type: application/zip');
@@ -238,10 +262,16 @@ final class Admin
 
     public static function settings(): never
     {
-        Auth::require();
+        Auth::requireOwner();
+        $spec = \App\Catalog::impositionSpec();
+        $perSheet = [];
+        foreach (\App\Catalog::sizes() as $sz) {
+            $perSheet[] = ['name' => $sz['name'], 'n' => \App\Imposition::perSheet((float) $sz['w_mm'], (float) $sz['h_mm'], $spec)];
+        }
         self::page('admin/settings', [
-            'title' => 'Bảng giá & cài đặt', 'nav' => 'settings', 's' => Settings::all(),
-            'sizes' => Settings::sizes(false), 'zones' => Settings::zones(false),
+            'title' => 'Cài đặt', 'nav' => 'settings', 's' => Settings::all(), 'zones' => Settings::zones(false),
+            'special' => Db::all('SELECT * FROM special_days WHERE day >= ? ORDER BY day', [Clock::now()->format('Y-m-d')]),
+            'perSheet' => $perSheet,
             'webhookUrl' => \App\Config::baseUrl() . '/api/webhook/sepay',
             'checks' => \App\SystemCheck::run(),
         ]);
@@ -249,9 +279,9 @@ final class Admin
 
     public static function saveSettings(): never
     {
-        $user = Auth::require();
-        Csrf::verify();
         $section = (string) ($_POST['section'] ?? '');
+        $user = $section === 'password' ? Auth::require() : Auth::requireOwner();
+        Csrf::verify();
         $errors = [];
         $str = fn (string $k, int $max = 200) => mb_substr(trim((string) ($_POST[$k] ?? '')), 0, $max);
         $money = function (string $raw) use (&$errors): ?int {
@@ -274,39 +304,6 @@ final class Admin
         switch ($section) {
             case 'status':
                 Settings::set('accepting', ($_POST['accepting'] ?? '') === '1' ? '1' : '0');
-                break;
-            case 'prices':
-                $updates = [];
-                foreach ((array) ($_POST['size'] ?? []) as $sid => $row) {
-                    $price = $money((string) ($row['price'] ?? ''));
-                    if ($price !== null) {
-                        $updates[(int) $sid] = [$price, !empty($row['enabled']) ? 1 : 0];
-                    }
-                }
-                $lam = $money((string) ($_POST['laminate_price'] ?? ''));
-                $newName = $str('new_name', 40);
-                $newW = (int) ($_POST['new_w'] ?? 0);
-                $newH = (int) ($_POST['new_h'] ?? 0);
-                $newPrice = trim((string) ($_POST['new_price'] ?? ''));
-                if ($newName !== '' || $newPrice !== '') {
-                    if ($newName === '' || $newW < 20 || $newH < 20 || max($newW, $newH) > 297 || min($newW, $newH) > 210) {
-                        $errors[] = 'Khổ mới: cần tên và kích thước (mm) không lớn hơn A4 (210×297).';
-                    }
-                    $np = $money($newPrice);
-                }
-                if (!$errors) {
-                    foreach ($updates as $sid => [$p, $en]) {
-                        Db::run('UPDATE sizes SET price = ?, enabled = ? WHERE id = ?', [$p, $en, $sid]);
-                    }
-                    Settings::set('laminate_price', (string) $lam);
-                    if ($newName !== '') {
-                        $sort = (int) Db::value('SELECT COALESCE(MAX(sort),0)+1 FROM sizes');
-                        Db::insert('sizes', ['name' => $newName, 'w_mm' => min($newW, $newH), 'h_mm' => max($newW, $newH), 'price' => $np ?? 0, 'enabled' => 1, 'sort' => $sort]);
-                    }
-                    if ((int) Db::value('SELECT COUNT(*) FROM sizes WHERE enabled = 1') === 0) {
-                        $errors[] = 'Cảnh báo: không còn khổ nào đang bật — khách sẽ không đặt được.';
-                    }
-                }
                 break;
             case 'zones':
                 $updates = [];
@@ -339,8 +336,16 @@ final class Admin
                 $open = $time('open_time', 'Giờ mở cửa');
                 $close = $time('close_time', 'Giờ đóng cửa');
                 $cut = $time('cutoff_time', 'Giờ chốt đơn');
-                $cap = (int) ($_POST['daily_cap'] ?? 0);
+                $cap = (int) ($_POST['daily_cap_sheets'] ?? 0);
                 $lead = (int) ($_POST['lead_minutes'] ?? 60);
+                $perSheet = (int) ($_POST['lead_per_sheet'] ?? 0);
+                $off = array_values(array_unique(array_filter(array_map('intval', (array) ($_POST['closed_weekdays'] ?? [])), fn ($d) => $d >= 0 && $d <= 6)));
+                if (count($off) === 7) {
+                    $errors[] = 'Không thể nghỉ cả 7 ngày trong tuần (muốn tạm nghỉ thì bấm "Tạm ngưng nhận đơn").';
+                }
+                if ($perSheet < 0 || $perSheet > 60) {
+                    $errors[] = 'Phút mỗi tờ phải từ 0 đến 60.';
+                }
                 $hold = (int) ($_POST['hold_minutes'] ?? 15);
                 $days = (int) ($_POST['days_ahead'] ?? 2);
                 if ($open && $close && $open >= $close) {
@@ -362,17 +367,70 @@ final class Admin
                     foreach (['open_time' => $open, 'close_time' => $close, 'cutoff_time' => $cut] as $k => $v) {
                         Settings::set($k, $v);
                     }
-                    Settings::set('daily_cap', (string) $cap);
+                    Settings::set('daily_cap_sheets', (string) $cap);
                     Settings::set('lead_minutes', (string) $lead);
+                    Settings::set('lead_per_sheet', (string) $perSheet);
+                    Settings::set('closed_weekdays', implode(',', $off));
                     Settings::set('hold_minutes', (string) $hold);
                     Settings::set('days_ahead', (string) $days);
                 }
                 break;
+            case 'special':
+                foreach ((array) ($_POST['delete'] ?? []) as $d) {
+                    if (preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) $d)) {
+                        Db::run('DELETE FROM special_days WHERE day = ?', [$d]);
+                    }
+                }
+                $day = trim((string) ($_POST['day'] ?? ''));
+                if ($day !== '') {
+                    $dt = \DateTimeImmutable::createFromFormat('!Y-m-d', $day);
+                    if (!$dt || $dt->format('Y-m-d') !== $day) {
+                        $errors[] = 'Ngày không hợp lệ.';
+                        break;
+                    }
+                    $closed = ($_POST['closed'] ?? '') === '1';
+                    $times = [];
+                    foreach (['sp_open' => 'Giờ mở', 'sp_close' => 'Giờ đóng', 'sp_cutoff' => 'Giờ chốt'] as $k => $label) {
+                        $v = trim((string) ($_POST[$k] ?? ''));
+                        $times[$k] = $v === '' || $closed ? null : $time($k, $label);
+                    }
+                    if (!$closed && $times['sp_open'] === null && $times['sp_close'] === null && $times['sp_cutoff'] === null && !$errors) {
+                        $errors[] = 'Chọn "Nghỉ cả ngày" hoặc nhập giờ khác thường cho ngày này.';
+                    }
+                    if (!$errors) {
+                        Db::run(
+                            'INSERT INTO special_days (day, closed, open_time, close_time, cutoff_time, note) VALUES (?, ?, ?, ?, ?, ?)
+                             ON DUPLICATE KEY UPDATE closed = VALUES(closed), open_time = VALUES(open_time), close_time = VALUES(close_time),
+                               cutoff_time = VALUES(cutoff_time), note = VALUES(note)',
+                            [$day, $closed ? 1 : 0, $times['sp_open'], $times['sp_close'], $times['sp_cutoff'], $str('note', 200) ?: null]
+                        );
+                    }
+                }
+                break;
+            case 'imposition':
+                $vals = [];
+                foreach (['imp_margin' => 'Lề', 'imp_label' => 'Dải nhãn', 'imp_gutter' => 'Khe cắt', 'imp_bleed' => 'Phần tràn'] as $k => $label) {
+                    $v = str_replace(',', '.', trim((string) ($_POST[$k] ?? '')));
+                    if (!is_numeric($v) || (float) $v < 0 || (float) $v > 20) {
+                        $errors[] = $label . ' phải là số từ 0 đến 20 (mm).';
+                        continue;
+                    }
+                    $vals[$k] = rtrim(rtrim(number_format((float) $v, 1, '.', ''), '0'), '.');
+                }
+                if (!$errors && (float) $vals['imp_bleed'] * 2 > (float) $vals['imp_gutter']) {
+                    $errors[] = 'Phần tràn không được lớn hơn nửa khe cắt (ảnh hai tấm cạnh nhau sẽ đè lên nhau).';
+                }
+                if (!$errors) {
+                    foreach ($vals as $k => $v) {
+                        Settings::set($k, $v);
+                    }
+                }
+                break;
             case 'shop':
-                foreach (['shop_name' => 80, 'shop_address' => 200, 'shop_phone' => 20, 'shop_zalo' => 20, 'map_url' => 300] as $k => $max) {
+                foreach (['shop_name' => 80, 'shop_address' => 200, 'shop_phone' => 20, 'shop_zalo' => 20, 'map_url' => 300, 'review_url' => 300] as $k => $max) {
                     $v = $str($k, $max);
-                    if ($k === 'map_url' && $v !== '' && !preg_match('#^https://#', $v)) {
-                        $errors[] = 'Link bản đồ phải bắt đầu bằng https://';
+                    if (in_array($k, ['map_url', 'review_url'], true) && $v !== '' && !preg_match('#^https://#', $v)) {
+                        $errors[] = ($k === 'map_url' ? 'Link bản đồ' : 'Link đánh giá') . ' phải bắt đầu bằng https://';
                         continue;
                     }
                     if ($k === 'shop_name' && $v === '') {
@@ -463,7 +521,7 @@ final class Admin
 
     public static function telegramTest(): never
     {
-        Auth::require();
+        Auth::requireOwner();
         Csrf::verify();
         $ok = Telegram::send('Thử kết nối từ trang quản lý ' . Settings::get('shop_name') . ' — ' . Clock::now()->format('H:i d/m'));
         self::flash($ok ? 'Đã gửi tin thử qua Telegram.' : 'Không gửi được. Kiểm tra bot token và chat ID.', $ok ? 'ok' : 'err');
