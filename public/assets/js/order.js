@@ -511,7 +511,7 @@ function start() {
     quoteTimer = setTimeout(refreshQuote, now ? 0 : 300);
   }
   function refreshQuote() {
-    if (!S.draft || S.step !== 2) return Promise.resolve();
+    if (!S.draft || S.step !== 2 || S.busy) return Promise.resolve();
     const v = S.qv;
     return api('POST', '/api/drafts/' + S.draft.track + '/quote', { lines: submitLines(), coupon: S.coupon, method: S.method, zone_id: S.zoneId }).then((j) => {
       if (v !== S.qv) return;
@@ -612,6 +612,7 @@ function start() {
   }
   function submit() {
     if (S.busy || !validate()) return;
+    clearTimeout(quoteTimer);
     S.busy = true; renderBar();
     $('nextLabel').textContent = T('sending');
     const body = {

@@ -102,7 +102,8 @@ final class Api
         RateLimit::guard('quote:' . Http::ip(), 600, 600);
         $o = self::draft($track);
         if ($o['status'] !== 'draft') {
-            throw new HttpException(409, 'already_submitted');
+            // Báo giá đang bay khi khách vừa chốt đơn: trả 200 để trình duyệt không ghi lỗi
+            Http::json(['ok' => false, 'error' => 'already_submitted', 'track' => $track]);
         }
         $in = Http::jsonBody();
         $code = \App\Coupons::normalize((string) ($in['coupon'] ?? ''));
