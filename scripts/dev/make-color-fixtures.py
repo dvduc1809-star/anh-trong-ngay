@@ -99,7 +99,7 @@ expected = [list(conv.getpixel((i * 200 + 100, 100))) for i in range(4)]
 a = Image.open('/tmp/astronaut.png').convert('RGB')
 a.save(ROOT / 'tests/fixtures/faces/astronaut.jpg', quality=88)
 wide = Image.new('RGB', (1800, 700), (96, 120, 148))
-wide.paste(a.resize((600, 600)), (40, 50))
+wide.paste(a.crop((120, 0, 400, 280)).resize((600, 600)), (40, 50))  # cận mặt: khuôn mặt chiếm ~1/3 chiều ngang ảnh nhỏ
 wide.save(ROOT / 'tests/fixtures/faces/wide-left.jpg', quality=85)
 
 from fontTools import subset
