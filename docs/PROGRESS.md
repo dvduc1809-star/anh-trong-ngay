@@ -36,7 +36,8 @@ Mỗi phiên chat làm một giai đoạn (xem mục 5 của chỉ dẫn project
 - `php scripts/check-i18n.php`: OK, 2 ngôn ngữ × 249 khoá.
 - `npx playwright test`: **89 đạt**, 21 bỏ qua (chụp màn hình; test chạy một lần) ở 5 cỡ màn hình — gồm `e2e/order-model.spec.js` (SPEC 19.2: đơn 3 khổ JPEG/PNG/HEIC + mã giảm giá + VietQR + webhook ở 375 px) và `e2e/unit.spec.js` (JS khớp PHP qua ca mẫu chung).
 - PHPStan 2.1.17 tại chỗ (tải phar): mã mới không lỗi.
-- CI: xem PR giai đoạn 2.
+- CI GitHub Actions (PR #2, commit db23928): **xanh toàn bộ** — PHP 8.1/8.4/8.5 + MariaDB/MySQL, PHPStan, khoá dịch, audit, Playwright 5 cỡ màn hình, gói phát hành.
+- **PR #2 chưa merge**: lệnh merge tự động bị chặn bởi bước kiểm tra an toàn của phiên làm việc. Chủ dự án merge tay (Squash and merge) trên GitHub. Phiên sau: nếu `main` chưa có giai đoạn 2 thì tạo nhánh giai đoạn 3 từ `feat/stage-2-order-model` và mở PR vào nhánh đó.
 - Đã commit `composer.lock` (PHPStan 2.4.0) — việc dở của giai đoạn 1 xong.
 
 ### Lưu ý cho phiên sau
