@@ -1,5 +1,5 @@
 <?php
-// Chạy mỗi 5 phút qua cron của hosting:  php /đường/dẫn/cron/cron.php
+// Chạy mỗi phút (tối thiểu 5 phút) qua cron của hosting:  php /đường/dẫn/cron/cron.php
 declare(strict_types=1);
 if (PHP_SAPI !== 'cli') {
     http_response_code(404);
@@ -18,10 +18,13 @@ if (App\Migrator::isBehind()) {
     echo "CSDL đang chờ cập nhật — bỏ qua lượt này.\n";
     exit(0);
 }
+$started = microtime(true);
 $queued = App\Payments::processQueue();
 $expired = Orders::expireStale();
 $clean = Orders::cleanup();
 RateLimit::purge();
+// Hàng đợi việc nền (tạo file in…): làm tới ~50 giây mỗi lượt cho kịp cron 1 phút; việc lớn làm tiếp ở lượt sau.
+$jobs = App\Jobs::run($started + (float) (getenv('INANH_JOB_SECONDS') ?: 50));
 
 // Sao lưu mỗi ngày một lần (lần chạy đầu tiên sau 02:00)
 $marker = App\Config::storage('backups') . '/.last';
@@ -32,4 +35,5 @@ if ((int) Clock::now()->format('H') >= 2 && (!is_file($marker) || trim((string) 
     echo 'backup ' . basename($path) . "\n";
 }
 file_put_contents(App\Config::storage('logs') . '/cron.last', Clock::sql());
-echo sprintf("webhooks_from_queue=%d expired=%d drafts_removed=%d photo_sets_removed=%d\n", $queued, $expired, $clean['drafts'], $clean['photos']);
+echo sprintf("webhooks_from_queue=%d expired=%d drafts_removed=%d photo_sets_removed=%d jobs_done=%d jobs_partial=%d jobs_failed=%d%s\n",
+    $queued, $expired, $clean['drafts'], $clean['photos'], $jobs['done'], $jobs['partial'], $jobs['failed'], $jobs['skipped'] ? ' (hàng đợi đang chạy ở lượt khác)' : '');

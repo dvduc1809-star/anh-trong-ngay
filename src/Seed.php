@@ -28,6 +28,9 @@ final class Seed
         self::laminateAddon($pdo);
         self::tiers($pdo);
         self::settings($pdo);
+        if (Schema::hasTable($pdo, 'printers')) {
+            self::printer($pdo);
+        }
     }
 
     public static function productTypes(PDO $pdo): void
@@ -80,6 +83,27 @@ final class Seed
             }
         }
         $pdo->exec("INSERT IGNORE INTO settings (k, v) VALUES ('tiers_seeded', '1')");
+    }
+
+    /**
+     * Máy in mặc định (SPEC 8.1) khi chưa có máy nào: lấy thông số ghép khổ từ cài đặt imp_*_mm của giai đoạn 2.
+     * Không lề bật sẵn (Epson L8050 in không lề được).
+     */
+    public static function printer(PDO $pdo): void
+    {
+        if ((int) $pdo->query('SELECT COUNT(*) FROM printers')->fetchColumn() > 0) {
+            return;
+        }
+        $get = function (string $k, float $def) use ($pdo): float {
+            $st = $pdo->prepare('SELECT v FROM settings WHERE k = ?');
+            $st->execute([$k]);
+            $v = $st->fetchColumn();
+            return is_numeric($v) ? (float) $v : $def;
+        };
+        $now = date('Y-m-d H:i:s');
+        $pdo->prepare('INSERT INTO printers (name, is_default, margin_mm, label_mm, gap_mm, bleed_mm, borderless, created_at, updated_at)
+                       VALUES (?, 1, ?, ?, ?, ?, 1, ?, ?)')
+            ->execute(['Epson L8050', $get('imp_margin_mm', 3), $get('imp_label_mm', 5), $get('imp_gap_mm', 2), $get('imp_bleed_mm', 1), $now, $now]);
     }
 
     public static function round500(float $v): int

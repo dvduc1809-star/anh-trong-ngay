@@ -240,6 +240,7 @@ return [
     'js.edit_lines' => 'Edit sizes for this photo',
     'js.items_line' => '{n} PRINTS',
     'js.lines_title' => 'Sizes for this photo',
+    'js.a4_shrink' => 'Full-page A4 prints are slightly reduced, with a white border of about 3 mm around the photo.',
     'js.low_res_long' => 'This photo is small for this size and may print blurry. A smaller size is recommended.',
     'js.no_prints' => 'NO PRINTS YET',
     'js.per_print' => 'print',

@@ -20,6 +20,7 @@
       <div class="panel">
         <p class="label" id="applyTo" style="margin:0 0 10px"><?= h(t('js.apply_all')) ?></p>
         <div class="sizes" id="sizes" role="group" aria-label="<?= h(t('js.size_title')) ?>"></div>
+        <p class="notice info" id="shrinkNote" style="margin:10px 0 0" hidden><?= h(t('js.a4_shrink')) ?></p>
         <div class="seg" role="group">
           <button type="button" id="modeFill" aria-pressed="true"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="1" width="12" height="14" rx="1" fill="currentColor"/></svg><?= h(t('js.fill')) ?></button>
           <button type="button" id="modeFit" aria-pressed="false"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><rect x="2" y="1" width="12" height="14" rx="1" stroke="currentColor" stroke-width="1.3"/><rect x="4" y="5" width="8" height="6" fill="currentColor"/></svg><?= h(t('js.fit')) ?></button>

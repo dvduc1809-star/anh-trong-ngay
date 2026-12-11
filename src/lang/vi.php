@@ -240,6 +240,7 @@ return [
     'js.edit_lines' => 'Sửa các khổ của ảnh',
     'js.items_line' => '{n} TẤM',
     'js.lines_title' => 'In ảnh này những khổ nào',
+    'js.a4_shrink' => 'Khổ A4 nguyên tờ được in thu nhỏ một chút, có viền trắng khoảng 3 mm quanh ảnh.',
     'js.low_res_long' => 'Ảnh này nhỏ so với khổ in, bản in có thể bị mờ. Nên chọn khổ nhỏ hơn.',
     'js.no_prints' => 'CHƯA CÓ TẤM NÀO',
     'js.per_print' => 'tấm',

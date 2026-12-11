@@ -102,6 +102,11 @@ function fresh_db(): void
     App\Catalog::flush();
     App\Telegram::$sent = [];
     App\Clock::fix(new DateTimeImmutable('2026-12-10 10:00:00'));
+    // Mã số đơn bắt đầu lại từ 1 sau mỗi lần xoá bảng: xoá file in cũ để test sau không dùng nhầm tệp của test trước
+    foreach (glob(App\Config::storage('print') . '/*', GLOB_ONLYDIR) ?: [] as $d) {
+        App\Orders::removePrintDir((int) basename($d));
+    }
+    App\Jobs::$handlers = [];
 }
 
 /** Tạo ảnh JPEG để test. */

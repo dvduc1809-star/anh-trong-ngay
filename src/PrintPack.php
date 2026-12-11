@@ -60,6 +60,7 @@ final class PrintPack
                 $addons ? ' · ' . mb_strtoupper(implode(', ', $addons)) : '', $p['orig_name'], $it['low_res'] ? '  (ẢNH NHỎ, CÓ THỂ MỜ)' : ''
             );
         }
+        $lines = array_merge($lines, self::sheetLines($order));
         $summary = implode("\r\n", array_merge([
             'Đơn ' . Orders::displayCode($code),
             'Khách: ' . $order['name'] . ' · ' . $order['phone'],
@@ -72,6 +73,41 @@ final class PrintPack
         $zip->addFromString('PHIEU-IN.txt', "\xEF\xBB\xBF" . $summary);
         $zip->close();
         return ['path' => $tmp, 'name' => $code . (count($sizes) === 1 ? '_' . $sizes[0] : '') . '.zip', 'files' => $files];
+    }
+
+    /**
+     * Danh sách tờ ghép A4 cho PHIEU-IN.txt (SPEC 8.4): số tờ theo chất liệu và nội dung từng tờ.
+     * @return list<string>
+     */
+    public static function sheetLines(array $order): array
+    {
+        $sheets = PrintFiles::plan($order);
+        if (!$sheets) {
+            return [];
+        }
+        $media = PrintFiles::mediaNames();
+        $items = [];
+        foreach (Orders::items((int) $order['id']) as $it) {
+            $items[(int) $it['id']] = $it;
+        }
+        $orig = array_values(array_filter($sheets, fn ($s) => $s['kind'] === 'order'));
+        $byMedia = [];
+        foreach ($orig as $s) {
+            $byMedia[$media[(int) $s['media_id']] ?? '?'] = ($byMedia[$media[(int) $s['media_id']] ?? '?'] ?? 0) + 1;
+        }
+        $out = ['', 'TỜ GHÉP A4 (file PDF): ' . count($orig) . ' tờ — ' . implode(', ', array_map(fn ($k, $v) => "$k: $v", array_keys($byMedia), $byMedia))];
+        foreach ($sheets as $s) {
+            $by = [];
+            foreach ($s['items'] as $p) {
+                $name = (string) ($items[(int) $p['item']]['size_name'] ?? '?');
+                $by[$name] = ($by[$name] ?? 0) + 1;
+            }
+            $out[] = sprintf('  %s · %s · %s · %s%s',
+                $s['kind'] === 'reprint' ? 'In lại #' . $s['seq'] : 'Tờ ' . $s['seq'] . '/' . count($orig),
+                $media[(int) $s['media_id']] ?? '?', implode(', ', array_map(fn ($k, $v) => $v . "×" . $k, array_keys($by), $by)),
+                PrintFiles::STATUS_LABEL[$s['status']] ?? $s['status'], $s['reason'] ? ' — lý do: ' . $s['reason'] : '');
+        }
+        return $out;
     }
 
     public static function slug(string $s): string

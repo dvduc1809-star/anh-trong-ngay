@@ -184,6 +184,9 @@ final class Admin
             'sizes' => \App\Catalog::sizes(null, false),
             'addons' => \App\Catalog::addons(),
             'isOwner' => Auth::role() === 'owner',
+            'sheets' => \App\PrintFiles::sheets((int) $o['id']),
+            'mediaNames' => \App\PrintFiles::mediaNames(),
+            'printJob' => \App\Jobs::pending('print_file', (int) $o['id']),
         ]);
     }
 

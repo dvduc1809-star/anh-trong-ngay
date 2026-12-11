@@ -410,3 +410,20 @@ select.input{appearance:auto}
 .items .t b{font:600 14px var(--f-m)}
 .items .t small{font-size:12px;color:var(--muted)}
 .items .mono{font-size:13px}
+/* Tờ in A4 (giai đoạn 3) */
+.pill.s-queued{color:var(--warn);background:var(--warn-soft)}
+.pill.s-printing{color:var(--accent);background:var(--accent-soft)}
+.pill.s-printed{color:var(--ok);background:var(--ok-soft)}
+.pill.s-failed{color:var(--danger);background:var(--danger-soft)}
+.sheet-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:16px}
+.sheet-card{display:grid;gap:8px;align-content:start;border:1px solid var(--rule);border-radius:12px;padding:12px;font:400 12.5px var(--f-m);color:var(--muted);min-width:0}
+.sheet-card b{color:var(--ink)}
+.sheet-card img{width:100%;height:auto;aspect-ratio:210/297;border:1px solid var(--rule);border-radius:4px;background:var(--paper-2);display:block}
+.sheet-card .row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.sheet-card form{margin:0;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.sheet-card select.input,.sheet-card input.input{min-height:44px;font-size:14px;width:auto;flex:1 1 120px;min-width:0}
+.sheet-card details summary{cursor:pointer;color:var(--ink);min-height:44px;display:flex;align-items:center}
+.sheet-card .why{color:var(--warn);overflow-wrap:anywhere}
+.pr-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:16px}
+.pr-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px}
+.pr-form .field .input{min-height:44px}
