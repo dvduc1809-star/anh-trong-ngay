@@ -58,6 +58,8 @@ jobs:
           tools: none
       - name: Thông tin PHP
         run: php -v && php -m | tr '\n' ' '
+      - name: Công cụ kiểm PDF (pdfinfo, pdftoppm, qpdf) cho test file in
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends poppler-utils qpdf
       - name: Cấu hình test
         run: cp tests/config.test.example.php config.test.php
       - name: Test PHP

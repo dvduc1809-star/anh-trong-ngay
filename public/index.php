@@ -16,6 +16,7 @@ require $appRoot . '/src/bootstrap.php';
 
 use App\Controllers\Admin;
 use App\Controllers\AdminCatalog;
+use App\Controllers\AdminPrint;
 use App\Controllers\Api;
 use App\Controllers\Site;
 use App\Http;
@@ -53,6 +54,16 @@ $routes = [
     ['GET', '#^/admin/don/(\d+)/zip$#', [Admin::class, 'zip']],
     ['POST', '#^/admin/don/(\d+)/sua$#', [Admin::class, 'editOrder']],
     ['POST', '#^/admin/don/(\d+)/hoan-tien$#', [Admin::class, 'refund']],
+    ['GET', '#^/admin/don/(\d+)/file-in\.pdf$#', [AdminPrint::class, 'orderPdf']],
+    ['POST', '#^/admin/don/(\d+)/file-in$#', [AdminPrint::class, 'buildOrder']],
+    ['POST', '#^/admin/don/(\d+)/in-lai$#', [AdminPrint::class, 'reprintItem']],
+    ['GET', '#^/admin/to/(\d+)\.pdf$#', [AdminPrint::class, 'sheetPdf']],
+    ['GET', '#^/admin/to/(\d+)\.png$#', [AdminPrint::class, 'sheetPreview']],
+    ['POST', '#^/admin/to/(\d+)$#', [AdminPrint::class, 'sheetAction']],
+    ['GET', '#^/admin/may-in$#', [AdminPrint::class, 'printers']],
+    ['POST', '#^/admin/may-in$#', [AdminPrint::class, 'savePrinter']],
+    ['GET', '#^/admin/may-in/(\d+)/canh-chinh\.pdf$#', [AdminPrint::class, 'calibrationPdf']],
+    ['POST', '#^/admin/may-in/(\d+)/canh-chinh$#', [AdminPrint::class, 'saveCalibration']],
     ['GET', '#^/admin/san-pham$#', [AdminCatalog::class, 'catalog']],
     ['POST', '#^/admin/san-pham$#', [AdminCatalog::class, 'saveCatalog']],
     ['GET', '#^/admin/khuyen-mai$#', [AdminCatalog::class, 'coupons']],

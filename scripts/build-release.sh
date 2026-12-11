@@ -17,7 +17,7 @@ if [ -f composer.lock ]; then
   COMPOSER_VENDOR_DIR="$VENDOR_DIR/vendor" composer install --no-dev --no-interaction --no-progress --optimize-autoloader
 fi
 
-INCLUDE=(public src views database cron config.example.php README.md VERSION CHANGELOG.md)
+INCLUDE=(public src views database cron resources config.example.php README.md VERSION CHANGELOG.md)
 for p in "${INCLUDE[@]}"; do
   if [ -e "$p" ]; then cp -R "$p" "$STAGE/"; fi
 done

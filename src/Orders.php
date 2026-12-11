@@ -380,6 +380,7 @@ final class Orders
                 throw new HttpException(409, 'not_editable');
             }
             self::writeItems((int) $o['id'], $cart['items'], $p['lines']);
+            PrintFiles::invalidate((int) $o['id'], $actor, 'đơn được sửa');
             Db::run(
                 'UPDATE orders SET qty_total = ?, sheets = ?, summary = ?, subtotal = ?, discount = ?, ship_fee = ?, ship_discount = ?, total = ?, updated_at = ? WHERE id = ?',
                 [$p['qty'], min(65535, $quote['sheets']), Cart::summary($cart['items']), $p['subtotal'], $p['discount'], $p['ship_fee'], $p['ship_discount'], $p['total'], Clock::sql(), $o['id']]
@@ -393,6 +394,9 @@ final class Orders
                 Db::run('UPDATE orders SET review_note = ? WHERE id = ?', [mb_substr($note, 0, 300), $o['id']]);
             }
             self::event((int) $o['id'], $after['status'], $after['status'], $actor, $note);
+            if ($after['status'] === 'paid') {
+                PrintFiles::enqueue((int) $o['id']);
+            }
             return ['order' => self::find((int) $o['id']), 'errors' => []];
         });
     }
@@ -454,6 +458,9 @@ final class Orders
             Db::run("UPDATE orders SET $cols WHERE id = :id", $set + ['id' => $orderId]);
             Coupons::onOrderStatus($orderId, $to);
             self::event($orderId, $o['status'], $to, $actor, $note);
+            if ($to === 'paid') {
+                PrintFiles::enqueue($orderId); // SPEC 8.4: đơn đã trả tiền → tự tạo file in qua hàng đợi
+            }
             return self::find($orderId);
         });
     }
@@ -571,6 +578,8 @@ final class Orders
             }
             Db::run("UPDATE order_photos SET file = '' WHERE order_id = ?", [$o['id']]);
             self::removePrintDir((int) $o['id']);
+            Db::run("UPDATE orders SET print_state = 'deleted' WHERE id = ? AND print_state <> ''", [$o['id']]);
+            Jobs::cancel('print_file', (int) $o['id']);
         }
         return ['drafts' => count($drafts), 'photos' => count($old)];
     }

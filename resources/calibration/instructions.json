@@ -1,0 +1,53 @@
+{
+  "_note": "Hướng dẫn in trên trang canh chỉnh (SPEC 8.4). Sửa xong chạy: python3 scripts/render-calibration-text.py",
+  "vi": {
+    "title": "Tiếng Việt",
+    "lines": [
+      "1. In trang này ở chế độ thường (có lề), tỉ lệ 100% (kích thước thật), trên giấy ảnh A4.",
+      "2. Đo chiều dài thước ngang A và thước dọc B, từ vạch 0 tới vạch 100.",
+      "3. Đo C: từ mép TRÁI tờ giấy tới tâm dấu chữ thập góc trên-trái. Đo D: từ mép TRÊN tờ giấy tới tâm dấu đó.",
+      "4. Vào Quản lý › Máy in › Canh chỉnh, nhập A, B, C, D (mm, chính xác tới 0,5 mm) rồi bấm Lưu.",
+      "Máy in đúng chuẩn: A = B = 100, C = D = 15."
+    ]
+  },
+  "en": {
+    "title": "English",
+    "lines": [
+      "1. Print this page in normal mode (with margins) at 100% scale (actual size) on A4 photo paper.",
+      "2. Measure the length of the horizontal ruler A and the vertical ruler B, from mark 0 to mark 100.",
+      "3. Measure C: from the LEFT paper edge to the centre of the top-left cross. D: from the TOP paper edge to the same centre.",
+      "4. Go to Admin › Printers › Calibrate, enter A, B, C, D (mm, to the nearest 0.5 mm) and press Save.",
+      "A perfect printer gives A = B = 100, C = D = 15."
+    ]
+  },
+  "zh": {
+    "title": "中文",
+    "lines": [
+      "1. 用普通模式（有边距）、100% 比例（实际尺寸）在 A4 相纸上打印本页。",
+      "2. 测量横尺 A 和竖尺 B 的长度（从刻度 0 到刻度 100）。",
+      "3. 测量 C：纸张左边缘到左上角十字中心的距离；D：纸张上边缘到该十字中心的距离。",
+      "4. 进入 管理 › 打印机 › 校准，输入 A、B、C、D（毫米，精确到 0.5 毫米），然后点击保存。",
+      "标准打印机：A = B = 100，C = D = 15。"
+    ]
+  },
+  "ru": {
+    "title": "Русский",
+    "lines": [
+      "1. Напечатайте эту страницу в обычном режиме (с полями), масштаб 100% (реальный размер), на фотобумаге A4.",
+      "2. Измерьте длину горизонтальной линейки A и вертикальной линейки B — от отметки 0 до отметки 100.",
+      "3. Измерьте C: от ЛЕВОГО края листа до центра верхнего левого крестика; D: от ВЕРХНЕГО края листа до того же центра.",
+      "4. Откройте Управление › Принтеры › Калибровка, введите A, B, C, D (мм, с точностью 0,5 мм) и нажмите «Сохранить».",
+      "Идеальный принтер: A = B = 100, C = D = 15."
+    ]
+  },
+  "ko": {
+    "title": "한국어",
+    "lines": [
+      "1. 이 페이지를 일반 모드(여백 있음), 100% 배율(실제 크기)로 A4 인화지에 인쇄하세요.",
+      "2. 가로 자 A와 세로 자 B의 길이를 눈금 0부터 100까지 재세요.",
+      "3. C: 용지 왼쪽 가장자리에서 왼쪽 위 십자 표시 중심까지, D: 용지 위쪽 가장자리에서 같은 중심까지 재세요.",
+      "4. 관리 › 프린터 › 보정에서 A, B, C, D(mm, 0.5mm 단위)를 입력하고 저장을 누르세요.",
+      "정상 프린터: A = B = 100, C = D = 15."
+    ]
+  }
+}

@@ -335,6 +335,8 @@ function start() {
     }).join('');
     const n = S.selecting ? S.selected.size : 0;
     $('applyTo').textContent = n ? T('apply_selected', { n }) : T('apply_all');
+    // khổ không vừa vùng in khi tiệm tắt in không lề: in thu nhỏ có lề trắng (SPEC 8.2) — báo trước khi đặt
+    $('shrinkNote').hidden = !S.photos.some((p) => p.lines.some((l) => SIZE[l.sizeId] && SIZE[l.sizeId].shrink)) && !(SIZE[S.def.sizeId] && SIZE[S.def.sizeId].shrink && sizePressed(S.def.sizeId));
   }
   function renderMode() {
     const fill = fitPressed('fill'), fit = fitPressed('fit');
@@ -720,7 +722,8 @@ function start() {
           '<div class="seg" role="group"><button type="button" data-f="fill" aria-pressed="' + (l.fit === 'fill') + '">' + esc(T('fill')) + '</button><button type="button" data-f="fit" aria-pressed="' + (l.fit === 'fit') + '">' + esc(T('fit')) + '</button></div>' +
           B.addons.filter((a) => applies(a.id, l.sizeId)).map((a) => '<label class="check"><input type="checkbox" data-f="addon" value="' + a.id + '"' + (l.addons.indexOf(a.id) !== -1 ? ' checked' : '') + '> ' + esc(a.name) + ' <small class="mono">+' + num(a.price) + '</small></label>').join('') +
           (l.fit === 'fill' ? '<button type="button" class="btn ghost sm" data-f="crop">' + esc(T('crop_title')) + '</button>' : '') +
-          (low ? '<p class="notice" style="margin:0">' + esc(T('low_res_long')) + '</p>' : '') + '</div>';
+          (low ? '<p class="notice" style="margin:0">' + esc(T('low_res_long')) + '</p>' : '') +
+          (SIZE[l.sizeId].shrink ? '<p class="notice info" style="margin:0">' + esc(T('a4_shrink')) + '</p>' : '') + '</div>';
       }).join('');
     }
     draw();

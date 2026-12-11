@@ -6,8 +6,8 @@ Mỗi phiên chat làm một giai đoạn (xem mục 5 của chỉ dẫn project
 | --- | --- | --- |
 | 1 | Nền tảng: import v1, môi trường, test v1 xanh, CI, migration, CLAUDE.md, V1-AUDIT | **Xong** (11/12/2026) |
 | 2 | Mô hình đơn mới: danh mục, khổ, chất liệu, tuỳ chọn, đơn nhiều dòng, giá bậc, mã giảm giá, công suất theo tờ | **Xong** (11/12/2026) |
-| 3 | Ghép khổ A4, PDF in, vạch cắt, trang canh chỉnh | Chưa làm — **làm tiếp theo** (thuật toán ghép đã có từ GĐ 2) |
-| 4 | Chất lượng ảnh: màu, cắt thông minh, chỉnh ảnh, xem trước bản in | Chưa làm |
+| 3 | Ghép khổ A4, PDF in, vạch cắt, trang canh chỉnh | **Xong** (11/12/2026) — PR #3 vào nhánh giai đoạn 2 (xem lưu ý) |
+| 4 | Chất lượng ảnh: màu, cắt thông minh, chỉnh ảnh, xem trước bản in | Chưa làm — **làm tiếp theo** |
 | 5 | 5 ngôn ngữ, font, khách nước ngoài, trả tiền mặt | Chưa làm |
 | 6 | Ảnh thẻ | Chưa làm |
 | 7 | Polaroid, collage, sticker | Chưa làm |
@@ -18,6 +18,33 @@ Mỗi phiên chat làm một giai đoạn (xem mục 5 của chỉ dẫn project
 | 12 | Vận hành: gói phát hành, cài/cập nhật AZDIGI, cron, sao lưu mã hoá, RUNBOOK | Chưa làm |
 | 13 | QA độc lập (không sửa code) | Chưa làm |
 | 14 | Sửa lỗi theo QA, hoàn thiện HANDOFF/ADMIN-GUIDE, báo cáo cuối | Chưa làm |
+
+---
+
+## Giai đoạn 3 · Ghép khổ A4, file in, vạch cắt, canh chỉnh (xong)
+
+### Đã làm (SPEC 8, phần tờ in của 13.2)
+- Migration 0007 (bảng `printers`, `print_sheets`, `jobs`), 0008 (cột `orders.print_state/print_error/print_built_at`, máy in mặc định từ `imp_*_mm`). Đúng trên dữ liệu mẫu v1, chạy lại được.
+- `SheetLayout` (hàm thuần): toạ độ tờ, phần tràn từng cạnh, vạch cắt không đè ảnh và thẳng hàng mọi đường cắt, làn vạch cắt trong dải nhãn, chữ dải nhãn, A4 không lề / thu nhỏ.
+- `Pdf`: bộ ghi PDF tự viết (JPEG nhúng nguyên byte, nét vector, Helvetica). `Images::renderPiece` + `bleedSource`: ảnh từng tấm 300 DPI đúng hướng ô, có phần tràn.
+- `PrintFiles`: lập tờ, dựng ảnh, PDF cả đơn / từng tờ, ảnh xem trước, sửa đơn thì ghép lại, in lại tờ / in lại một số tấm của dòng (bắt buộc lý do, ghi lịch sử), trạng thái tờ. `Jobs`: hàng đợi chung cho cron (khoá, thuê có hạn, làm dở lượt sau, thử lại giãn cách). Cron chạy hàng đợi ~50 giây/lượt.
+- `Printers`, `Calibration`: trang Máy in (chủ tiệm) — thông số, số tấm/tờ từng khổ, trang canh chỉnh PDF (thước 100 mm, chữ thập 4 góc, hướng dẫn 5 ngôn ngữ dựng sẵn ở `resources/calibration/`), nhập số đo → hệ số co giãn và lệch X/Y.
+- Chi tiết đơn: khu "Tờ in A4". Trang đặt in báo khách khi khổ A4 sẽ in thu nhỏ (tắt không lề). PHIEU-IN.txt có danh sách tờ.
+- Tài liệu: `docs/IMPOSITION.md` (hình sinh từ test), DECISIONS D-022…D-030, CHANGELOG, HANDOFF, CLAUDE.md. CI cài `poppler-utils qpdf` để kiểm PDF; gói phát hành có `resources/`.
+
+### Kết quả test (sandbox, PHP 8.3 + MariaDB 10.11 + Imagick)
+- `php tests/run.php`: **192 test đạt, 0 lỗi** (50.955 phép kiểm) — mới: SheetLayoutTest, PrintMathTest, PrintFilesTest, GoldenTest (ảnh mẫu vàng + PDF dựng lại bằng pdftoppm), PrintHttpTest (khách / nhân viên / chủ tiệm, CSRF, 404, ảnh đã xoá, tắt không lề).
+- `php scripts/check-i18n.php`: OK, 2 ngôn ngữ × 250 khoá.
+- `npx playwright test`: **99 đạt**, 21 bỏ qua (chụp màn hình; test chạy một lần) ở 5 cỡ màn hình — mới: `e2e/print.spec.js` (tờ in, tải PDF, đánh dấu đã in, in lại bằng bàn phím; máy in, canh chỉnh, kiểm lỗi).
+- PHPStan 2.1.17 tại chỗ: mã mới không lỗi.
+- CI GitHub Actions (PR #3, commit 9addc3b): **xanh toàn bộ** — PHP 8.1/8.4/8.5 + MariaDB/MySQL 8 (có cài pdfinfo, pdftoppm, qpdf), PHPStan 2.4, khoá dịch, audit, Playwright 5 cỡ màn hình, gói phát hành.
+
+### Lưu ý cho phiên sau
+- **PR #2 (giai đoạn 2) và PR #3 (giai đoạn 3) chưa merge** — lệnh merge tự động bị bước kiểm tra an toàn của phiên làm việc chặn. PR #3 mở vào nhánh `feat/stage-2-order-model`. Chủ dự án: trên GitHub bấm "Squash and merge" PR #2 trước, rồi PR #3 (nếu GitHub không tự đổi đích của PR #3 sang `main` thì bấm Edit cạnh tiêu đề PR để đổi). Phiên sau: nếu `main` chưa có giai đoạn 3 thì tạo nhánh giai đoạn 4 từ `feat/stage-3-imposition` và mở PR vào nhánh đó.
+- Migration tiếp theo: **0009**.
+- Giai đoạn 4: PDF đang khai báo ảnh là DeviceRGB (D-030) — gắn hồ sơ sRGB (ICCBased) khi làm quản lý màu; làm nét / thu nhỏ nhiều bước nên đặt trong `Images::renderPiece()` (nguồn ảnh của mọi tờ in). Xem trước bản in (SPEC 3.4) có thể dùng `SheetLayout` + `PrintFiles::rasterSheet()`.
+- Giai đoạn 9 (agent): API lấy tờ dùng `PrintFiles::sheetPdf()`, trạng thái tờ `PrintFiles::setStatus()`, hệ số canh chỉnh `printers.scale_*/offset_*` theo công thức `Calibration::apply()`; trang canh chỉnh phải in KHÔNG áp hệ số. Quyết định tự chuyển đơn sang "đã in" khi đủ tờ (D-028).
+- Phông mono vẫn từ Google Fonts nên dấu tiếng Việt trong admin hiển thị lỗi khi bị chặn (giai đoạn 5).
 
 ---
 

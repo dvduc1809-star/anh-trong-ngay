@@ -153,11 +153,14 @@ final class Catalog
     /** Danh mục gửi cho trang đặt in (JavaScript). */
     public static function forClient(string $lang, string $type = 'print'): array
     {
+        $spec = Imposition::spec();
         $sizes = [];
         foreach (self::sizes($type) as $s) {
             $sizes[] = [
                 'id' => (int) $s['id'], 'name' => self::name($s, $lang), 'w' => (int) $s['w_mm'], 'h' => (int) $s['h_mm'],
                 'price' => (int) $s['price'], 'tiers' => $s['tiers'], 'media' => (int) $s['media_id'],
+                // không vừa vùng in và máy tắt in không lề → in thu nhỏ có lề trắng (SPEC 8.2)
+                'shrink' => !$spec['borderless'] && !Imposition::fitsArea((float) $s['w_mm'], (float) $s['h_mm'], $spec),
             ];
         }
         $addons = [];

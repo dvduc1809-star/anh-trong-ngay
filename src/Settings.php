@@ -50,6 +50,7 @@ final class Settings
     {
         self::$cache = null;
         Catalog::flush();
+        Printers::flush();
     }
 
     public static function zones(bool $onlyEnabled = true): array

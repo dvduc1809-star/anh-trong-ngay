@@ -39,19 +39,10 @@ final class Imposition
         return ['sheet_w' => 210, 'sheet_h' => 297, 'margin' => 3, 'label' => 5, 'gap' => 2, 'bleed' => 1];
     }
 
-    /** Thông số theo cài đặt của tiệm. */
+    /** Thông số của máy in mặc định (SPEC 8.1: mỗi máy in một bộ, xem App\Printers). */
     public static function spec(): array
     {
-        $d = self::defaultSpec();
-        $get = function (string $k, float $def): float {
-            $v = Settings::get($k);
-            return is_numeric($v) ? (float) $v : $def;
-        };
-        return [
-            'sheet_w' => 210, 'sheet_h' => 297,
-            'margin' => $get('imp_margin_mm', $d['margin']), 'label' => $get('imp_label_mm', $d['label']),
-            'gap' => $get('imp_gap_mm', $d['gap']), 'bleed' => $get('imp_bleed_mm', $d['bleed']),
-        ];
+        return Printers::spec(Printers::default());
     }
 
     /** Kích thước vùng in (mm). @return array{0:float,1:float} */

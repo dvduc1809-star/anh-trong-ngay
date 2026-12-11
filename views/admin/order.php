@@ -3,6 +3,7 @@ use App\Controllers\Admin;
 use App\Csrf;
 use App\Images;
 use App\Orders;
+use App\PrintFiles;
 
 $code = Orders::displayCode($o['code']);
 $slot = $o['slot_at'] ? new DateTimeImmutable($o['slot_at']) : null;
@@ -112,6 +113,82 @@ $langs = ['vi' => 'Tiếng Việt', 'en' => 'English', 'zh' => '中文', 'ru' =>
     </div>
   </div>
 </section>
+
+<?php if (in_array($o['status'], PrintFiles::BUILDABLE, true)):
+    $state = (string) $o['print_state'];
+    $ready = PrintFiles::ready($o);
+    $origCount = count(array_filter($sheets, fn ($s) => $s['kind'] === 'order'));
+    $counts = PrintFiles::counts((int) $o['id']);
+    $stateLabel = match (true) {
+        $ready => 'SẴN SÀNG',
+        $state === 'error' => 'LỖI',
+        $state === 'deleted' => 'ẢNH ĐÃ XOÁ',
+        $printJob !== null => 'ĐANG CHỜ TẠO',
+        default => 'CHƯA TẠO',
+    };
+?>
+<section class="box" id="to-in" data-testid="sheets">
+  <header><h2>Tờ in A4<?= $origCount ? ' · ' . $origCount . ' tờ' : '' ?><?= count($sheets) > $origCount ? ' + ' . (count($sheets) - $origCount) . ' in lại' : '' ?></h2><span class="label" data-testid="print-state"><?= h($stateLabel) ?></span></header>
+  <div class="bd">
+    <?php if ($state === 'error' && $o['print_error']): ?><div class="notice err" role="alert">Lỗi tạo file in: <?= h((string) $o['print_error']) ?></div><?php endif; ?>
+    <?php if ($printJob !== null && !$ready): ?><p class="muted" style="margin:0;font-size:13px">Cron đang tạo file in (mỗi lượt vài chục giây). Bấm "Tạo file in ngay" nếu cần gấp.</p><?php endif; ?>
+    <div class="row" style="display:flex;flex-wrap:wrap;gap:8px">
+      <?php if ($state !== 'deleted' && !$photosGone): ?>
+        <a class="btn sm" href="/admin/don/<?= (int) $o['id'] ?>/file-in.pdf" data-testid="pdf">Tải PDF in cả đơn</a>
+        <?php if (!$ready): ?>
+        <form method="post" action="/admin/don/<?= (int) $o['id'] ?>/file-in"><?= Csrf::field() ?><input type="hidden" name="action" value="build"><button class="btn ghost sm" type="submit" data-testid="build">Tạo file in ngay</button></form>
+        <?php endif; ?>
+        <?php if ($isOwner && $sheets && $counts['printed'] + $counts['printing'] === 0): ?>
+        <form method="post" action="/admin/don/<?= (int) $o['id'] ?>/file-in" onsubmit="return confirm('Ghép lại toàn bộ tờ theo thông số máy in hiện tại?')"><?= Csrf::field() ?><input type="hidden" name="action" value="rebuild"><button class="btn ghost sm" type="submit" data-testid="rebuild">Ghép lại</button></form>
+        <?php endif; ?>
+      <?php endif; ?>
+    </div>
+    <?php if (!$sheets): ?>
+      <p class="muted" style="margin:0">Chưa ghép tờ. File in được tự tạo sau khi đơn đã trả tiền.</p>
+    <?php else: ?>
+    <div class="sheet-grid">
+      <?php foreach ($sheets as $s): $name = $s['kind'] === 'reprint' ? 'In lại #' . (int) $s['seq'] : 'Tờ ' . (int) $s['seq'] . '/' . $origCount; ?>
+      <div class="sheet-card" data-testid="sheet" data-status="<?= h($s['status']) ?>">
+        <?php if (!$photosGone): ?><a href="/admin/to/<?= (int) $s['id'] ?>.png" target="_blank" rel="noopener"><img src="/admin/to/<?= (int) $s['id'] ?>.png" alt="Xem trước <?= h($name) ?>" loading="lazy" width="210" height="297"></a><?php endif; ?>
+        <div class="row"><b><?= h($name) ?></b><span class="pill s-<?= h($s['status']) ?>"><?= h(PrintFiles::STATUS_LABEL[$s['status']] ?? $s['status']) ?></span></div>
+        <span><?= h($mediaNames[(int) $s['media_id']] ?? '') ?> · <?= (int) $s['pieces'] ?> tấm<?= $s['full'] ? ' · ' . ($s['spec']['borderless'] ? 'không lề' : 'thu nhỏ, có lề') : '' ?></span>
+        <?php if ($s['reason']): ?><span class="why">Lý do in lại: <?= h((string) $s['reason']) ?></span><?php endif; ?>
+        <?php if ($s['status'] === 'failed' && $s['error']): ?><span class="why">Lỗi: <?= h((string) $s['error']) ?></span><?php endif; ?>
+        <?php if (!$photosGone): ?><a class="btn ghost sm" href="/admin/to/<?= (int) $s['id'] ?>.pdf">Tải PDF tờ này</a><?php endif; ?>
+        <form method="post" action="/admin/to/<?= (int) $s['id'] ?>"><?= Csrf::field() ?>
+          <select class="input" name="action" aria-label="Trạng thái <?= h($name) ?>">
+            <?php foreach (PrintFiles::STATUS_LABEL as $k => $lbl): ?><option value="<?= h($k) ?>"<?= $k === $s['status'] ? ' selected' : '' ?>><?= h($lbl) ?></option><?php endforeach; ?>
+          </select>
+          <button class="btn ghost sm" type="submit">Lưu</button>
+        </form>
+        <?php if (!$photosGone): ?>
+        <details><summary>In lại tờ này…</summary>
+          <form method="post" action="/admin/to/<?= (int) $s['id'] ?>"><?= Csrf::field() ?><input type="hidden" name="action" value="reprint">
+            <input class="input" name="reason" maxlength="200" required placeholder="Lý do (vd: mực lem)" aria-label="Lý do in lại <?= h($name) ?>">
+            <button class="btn sm" type="submit">In lại</button>
+          </form>
+        </details>
+        <?php endif; ?>
+      </div>
+      <?php endforeach; ?>
+    </div>
+    <?php if (!$photosGone): ?>
+    <details>
+      <summary class="label" style="cursor:pointer;min-height:44px;display:flex;align-items:center">In lại một số tấm của một dòng…</summary>
+      <form method="post" action="/admin/don/<?= (int) $o['id'] ?>/in-lai" class="pr-form" data-testid="reprint-item"><?= Csrf::field() ?>
+        <label class="field"><span class="label">DÒNG</span><select class="input" name="item_id">
+          <?php foreach ($items as $it): if ((int) $it['qty'] < 1) continue; ?><option value="<?= (int) $it['id'] ?>">Ảnh <?= str_pad((string) ($no[(int) $it['photo_id']] ?? 0), 2, '0', STR_PAD_LEFT) ?> · <?= h($it['size_name']) ?> · <?= (int) $it['qty'] ?> tấm</option><?php endforeach; ?>
+        </select></label>
+        <label class="field"><span class="label">SỐ TẤM</span><input class="input mono" name="qty" value="1" inputmode="numeric" required></label>
+        <label class="field" style="grid-column:1/-1"><span class="label">LÝ DO (BẮT BUỘC)</span><input class="input" name="reason" maxlength="200" required></label>
+        <div><button class="btn sm" type="submit">Thêm tờ in lại</button></div>
+      </form>
+    </details>
+    <?php endif; ?>
+    <?php endif; ?>
+  </div>
+</section>
+<?php endif; ?>
 
 <?php if ($editable): ?>
 <section class="box" id="sua">

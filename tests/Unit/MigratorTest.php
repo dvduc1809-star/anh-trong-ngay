@@ -145,10 +145,16 @@ test('nâng cấp CSDL v1 có dữ liệu: giữ nguyên đơn, ảnh, tiền, g
     eq(200, mig_count($pdo, "SELECT v FROM settings WHERE k = 'max_photos'"), 'giới hạn 100 ảnh của v1 → 200');
     eq([[20, 5000], [50, 4500]], array_map(fn ($r) => [(int) $r['min_qty'], (int) $r['price']], $pdo->query('SELECT * FROM price_tiers WHERE size_id = 3 ORDER BY min_qty')->fetchAll()), 'bậc giá theo giá 5.500 đã sửa');
     eq(['print'], array_column($pdo->query('SELECT DISTINCT product_type FROM sizes')->fetchAll(), 'product_type'));
+    // giai đoạn 3: một máy in mặc định lấy thông số ghép khổ cũ; đơn v1 chưa có tờ in (tạo khi cần)
+    eq(1, mig_count($pdo, 'SELECT COUNT(*) FROM printers WHERE is_default = 1'));
+    eq(3, mig_count($pdo, 'SELECT margin_mm FROM printers'));
+    eq(0, mig_count($pdo, 'SELECT COUNT(*) FROM print_sheets'));
+    eq(0, mig_count($pdo, "SELECT COUNT(*) FROM orders WHERE print_state <> ''"));
     // chạy lại toàn bộ lần nữa: không nhân đôi dòng
     $pdo->exec('DELETE FROM schema_migrations');
     ok($m->run()['ok']);
     eq(4, mig_count($pdo, 'SELECT COUNT(*) FROM order_items'));
+    eq(1, mig_count($pdo, 'SELECT COUNT(*) FROM printers'), 'không tạo thêm máy in');
 });
 
 test('migration lỗi: dừng lại, không ghi nhận, bước sau không chạy; sửa xong chạy tiếp được', function () {

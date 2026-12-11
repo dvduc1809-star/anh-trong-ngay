@@ -2,6 +2,13 @@
 
 ## [Chưa phát hành] — 2.0.0-dev
 
+### Giai đoạn 3 · Ghép khổ A4 và file in
+- **File in PDF** cho mỗi đơn: mỗi trang một tờ A4 đúng 210×297 mm, ảnh JPEG 300 DPI chất lượng 95, **phần tràn** 1 mm cho tấm in tràn, **vạch cắt** vector thẳng hàng mọi đường cắt (không đè lên ảnh), **dải nhãn** ghi mã đơn, số tờ x/y, chất liệu, các khổ. Tấm A4 in không lề (hoặc thu nhỏ có lề khi tắt không lề — khách được báo trước khi đặt).
+- Tự tạo file in khi đơn **đã trả tiền** qua hàng đợi do cron xử lý từng phần (có khoá chống chạy trùng, thử lại khi lỗi); admin bấm **Tạo file in ngay** hoặc tải PDF là tạo luôn. File in bị xoá cùng ảnh sau 7 ngày; sửa đơn thì tự ghép lại.
+- Chi tiết đơn có khu **Tờ in A4**: xem trước từng tờ, tải PDF cả đơn / từng tờ, trạng thái tờ (chờ in, đang in, đã in, lỗi), **in lại tờ** hoặc **in lại một số tấm của một dòng** (bắt buộc lý do, ghi lịch sử), **Ghép lại** theo thông số mới (chủ tiệm, khi chưa in).
+- Trang **Máy in** (chủ tiệm): thông số ghép khổ mỗi máy (lề, dải nhãn, khe cắt, phần tràn, không lề), bảng số tấm mỗi tờ của từng khổ, **trang canh chỉnh** PDF (thước 100 mm, dấu chữ thập 4 góc, hướng dẫn 5 ngôn ngữ), nhập số đo → hệ số co giãn và độ lệch X/Y cho agent.
+- `PHIEU-IN.txt` trong zip có thêm danh sách tờ ghép. Tài liệu `docs/IMPOSITION.md` có hình minh hoạ sinh từ test.
+
 ### Giai đoạn 2 · Mô hình đơn mới
 - Danh mục sản phẩm: loại (In ảnh; Ảnh thẻ, Polaroid, Ghép ảnh, Sticker có ở bản sau), khổ có tên 5 ngôn ngữ và chất liệu mặc định, chất liệu (giấy ảnh bóng A4, decal A4), tuỳ chọn thêm (ép plastic), **giá theo bậc** (10×15: từ 20 tấm 4.500, từ 50 tấm 4.000). Trang admin **Sản phẩm & giá** (chỉ chủ tiệm).
 - **Mã giảm giá** (giảm %, giảm tiền, miễn phí giao; đơn tối thiểu, giới hạn loại/khổ, thời hạn, tổng lượt, lượt mỗi số điện thoại, chỉ đơn đầu). Trang admin **Mã giảm giá** có lượt dùng và doanh thu mang lại. Chống dò mã.

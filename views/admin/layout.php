@@ -20,6 +20,7 @@ use App\Settings;
     <?php if (App\Auth::role() === 'owner'): ?>
     <a class="it<?= ($nav ?? '') === 'catalog' ? ' on' : '' ?>" href="/admin/san-pham">Sản phẩm &amp; giá</a>
     <a class="it<?= ($nav ?? '') === 'coupons' ? ' on' : '' ?>" href="/admin/khuyen-mai">Mã giảm giá</a>
+    <a class="it<?= ($nav ?? '') === 'printers' ? ' on' : '' ?>" href="/admin/may-in">Máy in</a>
     <?php endif; ?>
     <a class="it<?= ($nav ?? '') === 'settings' ? ' on' : '' ?>" href="/admin/cai-dat">Cài đặt</a>
     <a class="it" href="/" target="_blank" rel="noopener">Xem trang khách ↗</a>

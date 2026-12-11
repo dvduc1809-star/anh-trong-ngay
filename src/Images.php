@@ -255,6 +255,112 @@ final class Images
         return $path;
     }
 
+    /** Số pixel cho một đoạn mm (số thực) ở 300 DPI. */
+    public static function pxF(float $mm, int $dpi = self::PRINT_DPI): int
+    {
+        return max(1, (int) round($mm / 25.4 * $dpi));
+    }
+
+    /**
+     * Vùng ảnh gốc (pixel, số thực) cần lấy để dựng một tấm in tràn có phần tràn [trái, trên, phải, dưới] mm,
+     * theo hướng giấy (pw×ph mm). Phần tràn lấy thêm ảnh quanh khung cắt khách chọn; nếu khung cắt sát mép ảnh
+     * không đủ ảnh để lấy thêm thì phóng nhẹ quanh tâm khung (tối đa bằng tỉ lệ phần tràn / cạnh giấy, ~1–2 %).
+     * @param array{x:float|string,y:float|string,w:float|string,h:float|string} $crop khung cắt theo %
+     * @param array{0:float,1:float,2:float,3:float} $bleed
+     * @return array{0:float,1:float,2:float,3:float} x0, y0, x1, y1
+     */
+    public static function bleedSource(int $iw, int $ih, array $crop, float $pw, float $ph, array $bleed): array
+    {
+        [$l, $t, $r, $b] = $bleed;
+        $sw = $iw * (float) $crop['w'] / 100;
+        $sh = $ih * (float) $crop['h'] / 100;
+        $cx = $iw * (float) $crop['x'] / 100 + $sw / 2;
+        $cy = $ih * (float) $crop['y'] / 100 + $sh / 2;
+        $kx = $sw / $pw;
+        $ky = $sh / $ph;
+        // tỉ lệ thu nhỏ chung f ≤ 1 để vùng mở rộng nằm trong ảnh
+        $f = 1.0;
+        $lim = [
+            [$cx, $kx * ($l + $pw / 2)], [$iw - $cx, $kx * ($r + $pw / 2)],
+            [$cy, $ky * ($t + $ph / 2)], [$ih - $cy, $ky * ($b + $ph / 2)],
+        ];
+        foreach ($lim as [$room, $need]) {
+            if ($need > 0 && $room < $need) {
+                $f = min($f, max(0.0, $room) / $need);
+            }
+        }
+        $kx *= $f;
+        $ky *= $f;
+        return [$cx - $kx * ($l + $pw / 2), $cy - $ky * ($t + $ph / 2), $cx + $kx * ($r + $pw / 2), $cy + $ky * ($b + $ph / 2)];
+    }
+
+    /**
+     * Dựng ảnh một tấm để đặt lên tờ ghép: đúng hướng ô trên tờ (slotW×slotH mm), kèm phần tràn theo cạnh của ô.
+     * Ảnh ra có (slotW + trái + phải) × (slotH + trên + dưới) mm ở 300 DPI, JPEG chất lượng 95.
+     * @param array{0:float,1:float,2:float,3:float} $bleed phần tràn theo hướng Ô [trái, trên, phải, dưới]
+     */
+    public static function renderPiece(array $photo, array $item, float $slotW, float $slotH, array $bleed, string $dest): void
+    {
+        $src = self::path('uploads', (string) $photo['file']);
+        if ($src === null) {
+            throw new HttpException(410, 'photos_deleted');
+        }
+        @ini_set('memory_limit', '384M');
+        [$pw, $ph] = self::orientPaper((int) $photo['w_px'], (int) $photo['h_px'], (int) $item['w_mm'], (int) $item['h_mm']);
+        $rotate = abs($pw - $ph) > 0.01 && abs($slotW - $slotH) > 0.01 && (($slotW > $slotH) !== ($pw > $ph));
+        // kích thước giấy theo ô (ô có thể là tấm A4 thu nhỏ khi tắt in không lề)
+        [$pw, $ph] = $rotate ? [$slotH, $slotW] : [$slotW, $slotH];
+        // Đổi phần tràn từ hướng ô sang hướng giấy. Ảnh giấy được xoay 90° theo chiều kim đồng hồ khi đặt vào ô:
+        // cạnh trái giấy → cạnh trên ô, cạnh trên → phải, cạnh phải → dưới, cạnh dưới → trái.
+        [$L, $T, $R, $B] = $bleed;
+        $pb = $rotate ? [$T, $R, $B, $L] : [$L, $T, $R, $B];
+        $W = self::pxF($pw + $pb[0] + $pb[2]);
+        $H = self::pxF($ph + $pb[1] + $pb[3]);
+        $img = @imagecreatefromjpeg($src);
+        if (!$img) {
+            throw new \RuntimeException('cannot read upload');
+        }
+        $iw = imagesx($img);
+        $ih = imagesy($img);
+        $out = imagecreatetruecolor($W, $H);
+        imagefill($out, 0, 0, imagecolorallocate($out, 255, 255, 255));
+        if ($item['fit_mode'] === 'fit') {
+            // giữ trọn ảnh trong khung cắt (viền trắng), không có phần tràn
+            $fw = self::pxF($pw);
+            $fh = self::pxF($ph);
+            $scale = min($fw / $iw, $fh / $ih);
+            $dw = (int) round($iw * $scale);
+            $dh = (int) round($ih * $scale);
+            imagecopyresampled($out, $img, self::pxF($pb[0]) + intdiv($fw - $dw, 2), self::pxF($pb[1]) + intdiv($fh - $dh, 2), 0, 0, $dw, $dh, $iw, $ih);
+        } else {
+            $crop = ['x' => $item['crop_x'], 'y' => $item['crop_y'], 'w' => $item['crop_w'], 'h' => $item['crop_h']];
+            [$x0, $y0, $x1, $y1] = self::bleedSource($iw, $ih, $crop, $pw, $ph, $pb);
+            $sx = max(0, (int) round($x0));
+            $sy = max(0, (int) round($y0));
+            $sw = max(1, min($iw - $sx, (int) round($x1 - $x0)));
+            $sh = max(1, min($ih - $sy, (int) round($y1 - $y0)));
+            imagecopyresampled($out, $img, 0, 0, $sx, $sy, $W, $H, $sw, $sh);
+        }
+        imagedestroy($img);
+        if ($rotate) {
+            $rot = imagerotate($out, -90, 0);
+            imagedestroy($out);
+            $out = $rot;
+        }
+        imageresolution($out, self::PRINT_DPI, self::PRINT_DPI);
+        $dir = dirname($dest);
+        if (!is_dir($dir)) {
+            mkdir($dir, 0750, true);
+        }
+        $tmp = $dest . '.tmp';
+        if (!imagejpeg($out, $tmp, 95)) {
+            imagedestroy($out);
+            throw new \RuntimeException('cannot write piece');
+        }
+        imagedestroy($out);
+        rename($tmp, $dest);
+    }
+
     private static function applyExifOrientation(\GdImage $img, string $path): \GdImage
     {
         if (!function_exists('exif_read_data')) {
