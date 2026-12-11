@@ -2,6 +2,16 @@
 
 ## [Chưa phát hành] — 2.0.0-dev
 
+### Giai đoạn 8 · Thông báo cho khách, Telegram, admin tự làm mới
+- **Khách chọn cách nhận thông báo** khi đặt: Zalo, SMS (chỉ số Việt Nam), Email (khi có nhập email) — chỉ hiện kênh tiệm đang bật.
+- **Web Push** (miễn phí): nút "Bật thông báo" ở trang theo dõi đơn; bấm thông báo mở đúng đơn. iPhone: tự hướng dẫn "Thêm vào MH chính" (trang đơn có manifest riêng để mở đúng đơn).
+- **Zalo ZNS** (mẫu đã duyệt, tham số khai báo theo mẫu, tự làm mới access token), **SMS** (eSMS.vn hoặc nhà cung cấp khác qua HTTP; tin không dấu), **Email** SMTP (SSL / STARTTLS).
+- Sự kiện: đã nhận tiền, đã nhận đơn tiền mặt, **sắp hết giữ chỗ (trước 5 phút)**, đã hết hạn, sẵn sàng nhận, đang giao, hoàn tất, **cần thu thêm / sẽ hoàn tiền** khi sửa đơn. Nội dung theo ngôn ngữ khách, mẫu sửa được theo từng ngôn ngữ.
+- Gửi qua **hàng đợi**: không gửi trùng, thử lại khi lỗi (1, 5, 15, 60 phút), **giờ im lặng 22:00–07:00** trừ tin khẩn, Zalo chỉ 06:00–22:00. Nhật ký gửi che số điện thoại / email.
+- **Telegram nhiều chat ID**; tin mới cho tiệm: tờ in lỗi, tạo file in lỗi, cron không chạy, sao lưu lỗi.
+- Admin › **Thông báo** (chủ tiệm): cấu hình từng kênh, nút "Gửi thử", mẫu tin 5 ngôn ngữ, nhật ký gửi. Token / mật khẩu **lưu mã hoá**, không hiện lại.
+- Admin › Đơn hàng **tự làm mới mỗi 15 giây** (không tải lại cả trang), **tiếng "ting"** và **thông báo trình duyệt** khi có đơn mới đã thanh toán (bật/tắt theo từng tài khoản). Chi tiết đơn hiện các thông báo đã gửi.
+
 ### Giai đoạn 7 · Polaroid, collage, sticker
 - **Ảnh kiểu Polaroid**: 2 kiểu mặc định — vuông cổ điển 88×107 mm (vùng ảnh 79×79) và mini 54×86 mm (vùng ảnh 46×62). Khách kéo / phóng ảnh trong vùng ảnh (chuột, ngón tay, bàn phím), gõ chú thích (giới hạn ký tự theo kiểu), chọn 3 kiểu chữ tự host (viết tay, đơn giản, cổ điển) phủ đủ chữ Việt, Nga, Trung, Hàn; "Ghi ngày chụp". Ký tự phông không in được (vd emoji) **được báo trước khi đặt**.
 - **Collage (ghép nhiều ảnh)**: 9 bố cục mặc định (lưới 2, 3, 4, 6, 9 ô và 4 bố cục không đều), khổ 10×15, 13×18, 15×21, A4, dọc hoặc ngang. Chọn nhiều ảnh một lần, chạm ô để chọn, kéo / phóng ảnh trong từng ô, đổi chỗ ô (nút hoặc kéo thả), khoảng cách 0–5 mm, bo góc 0–3 mm, 6 màu nền, chú thích. Cảnh báo ô có ảnh nhỏ.

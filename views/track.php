@@ -187,6 +187,16 @@ $hold = $o['expires_at'] ? max(0, strtotime($o['expires_at']) - $now->getTimesta
   </section>
 <?php endif; ?>
 
+  <?php if ($pushKey !== ''): ?>
+  <section class="panel push-box" id="pushBox" hidden data-key="<?= h($pushKey) ?>" data-testid="push-box"
+    data-i18n="<?= h((string) json_encode(['enable' => t('push.enable'), 'enabled' => t('push.enabled'), 'disable' => t('push.disable'), 'working' => t('push.working'),
+        'denied' => t('push.denied'), 'unsupported' => t('push.unsupported'), 'ios' => t('push.ios'), 'error' => t('push.error'), 'body' => t('push.body')], JSON_UNESCAPED_UNICODE)) ?>">
+    <h2><?= h(t('push.title')) ?></h2>
+    <p class="hint" id="pushMsg" role="status" aria-live="polite"><?= h(t('push.body')) ?></p>
+    <button type="button" class="btn ghost block" id="pushBtn" data-testid="push-btn"><?= h(t('push.enable')) ?></button>
+  </section>
+  <?php endif; ?>
+
   <section class="panel">
     <div class="two">
       <?php if ($zalo): ?><a class="btn" href="https://zalo.me/<?= h(preg_replace('/\D/', '', $zalo)) ?>" target="_blank" rel="noopener"><?= h(t('track.msg_zalo')) ?></a><?php endif; ?>

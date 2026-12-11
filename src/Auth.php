@@ -50,6 +50,13 @@ final class Auth
         return isset($_SESSION['admin_id']) ? (string) $_SESSION['admin_name'] : null;
     }
 
+    /** Id tài khoản đang đăng nhập (0 nếu chưa đăng nhập). */
+    public static function id(): int
+    {
+        Session::start();
+        return (int) ($_SESSION['admin_id'] ?? 0);
+    }
+
     public static function require(): string
     {
         $u = self::user();

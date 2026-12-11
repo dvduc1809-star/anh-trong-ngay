@@ -67,9 +67,34 @@ final class SystemCheck
             ['label' => 'memory_limit', 'value' => (string) ini_get('memory_limit'), 'ok' => $mem >= 256 * 1024 ** 2, 'hint' => 'Nên ≥ 256M'],
             ['label' => 'Thư mục lưu ảnh ghi được', 'value' => $writable ? 'có' : 'không', 'ok' => $writable, 'hint' => 'Kiểm tra quyền thư mục storage'],
             ['label' => 'Cron chạy gần nhất', 'value' => $cron ?: 'chưa chạy', 'ok' => $cronOk, 'hint' => 'Đặt cron 5 phút/lần — xem README'],
+            // giai đoạn 8 (SPEC 13.8): kênh thông báo đang bật, tin lỗi 24 giờ qua
+            self::notifyCheck(),
             ['label' => 'Sao lưu gần nhất', 'value' => $last ?: 'chưa có', 'ok' => $last !== '', 'hint' => 'Cron tự sao lưu sau 02:00 mỗi ngày'],
             ['label' => 'Cấu trúc CSDL', 'value' => $migValue, 'ok' => $pendingMig === 0 && !$changedMig, 'hint' => 'Vào Admin › Cập nhật CSDL (/admin/cap-nhat-csdl) và bấm nút cập nhật'],
             ['label' => 'Tài khoản nhận tiền', 'value' => Settings::bankReady() ? 'đã cài' : 'chưa cài', 'ok' => Settings::bankReady(), 'hint' => 'Khách chưa thể đặt đơn khi chưa cài'],
         ];
+    }
+
+    /** @return array{label:string, value:string, ok:bool, hint:string} */
+    private static function notifyCheck(): array
+    {
+        $parts = [];
+        $bad = [];
+        foreach (['webpush', 'zns', 'sms', 'email'] as $c) {
+            if (Settings::get('notify_' . $c) !== '1') {
+                continue;
+            }
+            if (Notify::configured($c)) {
+                $parts[] = Notify::CHANNEL_LABEL[$c];
+            } else {
+                $bad[] = Notify::CHANNEL_LABEL[$c];
+            }
+        }
+        $tg = Notify::configured('telegram');
+        $failed = (int) Db::value("SELECT COUNT(*) FROM notifications WHERE status = 'failed' AND updated_at >= ?", [Clock::sql(Clock::now()->modify('-1 day'))]);
+        $value = ($parts ? 'Khách: ' . implode(', ', $parts) : 'Khách: chưa bật kênh nào') . ' · Telegram: ' . ($tg ? count(Telegram::chatIds()) . ' chat' : 'chưa cấu hình')
+            . ($bad ? ' · bật nhưng thiếu cấu hình: ' . implode(', ', $bad) : '') . ($failed ? ' · ' . $failed . ' tin lỗi trong 24 giờ' : '');
+        return ['label' => 'Kênh thông báo', 'value' => $value, 'ok' => $bad === [] && $failed === 0 && $tg,
+            'hint' => 'Xem trang Thông báo (cấu hình, nhật ký gửi)'];
     }
 }

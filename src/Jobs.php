@@ -119,6 +119,10 @@ final class Jobs
             Log::error('job failed', ['id' => $job['id'], 'type' => $job['type'], 'ref' => $job['ref_id'], 'attempt' => $attempts, 'error' => $msg]);
             if ($final && $job['type'] === 'print_file') {
                 PrintFiles::markError((int) $job['ref_id'], $msg);
+                $o = Orders::find((int) $job['ref_id']);
+                if ($o !== null) {
+                    ShopAlerts::printFileError($o, $msg); // SPEC 10.2
+                }
             }
             return 'failed';
         }

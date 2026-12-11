@@ -563,3 +563,22 @@ select.input{appearance:auto}
 .crow .ct b{overflow-wrap:anywhere}
 .drows .row{flex-wrap:wrap;padding:8px 0;row-gap:6px}
 .drows .row .note{min-width:0;overflow-wrap:anywhere}
+/* Giai đoạn 8: Web Push trên trang theo dõi, chọn kênh thông báo, admin tự làm mới */
+.push-box .hint{margin:6px 0 10px}
+.push-box .hint.err{color:var(--danger)}
+.push-box[data-state="on"] .hint{color:var(--ok)}
+.notify-ch{display:flex;flex-wrap:wrap;gap:8px}
+.notify-ch label{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border:1px solid var(--rule-2);border-radius:10px;background:#fff;font-size:15px;cursor:pointer}
+.notify-ch label:has(input:checked){border-color:var(--accent);background:var(--accent-soft)}
+.notify-ch input{width:18px;height:18px;margin:0;accent-color:var(--accent)}
+.live-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;font-size:13px;color:var(--muted)}
+.live-bar .dot{width:8px;height:8px;border-radius:50%;background:var(--ok);display:inline-block}
+.live-bar[data-state="error"] .dot{background:var(--danger)}
+.live-bar[data-state="paused"] .dot{background:var(--ink-muted)}
+.live-bar label{display:inline-flex;align-items:center;gap:6px;min-height:32px;cursor:pointer}
+.ntf-log td{font-size:13px;vertical-align:top}
+.ntf-log .err{color:var(--danger)}
+.pill.sent{color:var(--ok);background:var(--ok-soft)}
+.pill.failed{color:var(--danger);background:var(--danger-soft)}
+.pill.queued,.pill.sending{color:var(--warn);background:var(--warn-soft)}
+.pill.skipped{color:var(--muted);background:var(--paper-2)}

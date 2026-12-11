@@ -19,7 +19,6 @@ use App\PrintPack;
 use App\RateLimit;
 use App\Session;
 use App\Settings;
-use App\Telegram;
 use App\View;
 
 final class Admin
@@ -121,12 +120,45 @@ final class Admin
     public static function orders(): never
     {
         Auth::require();
+        \App\ShopAlerts::checkCron();
+        $vars = self::ordersData((string) ($_GET['tab'] ?? 'active'), trim((string) ($_GET['q'] ?? '')));
+        self::page('admin/orders', $vars + ['title' => 'Đơn hàng', 'nav' => 'orders', 'prefs' => self::alertPrefs()]);
+    }
+
+    /**
+     * Tự làm mới danh sách đơn (SPEC 10.2): trang gọi mỗi 15 giây, nhận lại phần danh sách đã dựng sẵn
+     * và các đơn vừa được thanh toán sau mốc `since` (để kêu "ting" / hiện thông báo trình duyệt).
+     */
+    public static function ordersLive(): never
+    {
+        Auth::require();
+        \App\ShopAlerts::checkCron();
+        $vars = self::ordersData((string) ($_GET['tab'] ?? 'active'), trim((string) ($_GET['q'] ?? '')));
+        // Có mốc thì báo các đơn trả tiền sau mốc (mốc 0 = lúc mở trang chưa có đơn nào trả tiền)
+        $since = isset($_GET['since']) ? max(0, (int) $_GET['since']) : null;
+        $new = $since !== null ? Db::all(
+            "SELECT e.id, o.code, o.name, o.total, o.pay_method FROM order_events e JOIN orders o ON o.id = e.order_id
+             WHERE e.id > ? AND e.to_status = 'paid' AND e.from_status <> 'paid' ORDER BY e.id LIMIT 10",
+            [$since]
+        ) : [];
+        I18n::use('vi');
+        Http::json([
+            'ok' => true,
+            'html' => View::partial('admin/orders_list', $vars),
+            'seq' => $vars['paidSeq'],
+            'time' => Clock::now()->format('H:i:s'),
+            'newPaid' => array_map(fn ($r) => ['code' => Orders::displayCode($r['code']), 'name' => (string) $r['name'], 'total' => Pricing::vnd((int) $r['total'])], $new),
+        ]);
+    }
+
+    /** Dữ liệu danh sách đơn theo tab / từ khoá (dùng chung cho trang và cho tự làm mới). */
+    public static function ordersData(string $tab, string $q): array
+    {
         Orders::expireStale();
-        $tab = (string) ($_GET['tab'] ?? 'active');
         if (!isset(self::TABS[$tab])) {
             $tab = 'active';
         }
-        $q = trim((string) ($_GET['q'] ?? ''));
+        $q = mb_substr($q, 0, 80);
         $where = "status <> 'draft'";
         $params = [];
         if ($q !== '') {
@@ -161,10 +193,30 @@ final class Admin
             ),
             'queue' => (int) Db::value("SELECT COALESCE(SUM(sheets),0) FROM orders WHERE status IN ('paid','printing')"),
         ];
-        self::page('admin/orders', [
-            'title' => 'Đơn hàng', 'nav' => 'orders', 'rows' => $rows, 'tab' => $tab, 'q' => $q,
-            'tabCounts' => $tabCounts, 'stats' => $stats, 'unmatched' => Payments::unmatched(10), 'now' => Clock::now(),
-        ]);
+        return [
+            'rows' => $rows, 'tab' => $tab, 'q' => $q, 'tabCounts' => $tabCounts, 'stats' => $stats,
+            'unmatched' => Payments::unmatched(10), 'now' => Clock::now(),
+            'paidSeq' => (int) Db::value("SELECT COALESCE(MAX(id), 0) FROM order_events WHERE to_status = 'paid'"),
+        ];
+    }
+
+    /** Tiếng "ting" / thông báo trình duyệt khi có đơn mới đã thanh toán — theo từng tài khoản (SPEC 10.2). */
+    public static function alertPrefs(): array
+    {
+        $row = Db::one('SELECT alert_sound, alert_browser FROM admins WHERE id = ?', [Auth::id()]);
+        return ['sound' => (int) ($row['alert_sound'] ?? 1) === 1, 'browser' => (int) ($row['alert_browser'] ?? 0) === 1];
+    }
+
+    public static function saveAlertPrefs(): never
+    {
+        Auth::require();
+        Csrf::verify();
+        $in = Http::jsonBody();
+        $cur = self::alertPrefs();
+        $sound = array_key_exists('sound', $in) ? (bool) $in['sound'] : $cur['sound'];
+        $browser = array_key_exists('browser', $in) ? (bool) $in['browser'] : $cur['browser'];
+        Db::run('UPDATE admins SET alert_sound = ?, alert_browser = ? WHERE id = ?', [$sound ? 1 : 0, $browser ? 1 : 0, Auth::id()]);
+        Http::json(['ok' => true, 'sound' => $sound, 'browser' => $browser]);
     }
 
     public static function order(string $id): never
@@ -187,6 +239,8 @@ final class Admin
             'sheets' => \App\PrintFiles::sheets((int) $o['id']),
             'mediaNames' => \App\PrintFiles::mediaNames(),
             'printJob' => \App\Jobs::pending('print_file', (int) $o['id']),
+            'notifications' => \App\Notify::forOrderLog((int) $o['id']),
+            'pushSubs' => (int) Db::value('SELECT COUNT(*) FROM push_subscriptions WHERE order_id = ?', [$o['id']]),
         ]);
     }
 
@@ -593,10 +647,6 @@ final class Admin
                     Settings::set('cash_noshow_hours', (string) $noshow);
                 }
                 break;
-            case 'notify':
-                Settings::set('telegram_token', $str('telegram_token', 100));
-                Settings::set('telegram_chat_id', $str('telegram_chat_id', 40));
-                break;
             case 'password':
                 $cur = (string) ($_POST['current'] ?? '');
                 $new = (string) ($_POST['new'] ?? '');
@@ -649,14 +699,5 @@ final class Admin
             'changed' => $m->changed(), 'isOwner' => Auth::role() === 'owner', 'result' => $result, 'logLines' => $lines,
             'flash' => self::flash(), 'user' => Auth::user(),
         ], $status, 'admin/layout');
-    }
-
-    public static function telegramTest(): never
-    {
-        Auth::require();
-        Csrf::verify();
-        $ok = Telegram::send('Thử kết nối từ trang quản lý ' . Settings::get('shop_name') . ' — ' . Clock::now()->format('H:i d/m'));
-        self::flash($ok ? 'Đã gửi tin thử qua Telegram.' : 'Không gửi được. Kiểm tra bot token và chat ID.', $ok ? 'ok' : 'err');
-        Http::redirect('/admin/cai-dat#notify');
     }
 }

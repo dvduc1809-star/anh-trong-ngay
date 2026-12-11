@@ -177,15 +177,15 @@ use App\Csrf;
     </form>
     <?php endif; ?>
 
-    <form class="box" id="notify" method="post" action="/admin/cai-dat">
-      <?= Csrf::field() ?><input type="hidden" name="section" value="notify">
-      <header><h2>Báo đơn mới qua Telegram</h2></header>
+    <?php if (App\Auth::role() === 'owner'): ?>
+    <section class="box" id="notify">
+      <header><h2>Thông báo</h2></header>
       <div class="bd">
-        <label class="field"><span class="label">BOT TOKEN</span><input class="input sm mono" name="telegram_token" value="<?= h($s['telegram_token']) ?>" autocomplete="off"></label>
-        <label class="field"><span class="label">CHAT ID</span><input class="input sm mono" name="telegram_chat_id" value="<?= h($s['telegram_chat_id']) ?>"></label>
-        <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm" type="submit">Lưu</button><button class="btn ghost sm" type="submit" formaction="/admin/telegram-test">Gửi tin thử</button></div>
+        <p class="muted" style="margin:0;font-size:14px">Telegram cho tiệm (nhiều chat ID), Web Push, Zalo ZNS, SMS, email cho khách, giờ im lặng và mẫu tin nằm ở trang riêng.</p>
+        <div><a class="btn sm ghost" href="/admin/thong-bao">Mở trang Thông báo</a></div>
       </div>
-    </form>
+    </section>
+    <?php endif; ?>
 
     <form class="box" id="password" method="post" action="/admin/cai-dat">
       <?= Csrf::field() ?><input type="hidden" name="section" value="password">

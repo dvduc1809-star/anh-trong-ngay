@@ -422,6 +422,12 @@ final class PrintFiles
         ]);
         self::note((int) $s['order_id'], $actor,
             sprintf('Tờ %s: %s%s', self::sheetName($s), self::STATUS_LABEL[$status], $status === 'failed' && $error ? ' (' . $error . ')' : ''));
+        if ($status === 'failed' && $s['status'] !== 'failed') {
+            $o = Orders::find((int) $s['order_id']);
+            if ($o !== null) {
+                ShopAlerts::sheetFailed($o, self::sheetName($s), (string) $error); // SPEC 10.2: tờ in lỗi
+            }
+        }
         return (array) self::sheet($sheetId);
     }
 

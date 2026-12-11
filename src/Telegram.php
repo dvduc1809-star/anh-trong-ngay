@@ -5,33 +5,76 @@ namespace App;
 
 final class Telegram
 {
-    /** @var list<string> tin đã gửi — dùng cho test */
+    /** @var list<string> tin đã xếp gửi — dùng cho test */
     public static array $sent = [];
 
+    /**
+     * Danh sách chat ID (SPEC 10.2: nhiều người / nhóm nhận tin). Nhập cách nhau bằng dấu phẩy, khoảng trắng hoặc xuống dòng.
+     * @return list<string>
+     */
+    public static function chatIds(?string $raw = null): array
+    {
+        $raw ??= Settings::get('telegram_chat_id');
+        $out = [];
+        foreach (preg_split('/[\s,;]+/', $raw) ?: [] as $id) {
+            if (preg_match('/^(-?\d{1,20}|@[A-Za-z][A-Za-z0-9_]{4,31})$/', $id) && !in_array($id, $out, true)) {
+                $out[] = $id;
+            }
+        }
+        return array_slice($out, 0, 10);
+    }
+
+    /**
+     * Báo cho tiệm: xếp một tin cho mỗi chat ID vào hàng đợi (gửi ngay sau khi trả trang, hoặc ở lượt cron kế tiếp; lỗi thì thử lại).
+     * Trả về false khi chưa cấu hình Telegram.
+     */
     public static function send(string $text): bool
     {
         self::$sent[] = $text;
-        $token = Settings::get('telegram_token');
-        $chat = Settings::get('telegram_chat_id');
-        if ($token === '' || $chat === '' || Config::get('env') === 'test') {
+        if (Settings::secret('telegram_token') === '') {
             return false;
         }
-        $ch = curl_init('https://api.telegram.org/bot' . rawurlencode($token) . '/sendMessage');
-        curl_setopt_array($ch, [
-            CURLOPT_POST => true,
-            CURLOPT_POSTFIELDS => http_build_query(['chat_id' => $chat, 'text' => $text, 'disable_web_page_preview' => 'true']),
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT => 5,
-            CURLOPT_CONNECTTIMEOUT => 3,
-        ]);
-        $res = curl_exec($ch);
-        $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
-        if ($res === false || $code !== 200) {
-            Log::error('telegram_failed', ['code' => $code]);
-            return false;
+        $chats = self::chatIds();
+        foreach ($chats as $chat) {
+            Notify::shop($chat, mb_substr($text, 0, 4000));
         }
-        return true;
+        return $chats !== [];
+    }
+
+    /**
+     * Gửi một tin tới một chat (bộ gửi của hàng đợi).
+     * @return array{ok:bool, retry:bool, error:?string, id:?string}
+     */
+    public static function deliverRow(array $row): array
+    {
+        $token = Settings::secret('telegram_token');
+        if ($token === '') {
+            return ['ok' => false, 'retry' => false, 'error' => 'Chưa có bot token', 'id' => null];
+        }
+        $r = HttpClient::postForm('https://api.telegram.org/bot' . rawurlencode($token) . '/sendMessage',
+            ['chat_id' => (string) $row['recipient'], 'text' => (string) $row['body'], 'disable_web_page_preview' => 'true'], [], 8);
+        if ($r['status'] === 200) {
+            $j = json_decode($r['body'], true);
+            return ['ok' => true, 'retry' => false, 'error' => null, 'id' => is_array($j) ? (string) ($j['result']['message_id'] ?? '') : null];
+        }
+        $j = json_decode($r['body'], true);
+        $desc = is_array($j) ? (string) ($j['description'] ?? '') : '';
+        // 400 (chat không tồn tại), 401 (sai token), 403 (bot bị chặn / chưa vào nhóm): lỗi cấu hình, không thử lại
+        $retry = $r['status'] === 0 || $r['status'] === 429 || $r['status'] >= 500;
+        return ['ok' => false, 'retry' => $retry, 'error' => 'Telegram ' . ($r['status'] ?: 'mạng') . ($desc !== '' ? ': ' . $desc : ($r['error'] ? ': ' . $r['error'] : '')), 'id' => null];
+    }
+
+    /**
+     * Nút "Gửi thử" trong admin: gửi ngay tới từng chat ID và báo kết quả từng chat.
+     * @return array<string, array{ok:bool, error:?string}>
+     */
+    public static function test(string $text): array
+    {
+        $out = [];
+        foreach (self::chatIds() as $chat) {
+            $out[$chat] = Notify::sendTest('telegram', $chat, $text);
+        }
+        return $out;
     }
 
     public static function orderPaid(array $o, string $extra = ''): void

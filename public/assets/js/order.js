@@ -79,6 +79,7 @@ function start() {
     method: null, zoneId: null, slot: null, slots: [], day: null, draft: null, busy: false,
     coupon: '', q: null, qv: 0, sheets: 1, pay: B.bank === false && B.cash ? 'cash' : 'bank',
     ids: [],
+    notify: null, // kênh thông báo khách chọn; null = mặc định
   };
   let keySeq = 0;
 
@@ -163,7 +164,7 @@ function start() {
         ids: S.ids.filter((x) => x.id).map((x) => ({ id: x.id, qty: x.qty, addons: x.addons })),
         designs: D ? D.serialize() : [],
         name: $('name').value, phone: $('phone').value, address: $('address').value, note: $('note').value,
-        email: $('email').value, app: $('contactApp').value, appId: $('contactId').value, pay: S.pay,
+        email: $('email').value, app: $('contactApp').value, appId: $('contactId').value, pay: S.pay, notify: S.notify,
       }));
     } catch (e) { /* bộ nhớ đầy hoặc chế độ riêng tư */ }
   }
@@ -762,6 +763,48 @@ function start() {
   }
   function syncAppId() { $('contactId').disabled = !$('contactApp').value; }
 
+  /* ---------- kênh nhận thông báo (SPEC 3.7, 10.1): chỉ kênh đang bật và hợp với số điện thoại / email ---------- */
+  const NOTIFY_ORDER = ['zns', 'sms', 'email'];
+  function notifyOffered() {
+    const on = B.notify || [];
+    const ph = normPhone($('phone').value);
+    const vn = !!ph && ph.charAt(0) === '0';
+    const em = $('email').value.trim();
+    const emOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em);
+    return NOTIFY_ORDER.filter((c) => on.indexOf(c) !== -1 && ((c === 'email') ? emOk : vn));
+  }
+  // Mặc định giống máy chủ (Notify::chosen): Zalo nếu có, không thì SMS; cộng email nếu có
+  function notifyDefault(offered) {
+    const out = [];
+    if (offered.indexOf('zns') !== -1) out.push('zns'); else if (offered.indexOf('sms') !== -1) out.push('sms');
+    if (offered.indexOf('email') !== -1) out.push('email');
+    return out;
+  }
+  function notifyChosen() {
+    const offered = notifyOffered();
+    const picked = S.notify === null ? notifyDefault(offered) : S.notify;
+    return offered.filter((c) => picked.indexOf(c) !== -1);
+  }
+  function renderNotify() {
+    const box = $('fNotify');
+    if (!box) return;
+    const offered = notifyOffered();
+    box.hidden = !offered.length;
+    const chosen = notifyChosen();
+    const wrap = $('notifyCh');
+    const key = offered.join(',') + '|' + chosen.join(',');
+    if (wrap.getAttribute('data-k') === key) return;
+    wrap.setAttribute('data-k', key);
+    wrap.textContent = '';
+    offered.forEach((c) => {
+      const l = document.createElement('label');
+      const i = document.createElement('input');
+      i.type = 'checkbox'; i.value = c; i.checked = chosen.indexOf(c) !== -1; i.setAttribute('data-testid', 'notify-' + c);
+      l.appendChild(i); l.appendChild(document.createTextNode(T('notify_' + c)));
+      wrap.appendChild(l);
+    });
+  }
+
   /* ---------- kiểm tra & gửi đơn ---------- */
   const PHONE_VN = /^0[2-9]\d{8}$/, PHONE_INT = /^\+[1-9]\d{6,14}$/;
   function normPhone(v) {
@@ -815,7 +858,7 @@ function start() {
       method: S.method, zone_id: S.zoneId, address: $('address').value.trim(), slot: S.slot,
       name: $('name').value.trim(), phone: $('phone').value.trim(), note: $('note').value.trim(),
       email: $('email').value.trim(), contact_app: $('contactApp').value, contact_id: $('contactApp').value ? $('contactId').value.trim() : '',
-      pay: S.pay, lang: B.lang,
+      pay: S.pay, lang: B.lang, notify: notifyChosen(),
     };
     api('POST', '/api/drafts/' + S.draft.track + '/submit', body).then((j) => {
       if (j.ok) { clearSaved(); window.location.href = '/don/' + j.track; return; }
@@ -1217,7 +1260,17 @@ function start() {
   });
   $('contactApp').addEventListener('change', () => { syncAppId(); if ($('contactApp').value) $('contactId').focus(); save(); });
   ['email', 'contactId'].forEach((id) => $(id).addEventListener('input', save));
+  ['email', 'phone'].forEach((id) => $(id).addEventListener('input', renderNotify));
+  $('notifyCh').addEventListener('change', () => {
+    const all = Array.prototype.map.call($('notifyCh').querySelectorAll('input'), (i) => i);
+    // giữ lựa chọn cũ của kênh đang ẩn (vd khách sửa email), cập nhật kênh đang hiện
+    const prev = S.notify === null ? notifyDefault(notifyOffered()) : S.notify.slice();
+    all.forEach((i) => { const k = prev.indexOf(i.value); if (i.checked && k === -1) prev.push(i.value); if (!i.checked && k !== -1) prev.splice(k, 1); });
+    S.notify = prev;
+    save();
+  });
   renderApps();
+  renderNotify();
   $('zones').addEventListener('click', (e) => {
     const b = e.target.closest('[data-zone]');
     if (!b) return;
@@ -1405,6 +1458,8 @@ function start() {
     if (saved.app && B.apps && B.apps[saved.app]) { $('contactApp').value = saved.app; $('contactId').value = saved.appId || ''; }
     syncAppId();
     if (saved.pay === 'cash' && B.cash) S.pay = 'cash';
+    if (Array.isArray(saved.notify)) S.notify = saved.notify.filter((c) => NOTIFY_ORDER.indexOf(c) !== -1);
+    renderNotify();
     $('address').value = saved.address || ''; $('note').value = saved.note || '';
     loadDraft(saved);
   }

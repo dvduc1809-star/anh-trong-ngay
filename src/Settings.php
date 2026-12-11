@@ -20,6 +20,22 @@ final class Settings
         'cash_noshow_hours' => '2',
         'bank_bin' => '', 'bank_name' => '', 'bank_account' => '', 'bank_holder' => '',
         'webhook_key' => '', 'telegram_token' => '', 'telegram_chat_id' => '',
+        // Giai đoạn 8 (SPEC 10): kênh thông báo cho khách — mặc định TẮT; bí mật lưu mã hoá (Settings::secret)
+        'notify_webpush' => '0', 'notify_zns' => '0', 'notify_sms' => '0', 'notify_email' => '0',
+        'quiet_start' => '22:00', 'quiet_end' => '07:00',
+        'vapid_public' => '', 'vapid_private' => '', 'vapid_subject' => '',
+        'zns_app_id' => '', 'zns_secret' => '', 'zns_access_token' => '', 'zns_refresh_token' => '', 'zns_token_expires' => '',
+        'zns_endpoint' => 'https://business.openapi.zalo.me/message/template', 'zns_templates' => '',
+        'sms_provider' => 'esms', 'sms_api_key' => '', 'sms_secret_key' => '', 'sms_brandname' => '', 'sms_sandbox' => '0',
+        'sms_url' => '', 'sms_auth' => '',
+        'smtp_host' => '', 'smtp_port' => '587', 'smtp_security' => 'tls', 'smtp_user' => '', 'smtp_pass' => '',
+        'smtp_from' => '', 'smtp_from_name' => '',
+    ];
+
+    /** Các khoá là bí mật: lưu mã hoá AES-256-GCM (App\Crypto), không bao giờ hiện lại nguyên văn trong admin. */
+    public const SECRETS = [
+        'telegram_token', 'vapid_private', 'zns_secret', 'zns_access_token', 'zns_refresh_token',
+        'sms_api_key', 'sms_secret_key', 'sms_auth', 'smtp_pass',
     ];
 
     public static function all(): array
@@ -43,6 +59,24 @@ final class Settings
     public static function int(string $k): int
     {
         return (int) self::get($k);
+    }
+
+    /**
+     * Đọc bí mật đã mã hoá. Giá trị cũ còn lưu dạng chữ thường (vd telegram_token từ v1) vẫn đọc được;
+     * lần lưu sau sẽ được mã hoá.
+     */
+    public static function secret(string $k): string
+    {
+        $v = self::get($k);
+        if (str_starts_with($v, Crypto::PREFIX)) {
+            return Crypto::decrypt($v) ?? '';
+        }
+        return $v;
+    }
+
+    public static function setSecret(string $k, string $v): void
+    {
+        self::set($k, $v === '' ? '' : Crypto::encrypt($v));
     }
 
     public static function set(string $k, string $v): void

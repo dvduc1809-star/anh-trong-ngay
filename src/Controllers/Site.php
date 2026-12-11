@@ -98,6 +98,8 @@ final class Site
                 'cash' => Cash::enabled() ? ['max' => Cash::maxTotal()] : null,
                 'bank' => Settings::bankReady(),
                 'apps' => Contact::APPS,
+                // Kênh thông báo khách chọn được (SPEC 3.7): kênh đang bật; trình duyệt lọc tiếp theo số điện thoại / email
+                'notify' => array_values(array_intersect(\App\Notify::enabledChannels(), \App\Notify::CHOOSABLE)),
                 'i18n' => I18n::jsDict(),
             ],
         ]);
@@ -136,8 +138,35 @@ final class Site
             'qr' => $qr,
             'due' => $due,
             'canReorder' => !in_array($o['status'], ['pending', 'expired'], true) && Orders::photosKept((int) $o['id']) && Settings::get('accepting') === '1',
+            // Web Push (SPEC 10.1): khoá công khai VAPID; trang này dùng manifest riêng để iPhone "Thêm vào MH chính" mở đúng đơn
+            'pushKey' => \App\Notify::enabled('webpush') && in_array($o['status'], Api::PUSH_STATUSES, true) ? Settings::get('vapid_public') : '',
+            'manifest' => '/don/' . $o['track_token'] . '/manifest.webmanifest',
             'now' => Clock::now(),
         ]);
+    }
+
+    /**
+     * Manifest riêng của trang theo dõi: trên iPhone, Web Push chỉ chạy khi web được "Thêm vào MH chính";
+     * start_url trỏ về đúng đơn để mở từ biểu tượng là thấy đơn (bộ nhớ của ứng dụng đã cài tách khỏi Safari).
+     */
+    public static function trackManifest(string $token): never
+    {
+        $o = Orders::byTrack($token);
+        if ($o === null || $o['status'] === 'draft') {
+            throw new HttpException(404, 'not_found');
+        }
+        $base = json_decode((string) file_get_contents(PUBLIC_ROOT . '/manifest.webmanifest'), true);
+        $m = (is_array($base) ? $base : []) + ['icons' => []];
+        unset($m['share_target']);
+        $m['id'] = '/don/' . $o['track_token'];
+        $m['start_url'] = '/don/' . $o['track_token'];
+        $m['name'] = Settings::get('shop_name') . ' · ' . Orders::displayCode($o['code']);
+        $m['short_name'] = Orders::displayCode($o['code']);
+        header('Content-Type: application/manifest+json; charset=utf-8');
+        header('Cache-Control: private, no-store');
+        header('X-Robots-Tag: noindex');
+        echo json_encode($m, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
     }
 
     public static function lookup(): never

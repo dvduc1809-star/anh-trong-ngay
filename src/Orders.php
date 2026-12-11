@@ -317,6 +317,8 @@ final class Orders
         if ($app['error'] !== null) {
             $errors['contact'] = $app['error'];
         }
+        // Kênh nhận thông báo (SPEC 3.7): chỉ kênh đang bật và hợp với số điện thoại / email
+        $notify = Notify::chosen($in['notify'] ?? null, Notify::offered(Notify::enabledChannels(), $phone, $email));
         $quote = Cart::quote($items, (string) ($in['coupon'] ?? ''), $phone, $zone ? (int) $zone['fee'] : null);
         if ($quote['coupon'] !== null && !$quote['coupon']['ok']) {
             $errors['coupon'] = (string) $quote['coupon']['reason'];
@@ -343,7 +345,7 @@ final class Orders
         $status = $pay === 'cash' ? 'pending_cash' : 'pending';
         // Ngôn ngữ của khách lúc chốt đơn (khách có thể đổi ngôn ngữ giữa chừng): dùng cho thông báo, biên nhận
         $lang = I18n::valid($in['lang'] ?? null) ? (string) $in['lang'] : (string) $order['lang'];
-        $result = Db::tx(function () use ($order, $items, $photos, $p, $quote, $couponRow, $method, $zone, $address, $slot, $name, $phone, $note, $email, $app, $pay, $status, $lang): array {
+        $result = Db::tx(function () use ($order, $items, $photos, $p, $quote, $couponRow, $method, $zone, $address, $slot, $name, $phone, $note, $email, $app, $pay, $status, $lang, $notify): array {
             $locked = Db::one('SELECT * FROM orders WHERE id = ? FOR UPDATE', [$order['id']]);
             if ($locked['status'] !== 'draft') {
                 throw new HttpException(409, 'already_submitted');
@@ -371,12 +373,12 @@ final class Orders
             $now = Clock::now();
             $slotAt = new \DateTimeImmutable($slot . ':00');
             Db::run(
-                'UPDATE orders SET code = ?, status = ?, lang = ?, name = ?, phone = ?, email = ?, contact_app = ?, contact_id = ?, note = ?, method = ?,
+                'UPDATE orders SET code = ?, status = ?, lang = ?, name = ?, phone = ?, email = ?, contact_app = ?, contact_id = ?, notify = ?, note = ?, method = ?,
                  zone_id = ?, zone_name = ?, address = ?,
                  slot_at = ?, qty_total = ?, sheets = ?, summary = ?, subtotal = ?, coupon_code = ?, discount = ?, ship_fee = ?, ship_discount = ?,
                  total = ?, pay_method = ?, print_after = ?, expires_at = ?, submitted_at = ?, updated_at = ? WHERE id = ?',
                 [
-                    $code, $status, $lang, $name, $phone, $email, $app['app'], $app['id'], $note !== '' ? $note : null, $method,
+                    $code, $status, $lang, $name, $phone, $email, $app['app'], $app['id'], $notify ? implode(',', $notify) : null, $note !== '' ? $note : null, $method,
                     $zone['id'] ?? null, $zone['name'] ?? null,
                     $address !== '' ? $address : null, $slot . ':00', min(65535, Cart::pieces($items)), min(65535, $quote['sheets']), Cart::summary($items), $p['subtotal'],
                     $couponRow['code'] ?? null, $p['discount'], $p['ship_fee'], $p['ship_discount'], $p['total'], $pay,
@@ -405,6 +407,7 @@ final class Orders
                 $after = self::find((int) $order['id']);
             }
             Telegram::cashOrder($after);
+            Notify::forOrder($after, 'cash_accepted');
         }
         return ['order' => $after, 'errors' => []];
     }
@@ -502,6 +505,10 @@ final class Orders
                 Db::run('UPDATE orders SET review_note = ? WHERE id = ?', [mb_substr($note, 0, 300), $o['id']]);
             }
             self::event((int) $o['id'], $after['status'], $after['status'], $actor, $note);
+            if ($after['status'] !== 'pending' && $due !== 0 && ($after['status'] !== 'pending_cash' || $due < 0)) {
+                // SPEC 10.1: báo khách khoản cần thu thêm / sẽ hoàn (đơn tiền mặt chưa trả: khách trả đúng số mới khi tới nhận)
+                Notify::forOrder($after, $due > 0 ? 'topup' : 'refund', Clock::sql() . '|' . $due);
+            }
             if ($after['status'] === 'paid') {
                 PrintFiles::enqueue((int) $o['id']);
             }
@@ -569,7 +576,9 @@ final class Orders
             if ($to === 'paid') {
                 PrintFiles::enqueue($orderId); // SPEC 8.4: đơn đã trả tiền → tự tạo file in qua hàng đợi
             }
-            return self::find($orderId);
+            $after = (array) self::find($orderId);
+            Notify::onStatus($after, (string) $o['status'], $to); // SPEC 10.1: xếp tin cho khách trong cùng giao dịch
+            return $after;
         });
     }
 

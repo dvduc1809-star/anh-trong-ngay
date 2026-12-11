@@ -346,3 +346,68 @@ Mỗi mục ghi: ngày, vấn đề, lựa chọn, lý do, cách đổi lại. Q
 
 - **Lựa chọn:** migration 0012 tạo dữ liệu mặc định một lần (`design_seeded`) và **bật ba loại một lần** (`design_types_enabled_once`), như ảnh thẻ (D-050). Giá tạm: polaroid vuông 15.000, mini 10.000; collage 10×15 15.000, 13×18 25.000, 15×21 30.000, A4 50.000; sticker 3×3 4.000, 4×4 5.000, 5×5 6.000, 5×7 8.000 ₫ — HANDOFF "Anh cần điền". Ép plastic mặc định chỉ áp dụng ảnh in và ảnh thẻ (chủ tiệm thêm loại khác ở "Tuỳ chọn thêm").
 - **Sửa đơn:** dòng polaroid / collage / sticker chỉ đổi được số lượng và tuỳ chọn thêm (giữ kiểu, ảnh, khung cắt, chú thích) — như ảnh thẻ.
+
+---
+
+# Giai đoạn 8 · Thông báo (SPEC 10)
+
+## D-057 · 2026-12-12 · Hàng đợi thông báo ("outbox") trong CSDL, xếp trong cùng giao dịch đổi trạng thái
+
+- **Vấn đề:** gửi tin ngay lúc đổi trạng thái làm chậm webhook / trang admin (mỗi kênh vài giây), mất tin khi nhà cung cấp lỗi, và có thể gửi tin cho trạng thái bị huỷ (rollback).
+- **Lựa chọn:** bảng `notifications` vừa là hàng đợi vừa là nhật ký. `Orders::transition()` gọi `Notify::onStatus()` **trong cùng giao dịch**; cron gửi (`Notify::run`, tối đa ~10 giây mỗi lượt). Mỗi dòng có khoá `dedupe` UNIQUE = sha1(đơn | sự kiện | kênh | người nhận | khoá phụ) → `INSERT IGNORE`, không gửi trùng dù bấm hai lần / webhook gửi lại. Lỗi tạm thời (mạng, 429, 5xx) thử lại sau 1, 5, 15, 60 phút, quá 5 lần thì "Lỗi"; lỗi cấu hình (sai khoá, sai brandname, 400/401/403) dừng ngay. Gửi xong / bỏ hẳn thì **che số điện thoại, email** trong nhật ký (SPEC 14) và xoá dữ liệu mẫu ZNS / nội dung Web Push. Nhật ký giữ 90 ngày.
+- **Gửi ngay sau khi trả trang:** nếu máy chủ có `fastcgi_finish_request` (PHP-FPM) hoặc `litespeed_finish_request` (LiteSpeed — AZDIGI hay dùng) thì cuối yêu cầu web gửi luôn tối đa 10 tin (8 giây) sau khi khách đã nhận trang; không có thì chờ cron.
+- **Cách đổi lại:** muốn gửi đồng bộ thì gọi `Notify::run()` ngay sau `Orders::transition()`; muốn bỏ hàng đợi một kênh thì thêm driver gửi thẳng.
+
+## D-058 · 2026-12-12 · Sự kiện, tin khẩn, giờ im lặng
+
+- **Sự kiện gửi khách:** `paid` (đã nhận tiền), `cash_accepted` (đã nhận đơn tiền mặt), `expiring` (còn ≤ 5 phút giữ chỗ — cron quét, bỏ qua nếu lúc gửi đơn đã trả tiền), `expired`, `ready` (chỉ đơn **nhận tại tiệm**; đơn giao báo ở `shipping`), `shipping`, `done`, `topup` / `refund` (sửa đơn sau khi khách đã trả: cần thu thêm / tiệm sẽ hoàn). Đơn **huỷ** không gửi tin (tiệm huỷ thường đã nói chuyện với khách).
+- **Tin khẩn** (vẫn gửi trong giờ im lặng): `paid`, `cash_accepted`, `expiring`, `expired` — đều là kết quả của việc khách vừa làm, khách đang chờ. Tin khác trong giờ im lặng (mặc định 22:00–07:00, sửa được, đặt hai giờ bằng nhau để tắt) được hẹn tới hết giờ im lặng.
+- **ZNS** luôn chỉ gửi 06:00–22:00 (quy định của Zalo), kể cả tin khẩn → hẹn tới 06:00. Telegram cho tiệm không có giờ im lặng.
+- **Cách đổi lại:** `Notify::URGENT`, `Notify::eventFor()`.
+
+## D-059 · 2026-12-12 · Web Push viết bằng PHP thuần, chỉ gửi tới máy chủ push của trình duyệt lớn
+
+- **Lựa chọn:** không dùng thư viện (minishlink/web-push kéo theo nhiều gói, sandbox không cài được Composer). Tự viết theo RFC 8291/8188 (aes128gcm: ECDH P-256 bằng `openssl_pkey_derive`, HKDF bằng `hash_hkdf`, AES-128-GCM) và RFC 8292 (VAPID: JWT ES256 bằng `openssl_sign`, đổi chữ ký DER → r||s). Test giải mã lại bằng khoá "trình duyệt" và kiểm chữ ký JWT.
+- **Chống SSRF:** địa chỉ push do trình duyệt khách gửi lên; máy chủ chỉ POST tới `fcm.googleapis.com`, `android.googleapis.com`, `*.push.services.mozilla.com`, `*.push.apple.com`, `*.notify.windows.com` (https, cổng 443). Kiểm khoá p256dh nằm trên đường cong. Tối đa 5 thiết bị mỗi đơn, giới hạn 20 lần đăng ký / IP / giờ. Quyền = biết track token (128 bit, như trang theo dõi).
+- **iPhone:** Web Push chỉ chạy khi web đã "Thêm vào MH chính" (iOS ≥ 16.4). Trang theo dõi có **manifest riêng** (`/don/<token>/manifest.webmanifest`, `start_url` = trang đơn) vì ứng dụng đã cài có bộ nhớ tách khỏi Safari — mở từ biểu tượng là thấy đúng đơn. Trình duyệt không hỗ trợ: hiện hướng dẫn (iPhone) hoặc báo "chưa hỗ trợ".
+- **Tạo khoá VAPID mới** xoá mọi đăng ký cũ (không dùng được với khoá mới); trình duyệt khách tự huỷ và đăng ký lại khi bấm bật.
+- **Cách đổi lại:** thêm máy chủ push vào `WebPush::HOSTS` nếu một trình duyệt dùng máy chủ khác (nhật ký sẽ báo "Địa chỉ push không được phép").
+
+## D-060 · 2026-12-12 · Kênh khách chọn khi đặt
+
+- **Lựa chọn:** trang đặt hiện ô chọn Zalo / SMS (chỉ khi số Việt Nam) và Email (khi có nhập email), chỉ kênh đang bật và đủ cấu hình. Mặc định tick **Zalo nếu bật, không thì SMS** (không tick cả hai để tiệm không trả hai lần phí) và **Email** nếu có email. Máy chủ lọc lại (`Notify::offered`, `Notify::chosen`) và lưu `orders.notify`. Web Push không chọn ở đây mà bật ở trang theo dõi (cần quyền của trình duyệt).
+- **Cách đổi lại:** `Notify::chosen()` + `notifyDefault()` trong `order.js`.
+
+## D-061 · 2026-12-12 · Zalo ZNS: mẫu theo sự kiện, tham số khai báo, tự làm mới token
+
+- **Lựa chọn:** mỗi sự kiện một template ID (chữ số) + danh sách tham số `ten_tham_so={bien}` (tên tham số theo mẫu đã duyệt trên Zalo — mỗi OA đặt tên khác nhau nên không viết cứng). Sự kiện chưa có template ID thì không gửi Zalo. Access token OA (~25 giờ) được làm mới bằng refresh token (dùng một lần, lưu cả cặp mới, mã hoá) khi sắp hết hạn hoặc khi Zalo báo token sai (-124/-216) rồi gửi lại một lần. Địa chỉ API sửa được trong admin (Zalo đang chuyển tên miền sang Zalo Cloud / ZBS).
+- **Chưa thử với Zalo thật** (cần OA đã xác thực): định dạng theo tài liệu công khai, có test với HTTP giả — xem HANDOFF.
+
+## D-062 · 2026-12-12 · SMS: eSMS.vn + kiểu HTTP JSON chung; tin không dấu
+
+- **Lựa chọn:** driver eSMS (API công khai `SendMultipleMessage_V4_post_json`, tin CSKH `SmsType 2`, `IsUnicode 0`, có chế độ Sandbox, `RequestId` theo dòng + lần thử để không bị trừ tiền hai lần khi thử lại) và driver HTTP chung (POST `{"to","message","ref"}` + header Authorization) cho nhà cung cấp khác. Tin SMS bỏ dấu (`Text::ascii`), đổi ₫ → "d", tối đa 459 ký tự (3 tin ghép).
+- **Lưu ý:** tin CSKH qua brandname phải khớp mẫu đã đăng ký với nhà mạng — chủ tiệm sửa mẫu tin trong admin cho khớp (HANDOFF).
+
+## D-063 · 2026-12-12 · Email: máy khách SMTP tự viết
+
+- **Lựa chọn:** không dùng PHPMailer (thêm phụ thuộc cho ~150 dòng cần dùng). Hỗ trợ SSL (465), STARTTLS (587, **bắt buộc thành công** nếu chọn), không mã hoá (chỉ máy chủ nội bộ); AUTH LOGIN; thư văn bản UTF-8 base64, tiêu đề RFC 2047; kiểm chứng chỉ máy chủ. Chống chèn header: bỏ CR/LF ở tiêu đề / tên người gửi; email người nhận đã kiểm khi đặt. Test chạy với máy chủ SMTP giả (`tests/fixtures/fake-smtp.php`).
+
+## D-064 · 2026-12-12 · Bí mật trong settings được mã hoá
+
+- **Lựa chọn:** `App\Crypto` (AES-256-GCM, khoá = HKDF-SHA256 từ `app_key` trong config.php). `Settings::secret()` / `setSecret()` cho token Telegram, khoá VAPID bí mật, secret / token Zalo, khoá SMS, mật khẩu SMTP. Bản sao lưu CSDL không đủ để đọc bí mật. Giá trị cũ chưa mã hoá (token Telegram của v1) vẫn đọc được và được mã hoá ở lần lưu sau. Admin không bao giờ in lại bí mật: ô để trống = giữ, tick "Xoá" = xoá.
+- **Hệ quả:** đổi `app_key` thì phải nhập lại các bí mật (ghi vào SECURITY.md ở giai đoạn 11).
+
+## D-065 · 2026-12-12 · Telegram cho tiệm và các cảnh báo
+
+- **Lựa chọn:** nhiều chat ID (tối đa 10, số hoặc @kênh). `Telegram::send()` xếp một tin mỗi chat vào cùng hàng đợi (thử lại khi Telegram lỗi / 429). Tin mới: tờ in lỗi (khi tờ chuyển sang "lỗi", không báo trùng), tạo file in lỗi (sau 5 lần thử), sao lưu lỗi (một lần mỗi ngày), **cron không chạy** (> 15 phút; kiểm khi admin mở / tự làm mới trang đơn, nhắc lại tối đa 3 giờ một lần — cron không tự báo được việc chính nó không chạy). Số điện thoại khách chỉ có trong tin đơn mới / đơn tiền mặt cho chủ tiệm (SPEC 14); nhật ký gửi vẫn che.
+- **Chưa làm ở giai đoạn này:** "agent mất kết nối > 10 phút trong giờ mở cửa" (giai đoạn 9 — chưa có agent) và "chất liệu sắp hết" (giai đoạn 10 — kho). Hai cảnh báo này dùng `ShopAlerts` / `Telegram::send` sẵn có.
+- **Cách đổi lại:** `ShopAlerts::CRON_STALE`, `CRON_REPEAT`.
+
+## D-066 · 2026-12-12 · Admin tự làm mới mỗi 15 giây
+
+- **Lựa chọn:** trang Đơn hàng gọi `GET /admin/api/don?tab=&q=&since=` mỗi 15 giây; máy chủ dựng lại phần danh sách (`views/admin/orders_list.php`, dùng chung với trang) và trả các đơn vừa sang "đã thanh toán" sau mốc `since` (id lớn nhất của `order_events` → `paid` lúc mở trang). Không thay danh sách khi người dùng đang gõ / chọn trong đó; lỗi mạng thì giãn dần (tối đa 2 phút) và báo trên thanh trạng thái; hết phiên đăng nhập thì báo tải lại. Bỏ `location.reload()` 60 giây của v1. Nút "Đã nhận tiền" dùng `data-confirm` thay cho `onclick` nội dòng (chuẩn bị CSP chặt hơn ở giai đoạn 11).
+- **Tiếng "ting"** dựng bằng Web Audio (không cần tệp); trình duyệt chỉ cho phát sau khi người dùng bấm vào trang một lần — thanh trạng thái nhắc nếu chưa bấm. **Thông báo trình duyệt** (Notification API của trang, không phải Web Push). Bật / tắt lưu theo từng tài khoản (`admins.alert_sound`, `alert_browser`; mặc định có tiếng, không thông báo).
+
+## D-067 · 2026-12-12 · Trang Thông báo riêng, chỉ chủ tiệm
+
+- **Lựa chọn:** `/admin/thong-bao` (chủ tiệm): Telegram, giờ im lặng, Web Push (tạo khoá, gửi thử tới chính trình duyệt), email, Zalo ZNS, SMS, mẫu tin 9 sự kiện × 5 ngôn ngữ (mặc định trong `src/lang/*.php`, khoá `ntf.*`; bản sửa lưu ở `notify_templates`; để trống nội dung = không gửi; kiểm biến lạ), nhật ký 200 tin gần nhất có lọc. Khối Telegram ở trang Cài đặt được thay bằng liên kết; route `/admin/telegram-test` cũ bỏ. Chi tiết đơn (mọi vai trò) hiện kênh khách chọn và các tin đã gửi (đã che người nhận). Kiểm tra hệ thống thêm dòng "Kênh thông báo".

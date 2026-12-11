@@ -36,7 +36,7 @@ $pageTitle = $title ?? Settings::get('shop_name');
 <?php endif; endforeach; ?>
 <?php endif; ?>
 <link rel="icon" href="<?= asset('img/icon.svg') ?>" type="image/svg+xml">
-<link rel="manifest" href="/manifest.webmanifest">
+<link rel="manifest" href="<?= h($manifest ?? '/manifest.webmanifest') ?>">
 <link rel="apple-touch-icon" href="<?= asset('img/icon-192.png') ?>">
 <link rel="preload" href="/assets/fonts/be-vietnam-pro-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="<?= asset('css/fonts.css') ?>">
