@@ -36,14 +36,15 @@ Mỗi phiên chat làm một giai đoạn (xem mục 5 của chỉ dẫn project
 - `php tests/run.php`: **309 test đạt, 0 lỗi** (59.343 phép kiểm) — mới: NotifyTest (24: mã hoá bí mật, chọn kênh, giờ im lặng / ZNS, bỏ dấu SMS, chống trùng, sự kiện theo trạng thái, eSMS tới HTTP giả + che số, thử lại 1-5-15-60 rồi lỗi hẳn, giờ im lặng end-to-end, sắp hết hạn + bỏ qua khi đã trả, tiền mặt / thu thêm / hoàn, mẫu sửa + mẫu trống, ZNS làm mới token, ZNS ban đêm, SMTP với máy chủ giả + sai mật khẩu + mất kết nối, chống chèn header, Web Push: SSRF, giải mã RFC 8291, chữ ký VAPID, 410 xoá đăng ký, Telegram nhiều chat / 403 / 429, cảnh báo tiệm, dọn dẹp), NotifyHttpTest (10: phân quyền chủ tiệm / nhân viên / khách, CSRF, bí mật không lộ, kiểm dữ liệu từng kênh, mẫu tin, gửi thử, API Web Push: tắt / sai token / SSRF / tối đa 5 / đơn huỷ / tắt, manifest riêng, kênh lưu khi đặt, tự làm mới + mốc + XSS, tuỳ chọn cảnh báo, chi tiết đơn).
 - `php scripts/check-i18n.php`: OK, 5 ngôn ngữ × 483 khoá.
 - `npx playwright test`: **189 đạt**, 66 bỏ qua ở 5 cỡ màn hình — mới `e2e/notify.spec.js` (chọn kênh theo số / email và lưu vào đơn; bật / tắt Web Push với dịch vụ push giả, bằng bàn phím; iPhone hướng dẫn + manifest; khối push 5 ngôn ngữ không tràn; admin tự làm mới + "ting" + thông báo trình duyệt + nhớ tuỳ chọn + hộp xác nhận; trang Thông báo mọi cỡ màn hình, tạo khoá VAPID, sửa mẫu).
-- PHPStan 2.1.17 tại chỗ: không lỗi mới (2 cảnh báo "ignore không dùng" có sẵn).
+- PHPStan 2.4.0 tại chỗ: không lỗi.
 - CI GitHub Actions: xem mục "Kết quả CI" ngay dưới.
 
 ### Kết quả CI
-- (cập nhật sau khi CI chạy xong)
+- PR #10, commit a37a0e2: **xanh toàn bộ** — PHP 8.1 (không Imagick) / 8.4 (Imagick) / 8.5 + MariaDB 10.11, PHP 8.4 + MySQL 8, PHPStan · khoá dịch · composer/npm audit, Playwright 5 cỡ màn hình, gói phát hành.
+- Lần chạy đầu đỏ ở PHPStan (bản trên CI mới hơn bản tại chỗ): 3 chỗ trong `Notify` / `Zns` — đã sửa. Từ nay chạy PHPStan tại chỗ bằng bản mới nhất (lệnh trong CLAUDE.md).
 
 ### Lưu ý cho phiên sau
-- **Các PR #2, #3, #4, #7, #8, #9 và PR giai đoạn 8 vẫn chưa merge** (bước merge tự động bị kiểm tra an toàn chặn). PR giai đoạn 8 mở vào `feat/stage-7-polaroid-collage-sticker`. Nếu `main` chưa có giai đoạn 8 thì tạo nhánh giai đoạn 9 từ `feat/stage-8-notifications` và mở PR vào nhánh đó.
+- **Các PR #2, #3, #4, #7, #8, #9 và #10 (giai đoạn 8) vẫn chưa merge** (bước merge tự động bị kiểm tra an toàn chặn). PR #10 mở vào `feat/stage-7-polaroid-collage-sticker`. Nếu `main` chưa có giai đoạn 8 thì tạo nhánh giai đoạn 9 từ `feat/stage-8-notifications` và mở PR vào nhánh đó.
 - Migration tiếp theo: **0014**.
 - Giai đoạn 9 (agent): cảnh báo Telegram "agent mất kết nối > 10 phút trong giờ mở cửa" — dùng `Telegram::send()` / thêm hàm vào `ShopAlerts` (D-065); Kiểm tra hệ thống thêm "agent online". Gọi mạng (nếu có) qua `HttpClient`.
 - Giai đoạn 10 (admin): cảnh báo "chất liệu sắp hết" qua `ShopAlerts`; nhật ký thao tác nên ghi cả thay đổi ở trang Thông báo (hiện chỉ `Log::info`); quyền nhân viên với trang Thông báo (hiện chỉ chủ tiệm).
