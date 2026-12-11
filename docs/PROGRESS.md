@@ -37,6 +37,12 @@ Mỗi phiên chat làm một giai đoạn (xem mục 5 của chỉ dẫn project
 - `php scripts/check-i18n.php`: OK, 2 ngôn ngữ × 234 khoá.
 - `npx playwright test`: **80 đạt**, 5 bỏ qua (chụp màn hình) ở 5 cỡ màn hình — gồm luồng SPEC 19.2 (3 khổ từ JPEG/PNG/HEIC + mã giảm giá + VietQR + webhook → đã nhận tiền).
 
+### Kết quả CI (GitHub Actions, PR #6) — **xanh toàn bộ**
+PHP 8.1 / 8.4 + Imagick / 8.4 + MySQL 8 / 8.5, PHPStan level 6 + khoá dịch + audit, Playwright 5 cỡ màn hình, gói phát hành: đạt.
+
+### Trạng thái PR
+- **PR #6 chưa merge**: CI xanh nhưng lệnh merge tự động bị chặn bởi kiểm tra an toàn của phiên làm việc (không phải lỗi code). Phiên sau: nếu PR #6 vẫn mở thì merge (squash) trước; nếu vẫn không merge được thì tạo nhánh giai đoạn 3 từ `feat/stage2-order-model` và mở PR nối tiếp.
+
 ### Việc của SPEC 1–3 chuyển sang giai đoạn sau (ghi rõ để không sót)
 - SPEC 2 "mỗi tờ in có trạng thái riêng, in lại dòng/tờ có lý do, hao hụt" → **giai đoạn 3** (bảng tờ in khi dựng PDF).
 - SPEC 3.1 cảnh báo ảnh trùng (hash cảm nhận), PWA Web Share Target, đọc ngày chụp EXIF → **giai đoạn 4** (xử lý ảnh trong trình duyệt). Giới hạn 200 ảnh đã làm.
