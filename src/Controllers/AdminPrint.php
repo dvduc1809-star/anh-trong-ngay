@@ -276,7 +276,13 @@ final class AdminPrint
         exit;
     }
 
-    /** Số tờ đang chờ in theo chất liệu (cho trang đơn hàng). @return list<array{name:string, n:int}> */
+    /**
+
+     * Số tờ đang chờ in theo chất liệu (cho trang đơn hàng).
+
+     * @return list<array{name:string, n:int}>
+
+     */
     public static function waitingByMedia(): array
     {
         return Db::all(

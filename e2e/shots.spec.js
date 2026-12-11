@@ -53,5 +53,12 @@ test('shots', async ({ page, request }, info) => {
   await page.goto('/admin/cai-dat'); await snap('12-admin-settings');
   await page.goto('/admin/san-pham'); await snap('13-admin-catalog');
   await page.goto('/admin/khuyen-mai'); await snap('14-admin-coupons');
+  await page.goto('/admin/may-in'); await snap('16-admin-printers');
+  const pid = String(execFileSync('php', [path.join(__dirname, '..', 'tests', 'e2e-paid-order.php')])).trim();
+  await page.goto('/admin/don/' + pid + '/file-in.pdf').catch(() => {});
+  await page.goto('/admin/don/' + pid + '#to-in');
+  await page.locator('[data-testid=sheet] img').last().scrollIntoViewIfNeeded();
+  await page.waitForTimeout(800);
+  await snap('17-admin-sheets');
   await page.goto('/'); await snap('15-home-myorders');
 });

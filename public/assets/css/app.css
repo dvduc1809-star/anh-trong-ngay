@@ -425,5 +425,5 @@ select.input{appearance:auto}
 .sheet-card details summary{cursor:pointer;color:var(--ink);min-height:44px;display:flex;align-items:center}
 .sheet-card .why{color:var(--warn);overflow-wrap:anywhere}
 .pr-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:16px}
-.pr-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px}
+.pr-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;align-items:end}
 .pr-form .field .input{min-height:44px}

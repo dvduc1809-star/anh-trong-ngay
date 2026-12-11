@@ -139,3 +139,59 @@ Mỗi mục ghi: ngày, vấn đề, lựa chọn, lý do, cách đổi lại. Q
 
 - SPEC 13.1: nhân viên không vào được giá. Phân quyền chi tiết làm ở giai đoạn 10; tạm thời `Auth::requireOwner()` cho các trang này, sửa đơn và hoàn tiền. Loại sản phẩm chưa có luồng đặt (`Catalog::IMPLEMENTED`) không bật được.
 - Giá bậc mặc định chỉ nạp cho 10×15 (đúng ví dụ SPEC 1.5); khổ khác chủ tiệm tự thêm.
+
+## D-022 · 2026-12-11 · Thông số ghép khổ theo máy in (bảng `printers`)
+
+- **Vấn đề:** SPEC 8.1 ghi "mỗi máy in một bộ" thông số; giai đoạn 2 để thông số trong cài đặt chung (`imp_*_mm`). Canh chỉnh (SPEC 8.4) cũng theo từng máy.
+- **Lựa chọn:** bảng `printers` (lề, dải nhãn, khe cắt, phần tràn, in không lề, số đo + hệ số canh chỉnh). Ghép khổ luôn theo **máy mặc định**; thông số được chép vào từng tờ (`print_sheets.spec`) lúc ghép. Migration 0008 tạo máy "Epson L8050" từ `imp_*_mm` cũ; các cài đặt đó được giữ nhưng không còn dùng.
+- **Lý do:** tờ đã ghép không đổi khi chủ tiệm sửa thông số (an toàn khi đang in dở); chuẩn bị cho agent gắn với một máy (giai đoạn 9).
+- **Cách đổi lại:** muốn ghép theo máy khác cho từng đơn thì truyền thông số máy đó vào `PrintFiles::layoutFor()`.
+
+## D-023 · 2026-12-11 · Bộ ghi PDF tự viết (`App\Pdf`)
+
+- **Vấn đề:** SPEC 8.4 cho chọn FPDF (kèm vendor/) hoặc tự viết bộ ghi tối giản.
+- **Lựa chọn:** tự viết (~250 dòng): trang kích thước bất kỳ, ảnh JPEG nhúng nguyên byte (DCTDecode, không giải mã/nén lại → nhanh, ít bộ nhớ, đúng chất lượng 95), ảnh xám nén zlib, nét vector, chữ Helvetica. Ghi thẳng ra file từng đối tượng; ảnh dùng nhiều lần chỉ nhúng một lần.
+- **Lý do:** không thêm phụ thuộc Composer (hosting không cần vendor/ cho phần này), chỉ cần ext zlib có sẵn; đủ đơn giản để đọc hiểu; test bằng `qpdf --check`, `pdfinfo`, `pdftoppm` trong CI.
+- **Cách đổi lại:** thay `App\Pdf` bằng lớp bọc FPDF có cùng các hàm `page/jpeg/line/text/close`.
+
+## D-024 · 2026-12-11 · Chữ trong PDF: dải nhãn không dấu; hướng dẫn 5 ngôn ngữ là ảnh dựng sẵn
+
+- **Vấn đề:** chữ có dấu tiếng Việt, chữ Trung/Hàn/Nga trong PDF cần nhúng phông (TrueType/CID, bảng ToUnicode) — phức tạp, nặng (phông CJK hàng chục MB), và GD trên hosting chưa chắc có FreeType.
+- **Lựa chọn:** dải nhãn tờ in (chỉ chủ tiệm đọc) dùng Helvetica chuẩn, chữ **không dấu** (`IA-0012 | To 2/5 | Giay anh bong A4 | 10x15 x3`). Khối hướng dẫn 5 ngôn ngữ của trang canh chỉnh được **dựng sẵn thành ảnh xám** trên máy phát triển (`scripts/render-calibration-text.py`, phông DejaVu Sans + Noto Sans CJK), commit vào `resources/calibration/` và nhúng thẳng vào PDF.
+- **Lý do:** an toàn (không phụ thuộc phông trên server), nhẹ (ảnh ~100 KB), chữ in ra rõ ở 200 DPI.
+- **Cách đổi lại:** chú thích polaroid (giai đoạn 7) cần chữ khách nhập nên sẽ dựng chữ vào ảnh tấm (GD + phông tự host); khi đó có thể dùng cùng cách cho dải nhãn có dấu.
+
+## D-025 · 2026-12-11 · Vạch cắt không bao giờ đè lên ảnh
+
+- **Vấn đề:** vùng in có lề không in được 3 mm, tấm xếp sát mép vùng in (cần thế để đạt bảng 8.3), nên nhiều chỗ không còn trống để vẽ vạch cắt "ở mép vùng in".
+- **Lựa chọn:** vạch chỉ vẽ ở chỗ trống, cách ảnh ≥ 0,5 mm, dài 1–4 mm. Đường cắt dọc luôn có vạch trong **làn vạch cắt** ở đầu dải nhãn (ảnh không lấn xuống dải nhãn). Đường cắt ngang có vạch ở mép trái/phải khi còn chỗ: phần thừa nhỏ thì dồn hết sang trái, và bỏ phần tràn cạnh ngoài nếu bỏ đi thì có chỗ vẽ vạch. Kết quả: mọi khổ trong bảng 8.3 đều đủ vạch; khổ trộn ngẫu nhiên ≥ 97 % đường cắt có vạch (test).
+- **Lý do:** vạch đè lên ảnh sẽ để lại nét đen trên mép sản phẩm khi cắt lệch dao; giảm số tấm/tờ để có chỗ vẽ vạch thì tốn giấy.
+- **Cách đổi lại:** hằng số `SheetLayout::MARK_*`, `LANE_*`, `MAX_SHIFT`.
+
+## D-026 · 2026-12-11 · Ảnh từng tấm dựng sẵn đúng hướng ô, không xoay trong PDF
+
+- **Lựa chọn:** `Images::renderPiece()` dựng ảnh mỗi tấm theo đúng hướng ô trên tờ (xoay điểm ảnh 90° theo chiều kim đồng hồ khi cần) và kèm phần tràn **theo từng cạnh**; PDF chỉ đặt ảnh, không dùng ma trận xoay. Khung cắt sát mép ảnh không đủ ảnh để lấy phần tràn thì phóng nhẹ quanh tâm khung (`Images::bleedSource`, ~1–2 %).
+- **Lý do:** dễ kiểm (ảnh tấm xem được bằng mắt, test ảnh mẫu vàng), agent/trình xem PDF nào cũng hiển thị giống nhau, phần tràn từng cạnh khác nhau được.
+- **Cách đổi lại:** đặt ảnh với ma trận xoay trong `Pdf::jpeg()` nếu cần tiết kiệm thời gian dựng.
+
+## D-027 · 2026-12-11 · Hàng đợi việc nền chung (`jobs`)
+
+- **Lựa chọn:** bảng `jobs` dùng chung cho mọi việc nền (giai đoạn 3: tạo file in; sau này: thông báo, ảnh xem trước…). Mỗi (loại, mã) chỉ một việc đang chờ (UNIQUE trên cột `open`). Cron chạy tối đa ~50 giây/lượt (cron 1 phút không chạy chồng; có `GET_LOCK` phòng khi chồng). Việc "thuê" 10 phút; tiến trình chết giữa chừng thì lượt sau làm lại. Lỗi: thử lại sau 1/5/15/60 phút, quá 5 lần thì dừng và báo ở đơn.
+- **Lý do:** shared hosting không có tiến trình nền; việc nặng phải chia nhỏ để nằm trong `max_execution_time 300`.
+- **Cách đổi lại:** đổi thời gian mỗi lượt bằng biến môi trường `INANH_JOB_SECONDS` trong lệnh cron.
+
+## D-028 · 2026-12-11 · Tờ in: lưu bố cục, sửa đơn thì ghép lại, trạng thái tờ không tự đổi trạng thái đơn
+
+- **Lựa chọn:** `print_sheets` lưu bố cục (toạ độ tuyệt đối từng tấm) và thông số. Sửa đơn (chỉ được trước khi in) → bỏ tờ và tệp cũ, tạo lại. "Ghép lại" theo thông số máy in hiện tại chỉ cho chủ tiệm và chỉ khi chưa có tờ nào đang/đã in. In lại (tờ hoặc một số tấm của một dòng) luôn tạo tờ mới có lý do. Đổi trạng thái tờ **không** tự chuyển trạng thái đơn ở giai đoạn này.
+- **Lý do:** không bao giờ âm thầm in lại hay mất dấu tờ đã in (SPEC 12.3); việc tự chuyển đơn sang "đã in" khi agent báo đủ tờ sẽ quyết ở giai đoạn 9 cùng agent.
+- **Cách đổi lại:** thêm vào `PrintFiles::setStatus()` lệnh `Orders::transition(..., 'printed')` khi mọi tờ gốc đã in.
+
+## D-029 · 2026-12-11 · Quyền: tờ in cho mọi tài khoản, máy in/canh chỉnh chỉ chủ tiệm
+
+- **Lựa chọn:** nhân viên xem/tải PDF, đổi trạng thái tờ, in lại có lý do (đúng việc "xử lý đơn, in" của SPEC 13.1). Trang Máy in (thông số, canh chỉnh) và "Ghép lại" chỉ chủ tiệm (là cài đặt).
+- **Cách đổi lại:** giai đoạn 10 chuyển sang quyền bật/tắt theo vai trò.
+
+## D-030 · 2026-12-11 · Màu trong PDF: DeviceRGB ở giai đoạn 3
+
+- **Lựa chọn:** ảnh trong PDF khai báo DeviceRGB (ảnh đã là sRGB sau khi GD mã hoá lại). Gắn hồ sơ sRGB chuẩn (ICCBased) và chuyển màu P3 → sRGB là việc của giai đoạn 4 (SPEC 9).
+- **Cách đổi lại:** `Pdf::jpeg()` đổi `/DeviceRGB` thành `[/ICCBased n 0 R]` với hồ sơ sRGB đi kèm repo.

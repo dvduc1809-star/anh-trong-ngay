@@ -498,10 +498,16 @@ final class PrintFiles
         });
     }
 
-    /** Tờ đang chờ in / lỗi của đơn (cho trang chi tiết). @return array<string,int> */
+    /**
+
+     * Tờ đang chờ in / lỗi của đơn (cho trang chi tiết).
+
+     * @return array<string,int>
+
+     */
     public static function counts(int $orderId): array
     {
-        $out = array_fill_keys(self::SHEET_STATUSES, 0);
+        $out = ['queued' => 0, 'printing' => 0, 'printed' => 0, 'failed' => 0];
         foreach (Db::all('SELECT status, COUNT(*) n FROM print_sheets WHERE order_id = ? GROUP BY status', [$orderId]) as $r) {
             $out[(string) $r['status']] = (int) $r['n'];
         }

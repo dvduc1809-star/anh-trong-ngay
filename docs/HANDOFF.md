@@ -19,6 +19,9 @@ Các mục dưới đây cần thông tin thật của anh. Code đã có chỗ 
 | Giá theo bậc cho các khổ khác 10×15 (nếu muốn) | Admin › Sản phẩm & giá › Khổ & giá | 2 |
 | Ngày nghỉ, giờ lễ Tết | Admin › Cài đặt › Ngày nghỉ & giờ đặc biệt | 2 |
 | Công suất mỗi ngày theo **tờ A4** (bản mới tự đổi từ số tấm của v1 ÷ 3) và số phút chuẩn bị mỗi tờ | Admin › Cài đặt › Giờ & công suất | 2 |
+| Thông số máy in (lề, khe cắt, phần tràn) nếu khác mặc định Epson L8050, bật/tắt in không lề | Admin › Máy in | 3 |
+| **Canh chỉnh máy in**: tải trang canh chỉnh, in thường 100%, đo A, B, C, D bằng thước, nhập vào | Admin › Máy in › Canh chỉnh | 3 |
+| Lệnh cron chạy **mỗi phút** nếu hosting cho phép (hàng đợi tạo file in làm ~50 giây mỗi lượt) | cPanel › Cron Jobs | 3 |
 | Thông số các mẫu ảnh thẻ (kiểm lại theo quy định hiện hành) | Admin › Sản phẩm (giai đoạn 6) | 6 |
 | Bản PHP và loại CSDL (MariaDB hay MySQL) của gói hosting AZDIGI | Báo lại để chỉnh CI cho khớp (DECISIONS D-006) | 1 |
 
@@ -29,6 +32,9 @@ Các mục dưới đây cần thông tin thật của anh. Code đã có chỗ 
 ## 3. Việc còn lại
 
 - Giai đoạn 2: ảnh HEIC chia sẻ thẳng từ thư viện ảnh (PWA, Android) bị bỏ qua vì server không đọc HEIC; khách chọn ảnh trong trang vẫn dùng HEIC bình thường (chuyển đổi trong trình duyệt).
+- Giai đoạn 3: cần thử trên máy in thật — in một đơn mẫu, đo các tấm bằng thước (sai lệch ≤ 0,5 mm sau canh chỉnh), cắt theo vạch cắt; kiểm preset không lề cho khổ A4 (đưa vào docs/AGENT-TEST.md ở giai đoạn 9).
+- Giai đoạn 3: hệ số canh chỉnh đã lưu nhưng chỉ có tác dụng khi in bằng agent (giai đoạn 9); in tay từ PDF thì in "Thực tế / 100%", không co giãn.
+- Giai đoạn 3: dải nhãn tờ in ghi chữ không dấu (DECISIONS D-024).
 - Giai đoạn 2: phông chữ đơn cách (mono) đang lấy từ Google Fonts như v1 nên dấu tiếng Việt hiện lỗi khi Google bị chặn; giai đoạn 5 tự host phông chữ.
 
 

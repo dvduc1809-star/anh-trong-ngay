@@ -26,7 +26,7 @@ final class SheetLayout
     public const LABEL_PT = 6.0;
     public const LABEL_BASE = 0.8;
     /** Làn vạch cắt trong dải nhãn: từ mép trên dải nhãn + LANE_TOP tới + LANE_BOTTOM. */
-    public const LANE_TOP = 0.4;
+    public const LANE_TOP = 0.5;
     public const LANE_BOTTOM = 2.0;
     /** Dải nhãn đủ cao cho cả làn vạch cắt và dòng chữ. */
     public const LANE_MIN_LABEL = 4.0;
@@ -97,7 +97,13 @@ final class SheetLayout
         return [self::r(($sw - $bw) / 2), self::r(($sh - $bh) / 2), $bw, $bh];
     }
 
-    /** Biên vùng in (mm): [x0, y0, x1, y1 (đáy vùng đặt tấm), y2 (đáy dải nhãn)]. @return array{0:float,1:float,2:float,3:float,4:float} */
+    /**
+
+     * Biên vùng in (mm): [x0, y0, x1, y1 (đáy vùng đặt tấm), y2 (đáy dải nhãn)].
+
+     * @return array{0:float,1:float,2:float,3:float,4:float}
+
+     */
     public static function bounds(array $spec): array
     {
         $m = (float) $spec['margin'];
@@ -142,7 +148,13 @@ final class SheetLayout
         ];
     }
 
-    /** Vùng ảnh in ra của tấm (khung cắt + phần tràn). @return array{0:float,1:float,2:float,3:float} x0,y0,x1,y1 */
+    /**
+
+     * Vùng ảnh in ra của tấm (khung cắt + phần tràn).
+
+     * @return array{0:float,1:float,2:float,3:float} x0,y0,x1,y1
+
+     */
     public static function imageRect(array $item, array $spec): array
     {
         [$l, $t, $r, $b] = self::bleedOf($item, $spec);
@@ -233,7 +245,13 @@ final class SheetLayout
         return $out;
     }
 
-    /** Đường cắt không có vạch nào (để báo trong admin/IMPOSITION.md). @return list<array{0:string,1:float}> */
+    /**
+
+     * Đường cắt không có vạch nào (để báo trong admin/IMPOSITION.md).
+
+     * @return list<array{0:string,1:float}>
+
+     */
     public static function unmarked(array $sheet): array
     {
         if ($sheet['full']) {
@@ -255,7 +273,13 @@ final class SheetLayout
         return $miss;
     }
 
-    /** Vị trí chữ dải nhãn: [x, y đường chân chữ] (mm) hoặc null nếu dải nhãn quá hẹp. @return array{0:float,1:float}|null */
+    /**
+
+     * Vị trí chữ dải nhãn: [x, y đường chân chữ] (mm) hoặc null nếu dải nhãn quá hẹp.
+
+     * @return array{0:float,1:float}|null
+
+     */
     public static function labelAt(array $spec): ?array
     {
         if ((float) $spec['label'] < 2.5) {

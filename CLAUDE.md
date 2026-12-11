@@ -19,6 +19,8 @@ composer stan                               # PHPStan level 6 (cần vendor/; sa
 php -d memory_limit=1G /tmp/phpstan.phar analyse -c phpstan.neon   # PHPStan tại chỗ: tải phpstan.phar từ GitHub Releases (sandbox tải được)
 php scripts/gen-fixtures.php                # sinh lại ca mẫu dùng chung PHP↔JS (tests/fixtures/pricing.json, geometry.json) khi CỐ Ý đổi công thức
 npx playwright test unit                    # so công thức JS (geometry.js, pricing.js) với ca mẫu
+UPDATE_GOLDEN=1 php tests/run.php Golden     # dựng lại ảnh mẫu vàng (docs/imposition/*.png, tests/fixtures/golden/) khi CỐ Ý đổi tờ in
+python3 scripts/render-calibration-text.py  # dựng lại khối chữ 5 ngôn ngữ của trang canh chỉnh (sau khi sửa resources/calibration/instructions.json)
 bash scripts/build-release.sh               # gói phát hành dist/anh-trong-ngay-<VERSION>.zip
 ```
 
@@ -30,7 +32,11 @@ CI (`.github/workflows/ci.yml`): test PHP trên PHP 8.1 (không Imagick) / 8.4 (
 public/index.php      router (bảng $routes) + chế độ bảo trì khi CSDL chậm hơn code
 src/                  App\…: Orders, Cart, Catalog, Coupons, Pricing, Imposition, Schedule, Payments, Images, Seed, VietQR, Backup, Migrator, Schema, Auth…
                       Catalog = đọc danh mục (bảng sizes = KHỔ, xem D-010); Cart = chuẩn hoá dòng khách gửi + báo giá; Seed = dữ liệu mặc định (D-011)
-src/Controllers/      Site (trang khách), Api (JSON), Admin, AdminCatalog (sản phẩm & giá, mã giảm giá)
+                      In (giai đoạn 3, docs/IMPOSITION.md): Imposition (ghép khổ) → SheetLayout (toạ độ tờ, phần tràn, vạch cắt, dải nhãn)
+                      → PrintFiles (tờ in CSDL, ảnh từng tấm, PDF, xem trước, in lại) → Pdf (bộ ghi PDF); Jobs (hàng đợi cron);
+                      Printers (thông số + canh chỉnh mỗi máy); Calibration (trang canh chỉnh, hệ số)
+src/Controllers/      Site (trang khách), Api (JSON), Admin, AdminCatalog (sản phẩm & giá, mã giảm giá), AdminPrint (tờ in, máy in)
+resources/            tài nguyên không public dùng khi chạy (khối chữ hướng dẫn trang canh chỉnh dựng sẵn)
 public/assets/js/     order.js (ES module) + geometry.js, pricing.js, exif.js, phash.js (nạp qua import map, D-019); track.js, home.js, pwa.js
 public/manifest.webmanifest, public/sw.js   PWA + Web Share Target (POST /chia-se)
 src/lang/<mã>.php     từ điển giao diện (khoá "js.*" được gửi sang JavaScript)
@@ -51,7 +57,9 @@ docs/                 SPEC, PROGRESS, DECISIONS, V1-AUDIT, HANDOFF…
 - **Mọi chuyển trạng thái đơn** đi qua `Orders::transition()` và ghi `order_events` (lượt mã giảm giá đổi theo, `Coupons::onOrderStatus`). Bước kế tiếp: `Orders::nextStatus()`.
 - Đơn nhiều dòng: `order_items` (một ảnh nhiều dòng). Khách gửi `lines: [{photo_id, size_id, qty, addons, fit, crop}]`; server luôn qua `Cart::items()` + `Cart::quote()`.
 - Tính tiền: `Pricing::quote` (PHP) ↔ `pricing.js`; hình học: `Images` ↔ `geometry.js`. Đổi một bên phải đổi bên kia và chạy `scripts/gen-fixtures.php`.
-- Số tờ A4 / công suất: `Imposition::pack()` (hàm thuần, đạt bảng SPEC 8.3).
+- Số tờ A4 / công suất: `Imposition::pack()` (hàm thuần, đạt bảng SPEC 8.3) theo **máy in mặc định** (`Printers`).
+- File in: đơn sang `paid` → `PrintFiles::enqueue()` → cron `Jobs::run()`. Tạo ngay luôn bọc trong `PrintFiles::withLock()`. Đổi dòng đơn đã ghép thì gọi `PrintFiles::invalidate()`. Tệp in nằm `storage/print/<mã số đơn>/`, xoá cùng ảnh.
+- Việc nền mới: thêm loại vào `Jobs::handler()`; bộ xử lý `fn (int $ref, float $deadline): bool` (false = làm tiếp lượt sau).
 - **Server luôn tính lại** giá, khung cắt, công suất; không tin số client gửi.
 - Ảnh tải lên luôn được **giải mã rồi mã hoá lại**; không lưu file gốc khách gửi.
 - Hình học ảnh có nguồn chuẩn ở PHP; JS phải khớp, có test đối chiếu chung `tests/fixtures/geometry.json` (từ giai đoạn 2–4).
@@ -75,6 +83,8 @@ docs/                 SPEC, PROGRESS, DECISIONS, V1-AUDIT, HANDOFF…
 - `fresh_db()` chạy trước **mỗi** test: xoá dữ liệu mọi bảng (trừ `schema_migrations`), nạp `seed.sql` + `Seed::defaults()`, cố định giờ `2026-12-10 10:00:00`.
 - `make_order(['lines' => fn ($photos) => [...]])`, `lines_for($orderId, $sizeId, $qty, $addons)`, `laminate_id()` trong `tests/lib.php`. Test trình duyệt tạo mã giảm giá bằng `php tests/e2e-coupon.php MA kieu gia_tri`.
 - Test HTTP: `require_once __DIR__ . '/../http_lib.php'`; `req()`, `http_order()`, `admin_jar($user, $role)` (`'owner'` | `'staff'`), `csrf_of()`.
+- Ảnh mẫu vàng: `tests/Unit/GoldenTest.php` (so điểm ảnh có sai số; PDF dựng lại bằng `pdftoppm` nếu có). Test PDF dùng `qpdf --check`, `pdfinfo` khi có (CI cài `poppler-utils qpdf`).
+- Test file in: `fresh_db()` xoá thư mục `storage/print/*` (mã số đơn bắt đầu lại từ 1). `Jobs::$handlers['loai']` để giả bộ xử lý. Test trình duyệt tạo đơn đã trả tiền: `php tests/e2e-paid-order.php`.
 - Test migration dùng CSDL riêng `<CSDL test>_mig` (hàm `mig_pdo()` trong `tests/Unit/MigratorTest.php`).
 - Giao diện kiểm ở 5 cỡ màn hình, không tràn ngang (cả tiếng Nga, Trung, Hàn), có trạng thái tải/rỗng/lỗi, dùng được bằng bàn phím, tương phản WCAG AA, không lỗi console.
 

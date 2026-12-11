@@ -33,7 +33,7 @@ final class Pdf
     private float $pageH = 0;
     private bool $inPage = false;
 
-    public function __construct(private string $path, private string $title = '')
+    public function __construct(string $path, private string $title = '')
     {
         $fh = fopen($path, 'wb');
         if ($fh === false) {
