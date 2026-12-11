@@ -33,7 +33,7 @@ final class Imposition
     private int $gap;
 
     /** @param array<string,float> $params */
-    private function __construct(private array $params)
+    private function __construct(array $params)
     {
         $this->gap = self::u($params['gap']);
     }

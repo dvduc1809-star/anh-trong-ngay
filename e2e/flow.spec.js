@@ -252,7 +252,9 @@ test('admin: đăng nhập, xác nhận tiền, in, tải zip, giao, cài đặt
   const dl = page.waitForEvent('download');
   await page.getByTestId('zip').click();
   const file = await dl;
-  expect(file.suggestedFilename()).toBe('IA0001_10x15.zip');
+  expect(file.suggestedFilename()).toBe('IA0001.zip');
+  await page.getByTestId('next').click();
+  await expect(page.getByTestId('flash')).toContainText('Cắt & đóng gói');
   await page.getByTestId('next').click();
   await expect(page.getByTestId('flash')).toContainText('Sẵn sàng');
   await page.getByTestId('next').click();

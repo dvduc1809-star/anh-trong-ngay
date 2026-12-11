@@ -317,6 +317,8 @@
       img = fit ? '<img alt="" src="' + esc(p.url) + '">' :
         '<img alt="" src="' + esc(p.url) + '" style="width:' + (10000 / c.w) + '%;height:' + (10000 / c.h) + '%;left:' + (-c.x / c.w * 100) + '%;top:' + (-c.y / c.h * 100) + '%">';
     }
+    // Ô nhỏ (giỏ, cửa sổ khổ): h là cạnh dài tối đa — giấy ngang thì thu chiều cao để không tràn ô
+    if (h && o[0] > o[1]) h = Math.round(h * o[1] / o[0]);
     return '<span class="sheet' + (fit ? ' fit' : '') + '" style="aspect-ratio:' + o[0] + '/' + o[1] + (h ? ';height:' + h + 'px' : '') + '"><span class="in">' + img + '</span>' +
       '<i class="cm tl"></i><i class="cm tr"></i><i class="cm bl"></i><i class="cm br"></i></span>';
   }
@@ -496,7 +498,8 @@
   function tierHint(q) {
     var best = null;
     q.order.forEach(function (sid) { var s = sizeById(sid), n = s && nextTier(s, q.bySize[sid]); if (n && (!best || n.more < best.more)) best = n; });
-    return best ? T('tier_hint', { n: best.more, size: best.name, p: vnd(best.price) }) : '';
+    // Chỉ gợi ý khi còn thiếu ít (≤ 10 tấm), tránh thúc khách mua thêm quá nhiều
+    return best && best.more <= 10 ? T('tier_hint', { n: best.more, size: best.name, p: vnd(best.price) }) : '';
   }
   function renderBar() {
     var q = quote();

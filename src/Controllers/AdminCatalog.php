@@ -90,7 +90,7 @@ final class AdminCatalog
 
     public static function saveProducts(): never
     {
-        $user = Auth::requireOwner();
+        Auth::requireOwner();
         Csrf::verify();
         $section = (string) ($_POST['section'] ?? '');
         $errors = [];
@@ -240,7 +240,6 @@ final class AdminCatalog
                 throw new HttpException(400, 'bad_section');
         }
         Settings::flush();
-        unset($user);
         Admin::flashMsg($errors ? implode(' ', $errors) : 'Đã lưu.', $errors ? 'err' : 'ok');
         Http::redirect('/admin/san-pham#' . $section);
     }
