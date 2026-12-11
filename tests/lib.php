@@ -101,6 +101,9 @@ function fresh_db(): void
     App\Settings::flush();
     App\Catalog::flush();
     App\Telegram::$sent = [];
+    App\HttpClient::$fake = null;
+    App\HttpClient::$log = [];
+    App\Notify::$drivers = null;
     App\Clock::fix(new DateTimeImmutable('2026-12-10 10:00:00'));
     // Mã số đơn bắt đầu lại từ 1 sau mỗi lần xoá bảng: xoá file in cũ để test sau không dùng nhầm tệp của test trước
     foreach (glob(App\Config::storage('print') . '/*', GLOB_ONLYDIR) ?: [] as $d) {
@@ -162,4 +165,42 @@ function make_order(array $over = [], array $photoSizes = [[3000, 2000]]): array
         throw new RuntimeException('make_order: ' . json_encode($r['errors']));
     }
     return $r['order'];
+}
+
+/**
+ * Bật một kênh thông báo với cấu hình giả (giai đoạn 8). Không gọi mạng: test luôn đặt HttpClient::$fake.
+ * @param array<string,string> $over
+ */
+function enable_channel(string $ch, array $over = []): void
+{
+    $cfg = match ($ch) {
+        'sms' => ['sms_provider' => 'esms', 'sms_brandname' => 'ANHTRONGNGAY'],
+        'zns' => ['zns_app_id' => '1234567890'],
+        'email' => ['smtp_host' => '127.0.0.1', 'smtp_port' => '2525', 'smtp_security' => 'none', 'smtp_from' => 'tiem@example.vn', 'smtp_from_name' => 'Ảnh Trong Ngày'],
+        'webpush' => [],
+        'telegram' => ['telegram_chat_id' => '111111'],
+        default => [],
+    };
+    $secrets = match ($ch) {
+        'sms' => ['sms_api_key' => 'K-API', 'sms_secret_key' => 'K-SECRET'],
+        'zns' => ['zns_access_token' => 'tok-1', 'zns_refresh_token' => 'ref-1', 'zns_secret' => 'app-secret'],
+        'telegram' => ['telegram_token' => '123:ABC'],
+        default => [],
+    };
+    if ($ch === 'webpush') {
+        $k = App\Channels\WebPush::generateKeys();
+        $cfg['vapid_public'] = $k['public'];
+        $cfg['vapid_subject'] = 'mailto:tiem@example.vn';
+        $secrets['vapid_private'] = $k['private'];
+    }
+    foreach ($over + $cfg as $k => $v) {
+        App\Settings::set($k, $v);
+    }
+    foreach ($secrets as $k => $v) {
+        App\Settings::setSecret($k, $v);
+    }
+    if ($ch !== 'telegram') {
+        App\Settings::set('notify_' . $ch, '1');
+    }
+    App\Settings::flush();
 }
