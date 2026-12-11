@@ -11,13 +11,43 @@ Mỗi phiên chat làm một giai đoạn (xem mục 5 của chỉ dẫn project
 | 5 | 5 ngôn ngữ, font, khách nước ngoài, trả tiền mặt | **Xong** (11/12/2026) — PR #7 vào nhánh giai đoạn 4 (xem lưu ý) |
 | 6 | Ảnh thẻ | **Xong** (11/12/2026) — PR #8 vào nhánh giai đoạn 5 (xem lưu ý) |
 | 7 | Polaroid, collage, sticker | **Xong** (12/12/2026) — PR #9 vào nhánh giai đoạn 6 (xem lưu ý) |
-| 8 | Thông báo khách + Telegram + admin tự làm mới | Chưa làm — **làm tiếp theo** |
-| 9 | Agent in tự động + API agent | Chưa làm |
+| 8 | Thông báo khách + Telegram + admin tự làm mới | **Xong** (12/12/2026) — PR vào nhánh giai đoạn 7 (xem lưu ý) |
+| 9 | Agent in tự động + API agent | Chưa làm — **làm tiếp theo** |
 | 10 | Admin: nhân viên, 2FA, nhật ký, đơn, hàng chờ in, khách, sản phẩm, khuyến mãi, kho, báo cáo, cài đặt | Chưa làm |
 | 11 | Bảo mật & hiệu năng | Chưa làm |
 | 12 | Vận hành: gói phát hành, cài/cập nhật AZDIGI, cron, sao lưu mã hoá, RUNBOOK | Chưa làm |
 | 13 | QA độc lập (không sửa code) | Chưa làm |
 | 14 | Sửa lỗi theo QA, hoàn thiện HANDOFF/ADMIN-GUIDE, báo cáo cuối | Chưa làm |
+
+---
+
+## Giai đoạn 8 · Thông báo khách, Telegram, admin tự làm mới (xong)
+
+### Đã làm (SPEC 3.7, 3.9, 10, 13.8)
+- Migration 0013: bảng `notifications` (hàng đợi + nhật ký, khoá `dedupe` UNIQUE), `push_subscriptions`, `notify_templates`; cột `orders.notify`, `admins.alert_sound / alert_browser`. Chạy lại được, đúng trên dữ liệu mẫu v1.
+- `App\Notify`: chọn kênh theo số / email (`offered`, `chosen`), giờ im lặng + tin khẩn + khung giờ ZNS (`sendAt`, hàm thuần), mẫu tin (từ điển `ntf.*` hoặc bản chủ tiệm sửa), xếp tin trong cùng giao dịch `Orders::transition` (đã nhận tiền, hết hạn, sẵn sàng, đang giao, hoàn tất), đơn tiền mặt, sửa đơn (cần thu thêm / sẽ hoàn), cron báo "sắp hết hạn" ≤ 5 phút; gửi có thuê / thử lại 1-5-15-60 phút / tối đa 5 lần; che số điện thoại, email sau khi gửi; dọn nhật ký 90 ngày; gửi ngay sau khi trả trang trên PHP-FPM / LiteSpeed.
+- Kênh (`src/Channels/`): **WebPush** (RFC 8291 + VAPID ES256 bằng OpenSSL thuần, chỉ máy chủ push của trình duyệt lớn — chống SSRF, 404/410 xoá đăng ký), **Zns** (mẫu + tham số khai báo, tự làm mới token, số 84…), **Sms** (eSMS.vn + HTTP chung, tin không dấu), **Mailer** (SMTP tự viết: SSL / STARTTLS, AUTH LOGIN, UTF-8). `HttpClient` (một chỗ gọi mạng, giả được trong test). `Crypto` + `Settings::secret/setSecret`: bí mật lưu mã hoá AES-256-GCM.
+- Telegram: nhiều chat ID, gửi qua hàng đợi; `ShopAlerts`: tờ in lỗi, tạo file in lỗi, cron không chạy (kiểm khi admin mở / tự làm mới), sao lưu lỗi (cron bắt lỗi, báo một lần mỗi ngày).
+- Khách: ô chọn Zalo / SMS / Email ở trang đặt (theo số điện thoại và email, mặc định Zalo hoặc SMS + email); trang theo dõi có khối "Bật thông báo" (Web Push qua `sw.js`, bấm thông báo mở đúng đơn; iPhone: hướng dẫn "Thêm vào MH chính"; manifest riêng mỗi đơn). API `POST/DELETE /api/orders/{track}/push`. 33 khoá dịch mới × 5 ngôn ngữ + đoạn thông báo trong trang quyền riêng tư.
+- Admin: trang **Thông báo** (`/admin/thong-bao`, chỉ chủ tiệm) — Telegram, giờ im lặng, Web Push (tạo khoá, gửi thử tới trình duyệt này), email, ZNS, SMS, nút "Gửi thử" từng kênh, mẫu tin 9 sự kiện × 5 ngôn ngữ, nhật ký có lọc. Đơn hàng **tự làm mới mỗi 15 giây** (`/admin/api/don`, phần danh sách `orders_list.php`), "ting" Web Audio + thông báo trình duyệt khi có đơn mới đã thanh toán, bật/tắt theo tài khoản (`/admin/canh-bao`). Chi tiết đơn: kênh khách chọn + thông báo đã gửi. Kiểm tra hệ thống: dòng "Kênh thông báo". Khối Telegram cũ ở Cài đặt thay bằng liên kết.
+- Tài liệu: DECISIONS D-057…D-067, CHANGELOG, HANDOFF (mục "Anh cần điền" cho từng kênh, việc cần thử với tài khoản thật), I18N, CLAUDE.md.
+
+### Kết quả test (sandbox, PHP 8.3 + MariaDB 10.11 + Imagick)
+- `php tests/run.php`: **309 test đạt, 0 lỗi** (59.343 phép kiểm) — mới: NotifyTest (24: mã hoá bí mật, chọn kênh, giờ im lặng / ZNS, bỏ dấu SMS, chống trùng, sự kiện theo trạng thái, eSMS tới HTTP giả + che số, thử lại 1-5-15-60 rồi lỗi hẳn, giờ im lặng end-to-end, sắp hết hạn + bỏ qua khi đã trả, tiền mặt / thu thêm / hoàn, mẫu sửa + mẫu trống, ZNS làm mới token, ZNS ban đêm, SMTP với máy chủ giả + sai mật khẩu + mất kết nối, chống chèn header, Web Push: SSRF, giải mã RFC 8291, chữ ký VAPID, 410 xoá đăng ký, Telegram nhiều chat / 403 / 429, cảnh báo tiệm, dọn dẹp), NotifyHttpTest (10: phân quyền chủ tiệm / nhân viên / khách, CSRF, bí mật không lộ, kiểm dữ liệu từng kênh, mẫu tin, gửi thử, API Web Push: tắt / sai token / SSRF / tối đa 5 / đơn huỷ / tắt, manifest riêng, kênh lưu khi đặt, tự làm mới + mốc + XSS, tuỳ chọn cảnh báo, chi tiết đơn).
+- `php scripts/check-i18n.php`: OK, 5 ngôn ngữ × 483 khoá.
+- `npx playwright test`: **189 đạt**, 66 bỏ qua ở 5 cỡ màn hình — mới `e2e/notify.spec.js` (chọn kênh theo số / email và lưu vào đơn; bật / tắt Web Push với dịch vụ push giả, bằng bàn phím; iPhone hướng dẫn + manifest; khối push 5 ngôn ngữ không tràn; admin tự làm mới + "ting" + thông báo trình duyệt + nhớ tuỳ chọn + hộp xác nhận; trang Thông báo mọi cỡ màn hình, tạo khoá VAPID, sửa mẫu).
+- PHPStan 2.1.17 tại chỗ: không lỗi mới (2 cảnh báo "ignore không dùng" có sẵn).
+- CI GitHub Actions: xem mục "Kết quả CI" ngay dưới.
+
+### Kết quả CI
+- (cập nhật sau khi CI chạy xong)
+
+### Lưu ý cho phiên sau
+- **Các PR #2, #3, #4, #7, #8, #9 và PR giai đoạn 8 vẫn chưa merge** (bước merge tự động bị kiểm tra an toàn chặn). PR giai đoạn 8 mở vào `feat/stage-7-polaroid-collage-sticker`. Nếu `main` chưa có giai đoạn 8 thì tạo nhánh giai đoạn 9 từ `feat/stage-8-notifications` và mở PR vào nhánh đó.
+- Migration tiếp theo: **0014**.
+- Giai đoạn 9 (agent): cảnh báo Telegram "agent mất kết nối > 10 phút trong giờ mở cửa" — dùng `Telegram::send()` / thêm hàm vào `ShopAlerts` (D-065); Kiểm tra hệ thống thêm "agent online". Gọi mạng (nếu có) qua `HttpClient`.
+- Giai đoạn 10 (admin): cảnh báo "chất liệu sắp hết" qua `ShopAlerts`; nhật ký thao tác nên ghi cả thay đổi ở trang Thông báo (hiện chỉ `Log::info`); quyền nhân viên với trang Thông báo (hiện chỉ chủ tiệm).
+- Giai đoạn 11 (bảo mật): `admin-live.js` đã bỏ `onclick` nội dòng ở danh sách đơn; còn `onclick` ở trang khác của admin. `Crypto` dùng `app_key` — ghi cách xoay khoá vào SECURITY.md.
 
 ---
 
