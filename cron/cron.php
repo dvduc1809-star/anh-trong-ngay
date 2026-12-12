@@ -29,6 +29,9 @@ $expiring = App\Notify::scanExpiring();
 $notified = App\Notify::run($started + 10);
 $notifyClean = App\Notify::cleanup();
 // Hàng đợi việc nền (tạo file in…): làm tới ~50 giây mỗi lượt cho kịp cron 1 phút; việc lớn làm tiếp ở lượt sau.
+// Agent in (SPEC 12.3, 10.2): tờ hết hạn thuê quay lại hàng đợi (có nhãn kiểm tra); báo agent mất kết nối trong giờ mở cửa
+$leases = App\Agents::expireLeases();
+$agentsOffline = App\Agents::checkOffline();
 $jobs = App\Jobs::run($started + (float) (getenv('INANH_JOB_SECONDS') ?: 50));
 
 // Sao lưu mỗi ngày một lần (lần chạy đầu tiên sau 02:00). Lỗi thì báo Telegram (SPEC 10.2) và thử lại ở lượt sau.
@@ -51,6 +54,6 @@ if ((int) Clock::now()->format('H') >= 2 && (!is_file($marker) || trim((string) 
     }
 }
 file_put_contents(App\Config::storage('logs') . '/cron.last', Clock::sql());
-echo sprintf("webhooks_from_queue=%d expired=%d cash_released=%d drafts_removed=%d photo_sets_removed=%d id_photo_sets_removed=%d expiring_notices=%d notify_sent=%d notify_retry=%d notify_failed=%d notify_logs_removed=%d jobs_done=%d jobs_partial=%d jobs_failed=%d%s\n",
+echo sprintf("webhooks_from_queue=%d expired=%d cash_released=%d drafts_removed=%d photo_sets_removed=%d id_photo_sets_removed=%d expiring_notices=%d notify_sent=%d notify_retry=%d notify_failed=%d notify_logs_removed=%d jobs_done=%d jobs_partial=%d jobs_failed=%d agent_leases_expired=%d agents_offline=%d%s\n",
     $queued, $expired, $cash, $clean['drafts'], $clean['photos'], $clean['id_photos'], $expiring, $notified['sent'], $notified['retry'], $notified['failed'], $notifyClean['logs'],
-    $jobs['done'], $jobs['partial'], $jobs['failed'], $jobs['skipped'] ? ' (hàng đợi đang chạy ở lượt khác)' : '');
+    $jobs['done'], $jobs['partial'], $jobs['failed'], $leases, $agentsOffline, $jobs['skipped'] ? ' (hàng đợi đang chạy ở lượt khác)' : '');

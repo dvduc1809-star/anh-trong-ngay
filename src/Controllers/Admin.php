@@ -238,6 +238,7 @@ final class Admin
             'isOwner' => Auth::role() === 'owner',
             'sheets' => \App\PrintFiles::sheets((int) $o['id']),
             'mediaNames' => \App\PrintFiles::mediaNames(),
+            'agentNames' => array_column(\App\Db::all('SELECT id, name FROM agents'), 'name', 'id'),
             'printJob' => \App\Jobs::pending('print_file', (int) $o['id']),
             'notifications' => \App\Notify::forOrderLog((int) $o['id']),
             'pushSubs' => (int) Db::value('SELECT COUNT(*) FROM push_subscriptions WHERE order_id = ?', [$o['id']]),

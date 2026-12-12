@@ -15,6 +15,8 @@ $appRoot = is_file(__DIR__ . '/app-path.php') ? (string) require __DIR__ . '/app
 require $appRoot . '/src/bootstrap.php';
 
 use App\Controllers\Admin;
+use App\Controllers\AdminAgent;
+use App\Controllers\AgentApi;
 use App\Controllers\AdminCatalog;
 use App\Controllers\AdminNotify;
 use App\Controllers\AdminPrint;
@@ -60,6 +62,20 @@ $routes = [
     ['GET', '#^/api/thumb/([0-9a-f]{32})/(\d+)$#', [Api::class, 'thumb']],
     ['POST', '#^/api/webhook/sepay$#', [Api::class, 'webhook']],
 
+    // Agent in tự động (SPEC 12.2): Bearer token, chỉ HTTPS
+    ['POST', '#^/api/agent/pair$#', [AgentApi::class, 'pair']],
+    ['GET', '#^/api/agent/config$#', [AgentApi::class, 'config']],
+    ['POST', '#^/api/agent/poll$#', [AgentApi::class, 'poll']],
+    ['POST', '#^/api/agent/claim$#', [AgentApi::class, 'claim']],
+    ['GET', '#^/api/agent/sheets/(\d+)\.pdf$#', [AgentApi::class, 'sheetPdf']],
+    ['POST', '#^/api/agent/sheets/(\d+)/result$#', [AgentApi::class, 'result']],
+    ['POST', '#^/api/agent/sheets/(\d+)/release$#', [AgentApi::class, 'release']],
+    ['GET', '#^/api/agent/calibration\.pdf$#', [AgentApi::class, 'calibration']],
+    ['GET', '#^/api/agent/backup$#', [AgentApi::class, 'backupInfo']],
+    ['GET', '#^/api/agent/backup/(db-\d{8}-\d{6}\.sql\.gz)$#', [AgentApi::class, 'backupFile']],
+    ['GET', '#^/api/agent/release$#', [AgentApi::class, 'releaseInfo']],
+    ['GET', '#^/api/agent/release/file$#', [AgentApi::class, 'releaseFile']],
+
     ['GET', '#^/admin/login$#', [Admin::class, 'loginForm']],
     ['POST', '#^/admin/login$#', [Admin::class, 'login']],
     ['POST', '#^/admin/logout$#', [Admin::class, 'logout']],
@@ -77,6 +93,8 @@ $routes = [
     ['GET', '#^/admin/to/(\d+)\.pdf$#', [AdminPrint::class, 'sheetPdf']],
     ['GET', '#^/admin/to/(\d+)\.png$#', [AdminPrint::class, 'sheetPreview']],
     ['POST', '#^/admin/to/(\d+)$#', [AdminPrint::class, 'sheetAction']],
+    ['GET', '#^/admin/thiet-bi-in$#', [AdminAgent::class, 'page']],
+    ['POST', '#^/admin/thiet-bi-in$#', [AdminAgent::class, 'save']],
     ['GET', '#^/admin/may-in$#', [AdminPrint::class, 'printers']],
     ['POST', '#^/admin/may-in$#', [AdminPrint::class, 'savePrinter']],
     ['GET', '#^/admin/may-in/(\d+)/canh-chinh\.pdf$#', [AdminPrint::class, 'calibrationPdf']],

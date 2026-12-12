@@ -131,6 +131,9 @@ final class AdminPrint
             if ($action === 'reprint') {
                 PrintFiles::reprintSheet((int) $s['id'], (string) ($_POST['reason'] ?? ''), $user);
                 Admin::flash('Đã thêm tờ in lại.');
+            } elseif ($action === 'clear_check') {
+                \App\Agents::clearCheck((int) $s['id'], $user);
+                Admin::flash('Tờ ' . PrintFiles::sheetName($s) . ': đã kiểm tra, agent được in lại tờ này.');
             } elseif (in_array($action, PrintFiles::SHEET_STATUSES, true)) {
                 PrintFiles::setStatus((int) $s['id'], $action, $user, isset($_POST['error']) ? (string) $_POST['error'] : null);
                 Admin::flash('Tờ ' . PrintFiles::sheetName($s) . ': ' . PrintFiles::STATUS_LABEL[$action]);
