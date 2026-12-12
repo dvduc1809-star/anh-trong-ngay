@@ -37,7 +37,7 @@ done
 if [ -n "${VENDOR_DIR:-}" ] && [ -d "$VENDOR_DIR/vendor" ]; then cp -R "$VENDOR_DIR/vendor" "$STAGE/"; rm -rf "$VENDOR_DIR"; fi
 mkdir -p "$STAGE/storage" && cp storage/.htaccess "$STAGE/storage/"
 mkdir -p "$STAGE/docs"
-for d in docs/RUNBOOK.md docs/HANDOFF.md docs/ADMIN-GUIDE.md; do
+for d in docs/RUNBOOK.md docs/HANDOFF.md docs/ADMIN-GUIDE.md docs/AGENT.md docs/AGENT-TEST.md; do
   if [ -f "$d" ]; then cp "$d" "$STAGE/docs/"; fi
 done
 
