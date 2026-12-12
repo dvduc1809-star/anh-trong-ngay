@@ -181,12 +181,15 @@ jobs:
         run: pyinstaller --noconfirm agent.spec
       - name: Kiểm .exe chạy được (--version, --self-test gồm in thật ra Microsoft Print to PDF)
         shell: pwsh
+        timeout-minutes: 6
         run: |
           # .exe không có cửa sổ dòng lệnh: chạy, chờ xong, đọc kết quả từ tệp --report
           foreach ($mode in '--version', '--self-test') {
             $report = Join-Path $env:RUNNER_TEMP ('agent' + $mode + '.txt')
-            $p = Start-Process -FilePath ./dist/AnhTrongNgayAgent.exe -ArgumentList @($mode, '--report', $report) -Wait -PassThru -NoNewWindow
-            Get-Content $report
+            # chờ đúng tiến trình này (Start-Process -Wait chờ cả tiến trình con / hậu duệ)
+            $p = Start-Process -FilePath ./dist/AnhTrongNgayAgent.exe -ArgumentList @($mode, '--report', $report) -PassThru
+            if (-not $p.WaitForExit(180000)) { $p.Kill($true); throw "AnhTrongNgayAgent.exe $mode treo quá 3 phút" }
+            if (Test-Path $report) { Get-Content $report } else { throw "AnhTrongNgayAgent.exe $mode không ghi tệp kết quả" }
             if ($p.ExitCode -ne 0) { throw "AnhTrongNgayAgent.exe $mode lỗi (mã $($p.ExitCode))" }
           }
       - uses: actions/upload-artifact@v5

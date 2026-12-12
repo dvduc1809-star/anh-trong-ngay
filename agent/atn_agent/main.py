@@ -32,7 +32,8 @@ def _console() -> io.TextIOBase | None:
 
 class Output:
     def __init__(self, report: str | None) -> None:
-        self.stream = _console()
+        # có --report (CI, tác vụ tự động): chỉ ghi tệp, không gắn vào cửa sổ dòng lệnh của tiến trình cha
+        self.stream = sys.stdout if report else _console()
         self.file = open(report, "w", encoding="utf-8") if report else None
 
     def __call__(self, line: str) -> None:
