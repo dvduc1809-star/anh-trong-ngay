@@ -81,7 +81,7 @@ def check_print_to_pdf(tmp: Path) -> str | None:
     from .placement import Calibration
     from .printing import GdiBackend, PrintJob, RealWin32
 
-    win = RealWin32()
+    win = RealWin32(force_a4=True)  # máy CI mặc định khổ Letter
     name = "Microsoft Print to PDF"
     if name not in win.list_printers():
         return None

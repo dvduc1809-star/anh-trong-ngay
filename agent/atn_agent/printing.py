@@ -272,7 +272,11 @@ class GdiBackend:
 
 
 class RealWin32:  # pragma: no cover - chỉ chạy trên Windows (CI windows-latest tự kiểm qua --self-test)
-    def __init__(self) -> None:
+    """force_a4: chỉ dùng khi tự kiểm tra với "Microsoft Print to PDF" (máy chưa cài đặt sẵn A4). Khi in thật, khổ giấy
+    lấy đúng preset của chủ tiệm và được kiểm là A4 (placement.check_paper) — không ép để khỏi làm hỏng preset không lề."""
+
+    def __init__(self, force_a4: bool = False) -> None:
+        self.force_a4 = force_a4
         if sys.platform != "win32":
             raise RuntimeError("Chỉ chạy trên Windows.")
         import win32con
@@ -295,7 +299,7 @@ class RealWin32:  # pragma: no cover - chỉ chạy trên Windows (CI windows-la
             self.win32print.ClosePrinter(h)
 
     def create_dc(self, name: str) -> PrinterDC:
-        return _RealDC(name, self.win32print, self.win32con)
+        return _RealDC(name, self.win32print, self.win32con, self.force_a4)
 
     def job_status(self, name: str, title: str) -> int | None:
         h = self.win32print.OpenPrinter(name)
@@ -310,11 +314,13 @@ class RealWin32:  # pragma: no cover - chỉ chạy trên Windows (CI windows-la
 
 class _RealDC:  # pragma: no cover - Windows
     DM_ORIENTATION = 0x1
+    DM_PAPERSIZE = 0x2
+    DMPAPER_A4 = 9
     DM_SCALE = 0x10
     DM_IN_BUFFER = 8
     DM_OUT_BUFFER = 2
 
-    def __init__(self, name: str, win32print: Any, win32con: Any) -> None:
+    def __init__(self, name: str, win32print: Any, win32con: Any, force_a4: bool = False) -> None:
         import win32gui
         import win32ui
 
@@ -328,6 +334,9 @@ class _RealDC:  # pragma: no cover - Windows
                 devmode.Orientation = 1
                 devmode.Scale = 100
                 devmode.Fields = devmode.Fields | self.DM_ORIENTATION | self.DM_SCALE
+                if force_a4:
+                    devmode.PaperSize = self.DMPAPER_A4
+                    devmode.Fields = devmode.Fields | self.DM_PAPERSIZE
                 win32print.DocumentProperties(0, h, name, devmode, devmode, self.DM_IN_BUFFER | self.DM_OUT_BUFFER)
         finally:
             win32print.ClosePrinter(h)
