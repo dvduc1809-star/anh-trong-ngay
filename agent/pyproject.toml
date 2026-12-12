@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "anh-trong-ngay-agent"
+description = "Agent in tự động cho web Ảnh Trong Ngày (Windows 10/11, Epson L8050)"
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "Proprietary" }
+dynamic = ["version"]
+# Giấy phép phụ thuộc (ghi ở docs/DECISIONS.md D-070): pypdf BSD-3, pypdfium2 Apache-2.0/BSD-3 (PDFium BSD-3),
+# Pillow MIT-CMU (HPND), pywin32 PSF. Không dùng thư viện GPL/LGPL trong tệp .exe.
+dependencies = [
+  "pypdf>=5.1",
+  "pypdfium2>=4.30",
+  "Pillow>=11.0",
+  "pywin32>=308; sys_platform == 'win32'",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.3", "pyinstaller>=6.11", "pip-audit>=2.7"]
+
+[project.scripts]
+atn-agent = "atn_agent.main:main"
+
+[tool.setuptools]
+packages = ["atn_agent"]
+
+[tool.setuptools.dynamic]
+version = { attr = "atn_agent.__version__" }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"

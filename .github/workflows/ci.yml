@@ -179,11 +179,16 @@ jobs:
         run: pip-audit
       - name: Build .exe (PyInstaller)
         run: pyinstaller --noconfirm agent.spec
-      - name: Kiểm .exe chạy được
+      - name: Kiểm .exe chạy được (--version, --self-test gồm in thật ra Microsoft Print to PDF)
         shell: pwsh
         run: |
-          ./dist/AnhTrongNgayAgent.exe --version
-          ./dist/AnhTrongNgayAgent.exe --self-test
+          # .exe không có cửa sổ dòng lệnh: chạy, chờ xong, đọc kết quả từ tệp --report
+          foreach ($a in @(@('--version'), @('--self-test'))) {
+            $report = Join-Path $env:RUNNER_TEMP ('agent-' + $a[0].TrimStart('-') + '.txt')
+            $p = Start-Process -FilePath ./dist/AnhTrongNgayAgent.exe -ArgumentList ($a + @('--report', $report)) -Wait -PassThru -NoNewWindow
+            Get-Content $report
+            if ($p.ExitCode -ne 0) { throw "AnhTrongNgayAgent.exe $($a[0]) lỗi (mã $($p.ExitCode))" }
+          }
       - uses: actions/upload-artifact@v5
         with:
           name: agent-exe
