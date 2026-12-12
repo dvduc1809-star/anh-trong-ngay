@@ -183,11 +183,11 @@ jobs:
         shell: pwsh
         run: |
           # .exe không có cửa sổ dòng lệnh: chạy, chờ xong, đọc kết quả từ tệp --report
-          foreach ($a in @(@('--version'), @('--self-test'))) {
-            $report = Join-Path $env:RUNNER_TEMP ('agent-' + $a[0].TrimStart('-') + '.txt')
-            $p = Start-Process -FilePath ./dist/AnhTrongNgayAgent.exe -ArgumentList ($a + @('--report', $report)) -Wait -PassThru -NoNewWindow
+          foreach ($mode in '--version', '--self-test') {
+            $report = Join-Path $env:RUNNER_TEMP ('agent' + $mode + '.txt')
+            $p = Start-Process -FilePath ./dist/AnhTrongNgayAgent.exe -ArgumentList @($mode, '--report', $report) -Wait -PassThru -NoNewWindow
             Get-Content $report
-            if ($p.ExitCode -ne 0) { throw "AnhTrongNgayAgent.exe $($a[0]) lỗi (mã $($p.ExitCode))" }
+            if ($p.ExitCode -ne 0) { throw "AnhTrongNgayAgent.exe $mode lỗi (mã $($p.ExitCode))" }
           }
       - uses: actions/upload-artifact@v5
         with:
