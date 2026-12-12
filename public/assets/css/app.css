@@ -582,3 +582,11 @@ select.input{appearance:auto}
 .pill.failed{color:var(--danger);background:var(--danger-soft)}
 .pill.queued,.pill.sending{color:var(--warn);background:var(--warn-soft)}
 .pill.skipped{color:var(--muted);background:var(--paper-2)}
+/* Thiết bị in / agent (giai đoạn 9) */
+.pair-grid{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;align-items:start}
+@media (max-width:560px){.pair-grid{grid-template-columns:minmax(0,1fr)}}
+.pair-code{margin:0;font-size:clamp(26px,8vw,38px);font-weight:700;letter-spacing:.08em;color:var(--ink);word-break:break-all}
+#pairQr{width:200px;height:200px;max-width:100%;background:#fff;border:1px solid var(--rule);border-radius:8px}
+.agent-log{margin:0;padding-left:18px;display:grid;gap:4px;font-size:13px;color:var(--muted)}
+.agent-log li{overflow-wrap:anywhere}
+.sheet-card .check-tag{color:var(--warn);background:var(--warn-soft);border-radius:8px;padding:6px 8px;font-weight:600}

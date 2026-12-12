@@ -30,6 +30,30 @@ final class ShopAlerts
         Telegram::send("⚠ Sao lưu CSDL hằng đêm bị lỗi:\n" . mb_substr($msg, 0, 300) . "\nVào Cài đặt › Kiểm tra hệ thống để xem.");
     }
 
+    // ---- agent in (giai đoạn 9, SPEC 10.2, 12.3)
+
+    public static function agentOffline(string $agent, string $lastSeen, \DateTimeImmutable $now): void
+    {
+        Telegram::send(sprintf("⚠ Agent in \"%s\" mất kết nối từ %s (đã %d phút) trong giờ mở cửa.\nKiểm tra máy tính quầy: còn bật, còn mạng, agent còn chạy (biểu tượng ở khay hệ thống).",
+            $agent, date('H:i', (int) strtotime($lastSeen)), intdiv($now->getTimestamp() - (int) strtotime($lastSeen), 60)));
+    }
+
+    public static function agentBack(string $agent): void
+    {
+        Telegram::send(sprintf('✅ Agent in "%s" đã kết nối lại.', $agent));
+    }
+
+    public static function mediaWaiting(string $agent, int $n, string $media): void
+    {
+        Telegram::send(sprintf("🖨 Có %d tờ %s chờ in — đổi giấy trên máy in rồi chọn \"%s\" và bấm Tiếp tục trên agent \"%s\".", $n, $media, $media, $agent));
+    }
+
+    public static function leaseExpired(array $o, string $sheetName, string $agent): void
+    {
+        Telegram::send(sprintf("⚠ Agent \"%s\" không báo kết quả tờ %s của đơn %s trước khi hết hạn.\nCó thể đã in một phần — kiểm tra máy in trước khi in lại (trang đơn › Tờ in A4).",
+            $agent, $sheetName, Orders::displayCode($o['code'])));
+    }
+
     /** Lần chạy cuối của cron ('' nếu chưa chạy lần nào). */
     public static function cronLast(): string
     {

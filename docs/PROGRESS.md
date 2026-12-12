@@ -12,12 +12,44 @@ Mỗi phiên chat làm một giai đoạn (xem mục 5 của chỉ dẫn project
 | 6 | Ảnh thẻ | **Xong** (11/12/2026) — PR #8 vào nhánh giai đoạn 5 (xem lưu ý) |
 | 7 | Polaroid, collage, sticker | **Xong** (12/12/2026) — PR #9 vào nhánh giai đoạn 6 (xem lưu ý) |
 | 8 | Thông báo khách + Telegram + admin tự làm mới | **Xong** (12/12/2026) — PR vào nhánh giai đoạn 7 (xem lưu ý) |
-| 9 | Agent in tự động + API agent | Chưa làm — **làm tiếp theo** |
-| 10 | Admin: nhân viên, 2FA, nhật ký, đơn, hàng chờ in, khách, sản phẩm, khuyến mãi, kho, báo cáo, cài đặt | Chưa làm |
+| 9 | Agent in tự động + API agent | **Xong** (12/12/2026) — PR #11 vào nhánh giai đoạn 8 (xem lưu ý) |
+| 10 | Admin: nhân viên, 2FA, nhật ký, đơn, hàng chờ in, khách, sản phẩm, khuyến mãi, kho, báo cáo, cài đặt | Chưa làm — **làm tiếp theo** |
 | 11 | Bảo mật & hiệu năng | Chưa làm |
 | 12 | Vận hành: gói phát hành, cài/cập nhật AZDIGI, cron, sao lưu mã hoá, RUNBOOK | Chưa làm |
 | 13 | QA độc lập (không sửa code) | Chưa làm |
 | 14 | Sửa lỗi theo QA, hoàn thiện HANDOFF/ADMIN-GUIDE, báo cáo cuối | Chưa làm |
+
+---
+
+## Giai đoạn 9 · Agent in tự động + API agent (xong)
+
+### Đã làm (SPEC 12, 10.2, 14, 17)
+- Migration 0014: bảng `agents` (thiết bị in: mã ghép nối băm + hạn, token băm SHA-256 + 4 ký tự cuối, thu hồi, trạng thái agent báo về, cảnh báo đã gửi), `agent_events` (nhật ký, không xoá), cột `print_sheets.agent_id / lease_until / needs_check`. Chạy lại được, đúng trên dữ liệu mẫu v1.
+- `App\Agents`: tạo thiết bị, mã 8 ký tự dùng một lần 10 phút, ghép nối → token, xác thực (Bearer / X-Agent-Token), thu hồi (tờ đang giữ về hàng đợi có nhãn), `poll` (trạng thái + tờ đúng chất liệu + chất liệu khác đang chờ + Telegram "đổi giấy" một lần mỗi đợt), `claim` (thuê có hạn, đúng chất liệu, Tự động cần canh chỉnh + giờ mở cửa, tờ cần kiểm tra chỉ khi người vận hành xác nhận; đơn → "Đang in"), `report` (đã in / lỗi, nhận cả báo trễ; mọi tờ gốc đã in → đơn "Đã in"), `giveBack`, `expireLeases` + `checkOffline` (cron), `clearCheck`, công bố bản agent (SHA-256), bản sao lưu mới nhất. `Schedule::isOpen/openNow/todayHours`. `ShopAlerts`: mất kết nối / kết nối lại, đổi giấy, hết hạn thuê.
+- API `/api/agent/*` (`Controllers\AgentApi`): pair, config, poll, claim, sheets/{id}.pdf, result, release, calibration.pdf, backup, backup/{tên}, release, release/file — chỉ HTTPS (ngoài dev), giới hạn số lần gọi, nhật ký.
+- Admin › **Thiết bị in** (chủ tiệm): tạo, mã + QR (`admin-agents.js`, qrcode.js tự host), trạng thái, nhật ký, sửa, thu hồi, tải lên / công bố bản agent. Trang đơn: "Agent … đang in", nhãn "Có thể đã in một phần" + nút "Đã kiểm tra, cho agent in lại" (mọi vai trò). Menu, liên kết từ trang Máy in, Kiểm tra hệ thống dòng "Agent in tự động".
+- **Agent** (`agent/`, Python 3.12, phiên bản 1.0.0): bộ máy `engine.py` (3 chế độ, chất liệu + "Tiếp tục", thuê có hạn, trả tờ khi chưa gửi được, báo lỗi khi đã gửi, giữ kết quả khi mất mạng, sao lưu hằng ngày giữ 30 bản, kiểm bản mới), in GDI + PDFium áp hệ số canh chỉnh và kiểm preset A4 (`printing.py`, `placement.py`), chạy thử ghi PDF gốc + PDF đã áp canh chỉnh + JSON, token DPAPI, chỉ HTTPS không theo chuyển hướng, tự cập nhật kiểm SHA-256 (tệp .cmd thay thế), tự chạy cùng Windows, giao diện tkinter tiếng Việt + khay hệ thống (Shell_NotifyIcon), `--self-test` (gồm in thật qua spooler ra "Microsoft Print to PDF" rồi đo lại ô mẫu), PyInstaller `agent.spec` một tệp có biểu tượng.
+- CI: job Windows chạy pytest, pip-audit, build .exe, chạy chính .exe `--version` / `--self-test` (đọc tệp `--report`, có giới hạn thời gian), lưu artifact `agent-exe`. Gói phát hành kèm docs/AGENT.md, AGENT-TEST.md.
+- Tài liệu: DECISIONS D-068…D-071, **docs/AGENT.md** (cài từng bước, 2 máy in Windows cho preset thường / không lề, canh chỉnh, dùng hằng ngày, cập nhật, thu hồi, gỡ lỗi), **docs/AGENT-TEST.md** (checklist máy in thật), HANDOFF, CHANGELOG, CLAUDE.md.
+
+### Kết quả test (sandbox, PHP 8.3 + MariaDB 10.11 + Imagick; Python 3.12)
+- `php tests/run.php`: **329 test đạt, 0 lỗi** (59.728 phép kiểm) — mới: AgentsTest (13: mã / hàm thuần cảnh báo / giờ mở cửa; ghép nối một lần, hết hạn, chỉ lưu băm, ghép lại thay token; xác thực + thu hồi; luồng hỏi việc → nhận → báo đã in, đơn Đang in → Đã in, không lộ số điện thoại; chỉ đúng chất liệu + Telegram đổi giấy một lần; hết hạn thuê → nhãn kiểm tra, Tự động không in lại, xác nhận / admin xác nhận, báo trễ; Tự động cần canh chỉnh + giờ mở cửa, Tạm dừng, trả lại tờ, báo lỗi → Telegram; thu hồi khi đang giữ tờ, IDOR giữa hai agent; mất kết nối > 10 phút báo một lần + kết nối lại + ngoài giờ không báo; kiểm dữ liệu trạng thái; cấu hình theo máy in gắn với thiết bị; công bố bản agent; sao lưu), AgentHttpTest (7: mọi route × không token / sai token / thu hồi; ghép nối sai / đã dùng / quá số lần; luồng đầy đủ qua HTTP + IDOR agent khác + sai chất liệu + chưa canh chỉnh; canh chỉnh, sao lưu bật / tắt + SHA-256, bản cập nhật; admin khách / nhân viên 403 / CSRF / XSS tên / mã hiện một lần / thu hồi có hiệu lực ngay; tải lên .exe kiểm phiên bản + tệp; trang đơn tờ agent + xác nhận). MigratorTest kiểm bảng / cột mới.
+- `php scripts/check-i18n.php`: OK, 5 ngôn ngữ × 483 khoá (giai đoạn này không thêm chuỗi trang khách; admin và agent tiếng Việt).
+- `npx playwright test`: **199 đạt**, 66 bỏ qua ở 5 cỡ màn hình — mới `e2e/agent.spec.js` (SPEC 17 E2E-10: tạo thiết bị bằng bàn phím, mã + QR vẽ được, agent giả ghép nối / hỏi việc / nhận tờ / tải PDF / báo đã in qua API, trang đơn hiện agent đang in, thu hồi có hộp xác nhận và agent bị từ chối ngay, không tràn ngang, không lỗi console; tên trống báo lỗi).
+- Agent `python -m pytest` (Linux + Xvfb): **47 đạt**, 1 bỏ qua (DPAPI chỉ Windows) — hình học in (A4 đúng ≤ 1 điểm ảnh ở 300–5760 DPI, khớp mô hình canh chỉnh của web, từ chối hệ số / preset không an toàn), PDF đã áp canh chỉnh (đo lại ô mẫu sau khi dựng bằng PDFium), GDI với pywin32 giả (khung vẽ, đúng máy in thường / không lề, offline / không phải A4 → không gửi, lỗi giữa chừng → báo lỗi, theo dõi hàng đợi), API thật qua HTTP (Bearer, không theo chuyển hướng, SHA-256), bộ máy với server giả (mọi quy tắc SPEC 12.3), DPAPI / không lưu chữ thường, sao lưu giữ 30 bản, cập nhật, giao diện tkinter, dòng lệnh, tự kiểm tra. Trên CI Windows: chạy thêm DPAPI, giao diện và in thật ra "Microsoft Print to PDF".
+- PHPStan (CI, bản mới nhất): không lỗi.
+
+### Kết quả CI
+- PR #11, commit e389d74: **xanh toàn bộ** — PHP 8.1 (không Imagick) / 8.4 (Imagick) / 8.5 + MariaDB 10.11, PHP 8.4 + MySQL 8, PHPStan · khoá dịch · composer/npm audit, Playwright 5 cỡ màn hình, gói phát hành, **Agent Windows**: pytest 47 đạt (gồm DPAPI, giao diện), pip-audit không lỗ hổng, build `AnhTrongNgayAgent.exe` (artifact `agent-exe`), chạy chính tệp .exe: `--version` = 1.0.0, `--self-test` ĐẠT — in thật qua spooler Windows ra "Microsoft Print to PDF" ở 600 DPI, ô mẫu 10 mm đo lại được 9,91 × 10,16 mm tại (50,04; 59,94) mm (sai số do ảnh mẫu 100 DPI, < 0,2 mm).
+- Lần chạy đầu đỏ ở tự kiểm tra: máy CI mặc định khổ **Letter** — agent đã dừng đúng ("không phải A4"); tự kiểm tra nay ép A4 riêng cho "Microsoft Print to PDF" (in thật vẫn giữ preset của chủ tiệm và kiểm A4). Lần hai treo ở bước chạy .exe (`Start-Process -Wait` chờ cả tiến trình con) → chờ đúng tiến trình, giới hạn 3 phút.
+
+### Lưu ý cho phiên sau
+- **PR #2, #3, #4, #7, #8, #9, #10 và #11 (giai đoạn 9) chưa merge** (bước merge tự động bị kiểm tra an toàn chặn). PR #11 mở vào `feat/stage-8-notifications`. Nếu `main` chưa có giai đoạn 9 thì tạo nhánh giai đoạn 10 từ `feat/stage-9-agent` và mở PR vào nhánh đó.
+- Migration tiếp theo: **0015**.
+- Giai đoạn 10 (admin): **Hàng chờ in** (SPEC 13.2) dùng `Agents::available()` / `waitingByMedia()` (nhóm theo chất liệu, tờ chờ / đang in / lỗi / cần kiểm tra, gấp) + "gửi tờ cho agent" (= để `queued`) / "tải về in tay" (= `AdminPrint::sheetPdf` rồi đánh dấu); quyền nhân viên với Thiết bị in (hiện chỉ chủ tiệm); nhật ký thao tác nên gộp `agent_events` (thiết bị in) và ghi thay đổi ở trang Thiết bị in; giao diện sửa `agent_lease_min`; trừ kho theo tờ khi agent báo đã in (`Agents::report`).
+- Giai đoạn 11 (bảo mật): `views/admin/agents.php` không còn script nội dòng; khi siết CSP kiểm lại `admin-agents.js`. Thêm vào SECURITY.md: token agent băm SHA-256, mã ghép nối 40 bit + giới hạn 10 lần / IP / giờ, DPAPI.
+- Giai đoạn 12 (vận hành): mã hoá bản sao lưu (agent chỉ tải tệp — nếu đổi đuôi tên tệp thì sửa `Agents::backupPath`, route `/api/agent/backup/…` và `agent/atn_agent/backup.py::NAME_RE`). RUNBOOK mục "agent không in" dẫn tới docs/AGENT.md mục 9.
+- Agent: đổi API thì sửa cả `agent/tests/conftest.py::FakeServer`. Tăng `agent/atn_agent/__init__.py::__version__` mỗi lần phát hành agent.
 
 ---
 

@@ -65,6 +65,9 @@ test('CSDL trống: chạy hết migration, có giá mặc định và cột vai
     eq(6, mig_count($pdo, "SELECT COUNT(*) FROM sizes WHERE product_type = 'print'"));
     eq(count(App\Seed::ID_PRESETS), mig_count($pdo, "SELECT COUNT(*) FROM sizes WHERE product_type = 'id_photo'"), 'mẫu ảnh thẻ mặc định (giai đoạn 6)');
     ok(Schema::hasColumn($pdo, 'admins', 'role'));
+    // giai đoạn 9: thiết bị in (agent), nhật ký agent, thuê tờ in
+    ok(Schema::hasTable($pdo, 'agents') && Schema::hasTable($pdo, 'agent_events'));
+    ok(Schema::hasColumn($pdo, 'print_sheets', 'agent_id') && Schema::hasColumn($pdo, 'print_sheets', 'lease_until') && Schema::hasColumn($pdo, 'print_sheets', 'needs_check'));
     eq(5, mig_count($pdo, 'SELECT COUNT(*) FROM product_types'));
     eq(['collage', 'id_photo', 'polaroid', 'print', 'sticker'], array_column($pdo->query('SELECT code FROM product_types WHERE enabled = 1 ORDER BY code')->fetchAll(), 'code'));
     // giai đoạn 7: kiểu polaroid, khổ collage, cỡ sticker (trên decal), bố cục collage, hình dạng sticker

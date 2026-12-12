@@ -145,6 +145,42 @@ final class Schedule
     }
 
     /**
+     * Hàm thuần: tiệm có đang mở cửa lúc $now không (giờ thường, hoặc giờ của ngày đặc biệt nếu có).
+     * Dùng cho agent (chế độ Tự động chỉ in trong giờ mở cửa) và cảnh báo agent mất kết nối (SPEC 10.2, 12.3).
+     * @param null|array{closed:bool, open:?string, close:?string} $special ngày đặc biệt của hôm nay
+     */
+    public static function isOpen(DateTimeImmutable $now, string $open, string $close, ?array $special = null): bool
+    {
+        if ($special !== null && $special['closed']) {
+            return false;
+        }
+        $day = $now->setTime(0, 0);
+        $openAt = self::at($day, ($special['open'] ?? null) ?: $open);
+        $closeAt = self::at($day, ($special['close'] ?? null) ?: $close);
+        return $now >= $openAt && $now < $closeAt;
+    }
+
+    /** Tiệm đang mở cửa (theo cài đặt và ngày đặc biệt). */
+    public static function openNow(): bool
+    {
+        $now = Clock::now();
+        return self::isOpen($now, Settings::get('open_time'), Settings::get('close_time'), self::specialDays()[$now->format('Y-m-d')] ?? null);
+    }
+
+    /**
+     * Giờ mở / đóng cửa hôm nay (null khi nghỉ).
+     * @return null|array{open:string, close:string}
+     */
+    public static function todayHours(): ?array
+    {
+        $sp = self::specialDays()[Clock::now()->format('Y-m-d')] ?? null;
+        if ($sp !== null && $sp['closed']) {
+            return null;
+        }
+        return ['open' => ($sp['open'] ?? null) ?: Settings::get('open_time'), 'close' => ($sp['close'] ?? null) ?: Settings::get('close_time')];
+    }
+
+    /**
      * Thông báo cho trang chủ / trang đặt khi hôm nay nghỉ hoặc đổi giờ (SPEC 3.6).
      * @return null|array{closed:bool, open:string, close:string, note:?string}
      */

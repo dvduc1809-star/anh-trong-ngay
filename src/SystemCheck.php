@@ -69,10 +69,25 @@ final class SystemCheck
             ['label' => 'Cron chạy gần nhất', 'value' => $cron ?: 'chưa chạy', 'ok' => $cronOk, 'hint' => 'Đặt cron 5 phút/lần — xem README'],
             // giai đoạn 8 (SPEC 13.8): kênh thông báo đang bật, tin lỗi 24 giờ qua
             self::notifyCheck(),
+            // giai đoạn 9 (SPEC 12): agent in tự động
+            self::agentCheck(),
             ['label' => 'Sao lưu gần nhất', 'value' => $last ?: 'chưa có', 'ok' => $last !== '', 'hint' => 'Cron tự sao lưu sau 02:00 mỗi ngày'],
             ['label' => 'Cấu trúc CSDL', 'value' => $migValue, 'ok' => $pendingMig === 0 && !$changedMig, 'hint' => 'Vào Admin › Cập nhật CSDL (/admin/cap-nhat-csdl) và bấm nút cập nhật'],
             ['label' => 'Tài khoản nhận tiền', 'value' => Settings::bankReady() ? 'đã cài' : 'chưa cài', 'ok' => Settings::bankReady(), 'hint' => 'Khách chưa thể đặt đơn khi chưa cài'],
         ];
+    }
+
+    /** @return array{label:string, value:string, ok:bool, hint:string} */
+    private static function agentCheck(): array
+    {
+        $rows = Db::all('SELECT * FROM agents WHERE revoked_at IS NULL AND paired_at IS NOT NULL');
+        if (!$rows) {
+            return ['label' => 'Agent in tự động', 'value' => 'chưa ghép nối thiết bị nào — in tay từ PDF', 'ok' => true, 'hint' => 'Admin › Thiết bị in'];
+        }
+        $on = array_filter($rows, fn ($a) => Agents::online($a));
+        $off = array_map(fn ($a) => $a['name'], array_filter($rows, fn ($a) => !Agents::online($a)));
+        return ['label' => 'Agent in tự động', 'value' => count($on) . '/' . count($rows) . ' đang kết nối' . ($off ? ' · mất kết nối: ' . implode(', ', $off) : ''),
+            'ok' => !$off || !Schedule::openNow(), 'hint' => 'Kiểm tra máy tính quầy còn bật, còn mạng, agent còn chạy (Admin › Thiết bị in)'];
     }
 
     /** @return array{label:string, value:string, ok:bool, hint:string} */

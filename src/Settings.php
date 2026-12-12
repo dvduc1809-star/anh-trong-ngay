@@ -30,6 +30,8 @@ final class Settings
         'sms_url' => '', 'sms_auth' => '',
         'smtp_host' => '', 'smtp_port' => '587', 'smtp_security' => 'tls', 'smtp_user' => '', 'smtp_pass' => '',
         'smtp_from' => '', 'smtp_from_name' => '',
+        // Giai đoạn 9 (SPEC 12): agent in — thời hạn thuê một tờ (phút); bản agent mới nhất (JSON, Agents::release)
+        'agent_lease_min' => '10', 'agent_release' => '',
     ];
 
     /** Các khoá là bí mật: lưu mã hoá AES-256-GCM (App\Crypto), không bao giờ hiện lại nguyên văn trong admin. */

@@ -222,6 +222,10 @@ $noShow = Cash::noShowDue($o, Clock::now(), Settings::int('cash_noshow_hours'));
         <span><?= h($mediaNames[(int) $s['media_id']] ?? '') ?> · <?= (int) $s['pieces'] ?> tấm<?= $s['full'] ? ' · ' . ($s['spec']['borderless'] ? 'không lề' : 'thu nhỏ, có lề') : '' ?></span>
         <?php if ($s['reason']): ?><span class="why">Lý do in lại: <?= h((string) $s['reason']) ?></span><?php endif; ?>
         <?php if ($s['status'] === 'failed' && $s['error']): ?><span class="why">Lỗi: <?= h((string) $s['error']) ?></span><?php endif; ?>
+        <?php if ($s['status'] === 'printing' && !empty($s['agent_id'])): ?><span data-testid="sheet-agent">Agent <?= h((string) ($agentNames[(int) $s['agent_id']] ?? '#' . (int) $s['agent_id'])) ?> đang in<?= $s['lease_until'] ? ' · hết hạn ' . h(date('H:i', (int) strtotime((string) $s['lease_until']))) : '' ?></span><?php endif; ?>
+        <?php if (!empty($s['needs_check'])): ?><span class="check-tag" data-testid="needs-check">Có thể đã in một phần — kiểm tra trước khi in lại</span>
+          <form method="post" action="/admin/to/<?= (int) $s['id'] ?>"><?= Csrf::field() ?><input type="hidden" name="action" value="clear_check"><button class="btn ghost sm" type="submit" data-testid="clear-check">Đã kiểm tra, cho agent in lại</button></form>
+        <?php endif; ?>
         <?php if (!$photosGone): ?><a class="btn ghost sm" href="/admin/to/<?= (int) $s['id'] ?>.pdf">Tải PDF tờ này</a><?php endif; ?>
         <form method="post" action="/admin/to/<?= (int) $s['id'] ?>"><?= Csrf::field() ?>
           <select class="input" name="action" aria-label="Trạng thái <?= h($name) ?>">

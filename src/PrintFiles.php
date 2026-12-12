@@ -417,8 +417,9 @@ final class PrintFiles
         if ($s === null) {
             throw new HttpException(404, 'not_found');
         }
-        Db::run('UPDATE print_sheets SET status = ?, error = ?, printed_at = ?, updated_at = ? WHERE id = ?', [
-            $status, $status === 'failed' ? mb_substr((string) $error, 0, 300) : null, $status === 'printed' ? Clock::sql() : null, Clock::sql(), $sheetId,
+        // Đổi tay (hoặc agent báo) thì bỏ hạn thuê của agent; đã in / lỗi thì không còn nhãn "kiểm tra trước khi in lại"
+        Db::run('UPDATE print_sheets SET status = ?, error = ?, printed_at = ?, lease_until = NULL, needs_check = IF(? IN (\'printed\', \'failed\'), 0, needs_check), updated_at = ? WHERE id = ?', [
+            $status, $status === 'failed' ? mb_substr((string) $error, 0, 300) : null, $status === 'printed' ? Clock::sql() : null, $status, Clock::sql(), $sheetId,
         ]);
         self::note((int) $s['order_id'], $actor,
             sprintf('Tờ %s: %s%s', self::sheetName($s), self::STATUS_LABEL[$status], $status === 'failed' && $error ? ' (' . $error . ')' : ''));

@@ -36,6 +36,9 @@ Các mục dưới đây cần thông tin thật của anh. Code đã có chỗ 
 | Tên khu vực giao bằng 4 ngôn ngữ (đã điền sẵn cho 3 khu vực mặc định; khu vực mới cần điền) | Admin › Cài đặt › Phí giao › "Tên ở 4 ngôn ngữ khác" | 5 |
 | **Nhờ người bản xứ đọc lại bản dịch** Trung / Nga / Hàn / Anh (danh sách ưu tiên trong `docs/I18N.md`) | Sửa trong `src/lang/<mã>.php` | 5 |
 | **Rà trang Chính sách quyền riêng tư** (bản nháp 5 ngôn ngữ, khoá `legal.*`) với người có chuyên môn | `src/lang/*.php` | 5 |
+| **Agent in tự động**: driver Epson, **hai máy in Windows** (preset thường + không lề), tạo thiết bị + ghép nối, chọn máy in trong Cài đặt của agent, tự chạy cùng Windows | Máy Windows ở quầy + Quản lý › Thiết bị in — làm theo `docs/AGENT.md` | 9 |
+| **Thời hạn thuê một tờ** của agent (mặc định 10 phút) nếu máy in của anh in chậm hơn | Cài đặt `agent_lease_min` (sửa trong CSDL; giao diện ở giai đoạn 10) | 9 |
+| Thư mục lưu bản sao lưu trên máy Windows (nên là ổ khác hoặc thư mục đồng bộ đám mây) | Agent › Cài đặt… | 9 |
 | Bản PHP và loại CSDL (MariaDB hay MySQL) của gói hosting AZDIGI | Báo lại để chỉnh CI cho khớp (DECISIONS D-006) | 1 |
 
 ## 2. Nên hỏi kế toán / luật sư trước khi mở bán online
@@ -49,7 +52,7 @@ Các mục dưới đây cần thông tin thật của anh. Code đã có chỗ 
 ## 3. Việc còn lại
 
 - Giai đoạn 2: ảnh HEIC chia sẻ thẳng từ thư viện ảnh (PWA, Android) bị bỏ qua vì server không đọc HEIC; khách chọn ảnh trong trang vẫn dùng HEIC bình thường (chuyển đổi trong trình duyệt).
-- Giai đoạn 3: cần thử trên máy in thật — in một đơn mẫu, đo các tấm bằng thước (sai lệch ≤ 0,5 mm sau canh chỉnh), cắt theo vạch cắt; kiểm preset không lề cho khổ A4 (đưa vào docs/AGENT-TEST.md ở giai đoạn 9).
+- Giai đoạn 3: cần thử trên máy in thật — in một đơn mẫu, đo các tấm bằng thước (sai lệch ≤ 0,5 mm sau canh chỉnh), cắt theo vạch cắt; kiểm preset không lề cho khổ A4 (đã đưa vào docs/AGENT-TEST.md).
 - Giai đoạn 3: hệ số canh chỉnh đã lưu nhưng chỉ có tác dụng khi in bằng agent (giai đoạn 9); in tay từ PDF thì in "Thực tế / 100%", không co giãn.
 - Giai đoạn 3: dải nhãn tờ in ghi chữ không dấu (DECISIONS D-024).
 - Giai đoạn 4: cắt thông minh chỉ chạy khi có model khuôn mặt — gói phát hành dựng ở GitHub Actions đã có sẵn; nếu tự dựng gói trên máy không vào được storage.googleapis.com thì cắt thông minh tự tắt (Kiểm tra hệ thống báo "thiếu model").
@@ -58,16 +61,22 @@ Các mục dưới đây cần thông tin thật của anh. Code đã có chỗ 
 - Giai đoạn 5: mô tả loại sản phẩm (5 ngôn ngữ) chưa sửa được trong admin — sửa ở `src/Seed.php` hoặc cột `product_types.descs`; trang Sản phẩm của admin làm ở giai đoạn 10.
 - Giai đoạn 5: trang Cài đặt (trừ khối Trả tiền mặt) vẫn mở cho nhân viên như v1; phân quyền đầy đủ theo vai trò làm ở giai đoạn 10.
 - Giai đoạn 5: ô chọn kênh nhận thông báo — đã làm ở giai đoạn 8.
-- Giai đoạn 6: **in thử bộ ảnh thẻ** trên Epson L8050 và đo bằng thước (vd 3×4 phải đúng 30×40 mm, đầu đúng tỉ lệ mẫu) — đưa vào docs/AGENT-TEST.md ở giai đoạn 9. Nên thử công cụ ảnh thẻ trên vài điện thoại tầm trung (Android, iPhone): lần đầu tải ~13 MB (WASM + 2 model).
+- Giai đoạn 6: **in thử bộ ảnh thẻ** trên Epson L8050 và đo bằng thước (vd 3×4 phải đúng 30×40 mm, đầu đúng tỉ lệ mẫu) — đã đưa vào docs/AGENT-TEST.md. Nên thử công cụ ảnh thẻ trên vài điện thoại tầm trung (Android, iPhone): lần đầu tải ~13 MB (WASM + 2 model).
 - Giai đoạn 6: đỉnh đầu được ước lượng bằng mặt nạ tách nền (tóc bồng / búi cao có thể làm đỉnh đầu cao hơn quy định của một số cơ quan — khách và chủ tiệm chỉnh tay được). Viền tóc mảnh trên nền rối có thể còn sót nền cũ: khuyên khách chụp trước nền trơn (đã có trong lời nhắc).
 - Giai đoạn 6: ảnh thẻ do trình duyệt dựng (DECISIONS D-044); máy chủ không dựng lại được từ ảnh gốc nếu không có trình duyệt — chủ tiệm sửa bằng công cụ trong admin.
-- Giai đoạn 7: **in thử** một tờ polaroid (đo vùng ảnh 79×79 mm, cắt theo vạch), một tờ collage và một tờ **sticker trên decal** (cắt theo đường xám bằng kéo; nếu đường cắt quá mờ / quá đậm trên decal của anh thì báo lại để chỉnh `Design::CUT_COLOR`) — đưa vào docs/AGENT-TEST.md ở giai đoạn 9.
+- Giai đoạn 7: **in thử** một tờ polaroid (đo vùng ảnh 79×79 mm, cắt theo vạch), một tờ collage và một tờ **sticker trên decal** (cắt theo đường xám bằng kéo; nếu đường cắt quá mờ / quá đậm trên decal của anh thì báo lại để chỉnh `Design::CUT_COLOR`) — đã đưa vào docs/AGENT-TEST.md.
 - Giai đoạn 7: chủ tiệm chưa mở lại được công cụ polaroid / collage / sticker trong admin để sửa thay khách (chỉ sửa số lượng, tuỳ chọn thêm); muốn đổi ảnh / chú thích thì nhờ khách đặt lại hoặc dùng "In lại đơn này". Khung chỉnh trên trình duyệt là xem trước gần đúng (chữ Trung/Hàn dùng phông của máy khách); bản in đúng xem bằng "Xem bản in".
 - Giai đoạn 7: chú thích chỉ dùng Hán giản thể thông dụng (GB2312) và Hangul — chữ ngoài bộ phông bị báo "không in được" ngay khi gõ (khách đổi chữ khác).
 - Giai đoạn 8: driver **Zalo ZNS, eSMS, SMTP chưa thử với tài khoản thật** (chỉ test với HTTP giả / máy chủ SMTP giả theo tài liệu công khai). Khi có tài khoản: bấm "Gửi thử" từng kênh, xem cột lỗi trong Nhật ký gửi. Nếu Zalo đổi địa chỉ API (đang chuyển sang Zalo Cloud / ZBS) thì sửa "Địa chỉ API gửi tin" trong admin.
 - Giai đoạn 8: **thử Web Push trên điện thoại thật**: Android Chrome (bật ở trang đơn), iPhone iOS ≥ 16.4 (Chia sẻ › Thêm vào MH chính › mở từ biểu tượng › Bật thông báo). Web phải chạy HTTPS.
-- Giai đoạn 8: cảnh báo Telegram "agent mất kết nối > 10 phút" làm ở giai đoạn 9, "chất liệu sắp hết" ở giai đoạn 10 (kho).
+- Giai đoạn 8: cảnh báo Telegram "agent mất kết nối > 10 phút" — đã làm ở giai đoạn 9; "chất liệu sắp hết" ở giai đoạn 10 (kho).
 - Giai đoạn 8: tin "đã nhận tiền" gửi ngay sau khi trả trang chỉ khi hosting chạy PHP-FPM hoặc LiteSpeed; nếu không, tin đi ở lượt cron kế tiếp (nên đặt cron **mỗi phút**).
+
+- Giai đoạn 9: **thử agent trên máy in thật** theo `docs/AGENT-TEST.md` (canh chỉnh, đo từng loại sản phẩm, hết giấy, tắt máy in, mất điện giữa chừng, đổi giấy decal, mất mạng, thu hồi, sao lưu, cập nhật). Mới thử được trong CI với máy in giả và "Microsoft Print to PDF".
+- Giai đoạn 9: tệp `AnhTrongNgayAgent.exe` **chưa ký số** (Authenticode) — Windows SmartScreen sẽ hỏi lần đầu. Muốn bỏ cảnh báo cần mua chứng chỉ ký mã và thêm bước ký vào CI.
+- Giai đoạn 9: nhiều máy in USB không báo "offline" qua spooler Windows khi tắt nguồn — agent khi đó chờ tối đa 8 phút rồi báo lỗi (D-070). Ghi lại hành vi thật của L8050 khi thử.
+- Giai đoạn 9: bản sao lưu agent tải về **chưa mã hoá** (mã hoá làm ở giai đoạn 12) — để thư mục sao lưu trên máy có mật khẩu Windows.
+- Giai đoạn 9: màn hình **Hàng chờ in** (nhóm theo chất liệu, gửi tờ cho agent / tải về in tay) và trang sửa `agent_lease_min` làm ở giai đoạn 10.
 
 ## 4. Thứ tự gợi ý khi lên chạy thật
 

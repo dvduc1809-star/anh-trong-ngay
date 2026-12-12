@@ -2,6 +2,16 @@
 
 ## [Chưa phát hành] — 2.0.0-dev
 
+### Giai đoạn 9 · Agent in tự động (Windows)
+- **Agent in tự động** (`AnhTrongNgayAgent.exe`, Windows 10/11): hỏi web mỗi 10 giây, nhận tờ in A4 của đơn đã thanh toán, in **đúng kích thước thật** (áp số đo canh chỉnh của máy in, tỉ lệ 100 %, kiểm preset là A4), báo kết quả về web. Giao diện tiếng Việt, biểu tượng ở khay hệ thống, cửa sổ nhật ký, tự chạy cùng Windows.
+- **3 chế độ**: Tự động (chỉ trong giờ mở cửa, cần máy in đã canh chỉnh), Hỏi trước (mặc định — chọn tờ rồi bấm In), Tạm dừng.
+- **Chỉ in đúng chất liệu đang nạp**; có tờ Decal chờ thì agent và Telegram báo "đổi giấy rồi bấm Tiếp tục".
+- **Thuê có hạn**: agent giữ tờ tối đa 10 phút; không báo kết quả kịp thì tờ quay lại hàng đợi với nhãn **"Có thể đã in một phần — kiểm tra trước khi in lại"** và **không bao giờ tự in lại**. Đơn tự chuyển "Đang in" / "Đã in".
+- **In trang canh chỉnh** từ agent; **chạy thử** ghi PDF ra thư mục (bản gốc + bản đã áp canh chỉnh); **tải bản sao lưu CSDL** mỗi ngày về máy (giữ 30 bản); **tự cập nhật** có kiểm SHA-256, hỏi trước khi thay.
+- Bảo mật: ghép nối bằng **mã dùng một lần** (10 phút, có mã QR), token riêng lưu bằng **Windows DPAPI**, server chỉ lưu băm SHA-256, **thu hồi** được ngay, chỉ HTTPS, giới hạn số lần gọi, nhật ký mọi thao tác.
+- Admin › **Thiết bị in** (chủ tiệm): tạo thiết bị, mã ghép nối + QR, trạng thái (đang kết nối, chế độ, chất liệu, máy in, phiên bản), nhật ký, sửa, thu hồi, **công bố bản agent mới**. Trang đơn hiện tờ agent đang in và nút "Đã kiểm tra, cho agent in lại". Kiểm tra hệ thống có dòng "Agent in tự động".
+- Telegram mới: **agent mất kết nối > 10 phút trong giờ mở cửa** (và khi kết nối lại), tờ hết hạn thuê, có tờ chất liệu khác đang chờ.
+
 ### Giai đoạn 8 · Thông báo cho khách, Telegram, admin tự làm mới
 - **Khách chọn cách nhận thông báo** khi đặt: Zalo, SMS (chỉ số Việt Nam), Email (khi có nhập email) — chỉ hiện kênh tiệm đang bật.
 - **Web Push** (miễn phí): nút "Bật thông báo" ở trang theo dõi đơn; bấm thông báo mở đúng đơn. iPhone: tự hướng dẫn "Thêm vào MH chính" (trang đơn có manifest riêng để mở đúng đơn).

@@ -16,7 +16,7 @@ $sizes = array_values(array_filter(Catalog::sizes(null, false), fn ($s) => $s['e
   </div>
 </div>
 
-<p class="muted" style="margin:0;max-width:760px">Đơn mới được ghép khổ theo thông số của <b>máy in mặc định</b>. Canh chỉnh giúp in đúng kích thước (sai lệch ≤ 0,5 mm): tải trang canh chỉnh, in ở chế độ thường, tỉ lệ 100%, đo bằng thước rồi nhập số đo. Hệ số canh chỉnh được agent in tự động áp dụng.</p>
+<p class="muted" style="margin:0;max-width:760px">Đơn mới được ghép khổ theo thông số của <b>máy in mặc định</b>. Canh chỉnh giúp in đúng kích thước (sai lệch ≤ 0,5 mm): tải trang canh chỉnh, in ở chế độ thường, tỉ lệ 100%, đo bằng thước rồi nhập số đo. Hệ số canh chỉnh được agent in tự động áp dụng (<a href="/admin/thiet-bi-in">Thiết bị in</a>).</p>
 
 <div class="pr-grid">
 <?php foreach ($printers as $p):
